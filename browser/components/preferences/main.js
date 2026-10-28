@@ -425,14 +425,16 @@ function createDefaultBrowserConfig({
   includeIsDefaultPane = true,
   inProgress = false,
   hiddenFromSearch = false,
+  imagesrcHappy = "chrome://global/skin/illustrations/kit-happy.svg",
+  imagesrcConcerned = "chrome://global/skin/illustrations/kit-concerned.svg",
 } = {}) {
   const isDefaultPane = {
     id: "isDefaultPane",
     l10nId: "is-default-browser-2",
     control: "moz-promo",
     controlAttrs: {
-      imagesrc: "chrome://global/skin/illustrations/kit-happy.svg",
-      imagedisplay: "cover",
+      imagesrc: imagesrcHappy,
+      imagedisplay: "contain",
     },
   };
 
@@ -453,8 +455,8 @@ function createDefaultBrowserConfig({
       },
     ],
     controlAttrs: {
-      imagesrc: "chrome://global/skin/illustrations/kit-concerned.svg",
-      imagedisplay: "cover",
+      imagesrc: imagesrcConcerned,
+      imagedisplay: "contain",
     },
   };
 

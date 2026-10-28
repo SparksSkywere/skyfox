@@ -636,25 +636,37 @@ class Bootstrapper:
 
 def current_firefox_checkout():
     """Determine whether we're in a Firefox Git checkout or source archive."""
-    path = Path.cwd()
-    while path:
-        git_dir = path / ".git"
-        known_file = path / "config" / "milestone.txt"
-        if git_dir.exists():
-            if known_file.exists():
-                _warn_if_risky_revision(path)
-                return "git", path
-        elif known_file.exists():
-            if (path / ".hg").exists():
-                raise UserError(
-                    "Mercurial checkouts are no longer supported by `mach bootstrap`. "
-                    "Use a Git or git-cinnabar checkout instead."
-                )
-            return "SOURCE", path
+    starts = [Path.cwd().resolve()]
+    try:
+        starts.append(Path(__file__).resolve().parents[3])
+    except IndexError:
+        pass
 
-        if not len(path.parents):
-            break
-        path = path.parent
+    seen = set()
+    for start in starts:
+        path = start
+        while path:
+            resolved = path.resolve()
+            if resolved in seen:
+                break
+            seen.add(resolved)
+            git_dir = path / ".git"
+            known_file = path / "config" / "milestone.txt"
+            if git_dir.exists():
+                if known_file.exists():
+                    _warn_if_risky_revision(path)
+                    return "git", path
+            elif known_file.exists():
+                if (path / ".hg").exists():
+                    raise UserError(
+                        "Mercurial checkouts are no longer supported by `mach bootstrap`. "
+                        "Use a Git or git-cinnabar checkout instead."
+                    )
+                return "SOURCE", path
+
+            if not len(path.parents):
+                break
+            path = path.parent
 
     raise UserError(
         "Could not identify the root directory of your checkout! "

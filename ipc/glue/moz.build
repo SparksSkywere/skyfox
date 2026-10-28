@@ -136,6 +136,8 @@ elif CONFIG["OS_ARCH"] in ("DragonFly", "FreeBSD", "NetBSD", "OpenBSD"):
     ]
 elif CONFIG["TARGET_OS"] == "OSX":
     UNIFIED_SOURCES += ["ProcessUtils_mac.mm"]
+elif CONFIG["OS_ARCH"] == "WINNT":
+    SOURCES += ["ProcessUtils_win.cpp"]
 else:
     UNIFIED_SOURCES += [
         "ProcessUtils_none.cpp",

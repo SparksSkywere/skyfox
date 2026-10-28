@@ -1925,7 +1925,13 @@ export class MozBrowser extends MozElements.MozElementMixin(XULFrameElement) {
         windowGlobal &&
         (childScope != "roots" || windowGlobal.isProcessRoot)
       ) {
-        windowGlobal.getActor(actorName).sendAsyncMessage(messageName, args);
+        try {
+          windowGlobal.getActor(actorName).sendAsyncMessage(messageName, args);
+        } catch (e) {
+          if (!String(e).includes("No such JSWindowActor")) {
+            throw e;
+          }
+        }
       }
 
       // Iterate as long as scope in assigned. Note that we use the original

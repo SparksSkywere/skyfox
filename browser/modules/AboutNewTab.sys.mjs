@@ -187,6 +187,10 @@ export const AboutNewTab = {
     if (this.activityStream && this.activityStream.initialized) {
       return;
     }
+    if (!Services.prefs.getBoolPref("browser.newtabpage.enabled", true)) {
+      this._activityStreamResolver?.();
+      return;
+    }
 
     // We want to block newtab startup on two things:
     //  - The built-in addon has reported that it has finished

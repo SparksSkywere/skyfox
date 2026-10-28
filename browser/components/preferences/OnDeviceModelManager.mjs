@@ -18,11 +18,22 @@ const lazy = XPCOMUtils.declareLazy({
   PdfJsGuessAltTextFeature: "resource://pdf.js/PdfJsAIFeature.sys.mjs",
   SmartTabGroupingManager:
     "moz-src:///browser/components/tabbrowser/SmartTabGrouping.sys.mjs",
-  SpeechRecognitionFeature:
-    "moz-src:///dom/media/webspeech/recognition/SpeechRecognitionFeature.sys.mjs",
   TranslationsFeature:
     "chrome://global/content/translations/TranslationsFeature.sys.mjs",
 });
+
+const DisabledOnDeviceFeature = {
+  isAllowed: false,
+  hasDistinctEnabledState: false,
+  isEnabled: false,
+  isBlocked: true,
+  canRunOnDevice: false,
+  aiControlState: "blocked",
+  isManagedByPolicy: false,
+  makeAvailable() {},
+  enable() {},
+  block() {},
+};
 
 /**
  * Features that support on-device AI models.
@@ -146,7 +157,7 @@ export const OnDeviceModelManager = {
       case OnDeviceModelFeatures.SmartWindow:
         return lazy.AIWindow;
       case OnDeviceModelFeatures.SpeechRecognition:
-        return lazy.SpeechRecognitionFeature;
+        return DisabledOnDeviceFeature;
       default:
         throw new Error(`Unknown feature "${feature}"`);
     }

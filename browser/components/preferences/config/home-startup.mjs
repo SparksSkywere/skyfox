@@ -475,7 +475,7 @@ function setupHomepageGroup(prefWindow) {
   return {
     inProgress: true,
     headingLevel: 2,
-    iconSrc: "chrome://browser/skin/window-firefox.svg",
+    iconSrc: "chrome://browser/skin/home.svg",
     l10nId: "home-homepage-title",
     subcategory: "homepage",
     items: [
@@ -838,7 +838,10 @@ function setupCustomHomepageGroup(prefWindow) {
 }
 
 SettingGroupManager.registerGroups({
-  defaultBrowserHome: window.createDefaultBrowserConfig(),
+  defaultBrowserHome: window.createDefaultBrowserConfig({
+    imagesrcHappy: "chrome://browser/skin/preferences/skyfox-home.svg",
+    imagesrcConcerned: "chrome://browser/skin/preferences/skyfox-home.svg",
+  }),
   startupHome: window.createStartupConfig(),
   homepage: setupHomepageGroup(window),
   customHomepage: setupCustomHomepageGroup(window),

@@ -173,6 +173,8 @@
   skin/classic/browser/preferences/category-sync.svg           (../shared/preferences/category-sync.svg)
   skin/classic/browser/preferences/dialog.css                  (../shared/preferences/dialog.css)
   skin/classic/browser/preferences/fox-ai.svg                  (../shared/preferences/fox-ai.svg)
+  skin/classic/browser/preferences/skyfox-default-browser.svg  (../shared/preferences/skyfox-default-browser.svg)
+  skin/classic/browser/preferences/skyfox-home.svg             (../shared/preferences/skyfox-home.svg)
   skin/classic/browser/preferences/fxaPairDevice.css           (../shared/preferences/fxaPairDevice.css)
   skin/classic/browser/preferences/ios-menu.svg                (../shared/preferences/ios-menu.svg)
   skin/classic/browser/preferences/monitor-logo.svg            (../shared/preferences/monitor-logo.svg)
@@ -207,6 +209,7 @@
   skin/classic/browser/fxa/avatar-fox-circle.svg               (../shared/fxa/avatar-fox-circle.svg)
   skin/classic/browser/fxa/circle.svg                          (../shared/fxa/circle.svg)
   skin/classic/browser/fxa/sync-devices.svg                    (../shared/fxa/sync-devices.svg)
+  skin/classic/browser/skyfox-newtab-wallpaper.jpg             (../shared/skyfox-newtab-wallpaper.jpg)
   skin/classic/browser/fxa/send.svg                            (../shared/fxa/send.svg)
   skin/classic/browser/fxa/monitor.svg                         (../shared/fxa/monitor.svg)
 

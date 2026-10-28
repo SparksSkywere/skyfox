@@ -16,13 +16,13 @@ BEGIN
   BEGIN
       BLOCK "040904b0"
       BEGIN
-          VALUE "CompanyName", "Mozilla"
-          VALUE "FileDescription", "Firefox"
+          VALUE "CompanyName", "Sparks"
+          VALUE "FileDescription", "SkyFox"
           VALUE "FileVersion", MY_VERSION
           VALUE "InternalName", "7zSD.sfx"
-          VALUE "LegalCopyright", "Mozilla"
-          VALUE "OriginalFilename", "7zSD.sfx"
-          VALUE "ProductName", "Firefox"
+          VALUE "LegalCopyright", "Sparks"
+          VALUE "OriginalFilename", "Installer.exe"
+          VALUE "ProductName", "SkyFox"
           VALUE "ProductVersion", MY_VERSION
       END
   END
@@ -38,7 +38,7 @@ END
 1 RT_MANIFEST "7zSD.win32.manifest"
 #endif
 
-IDI_ICON ICON "setup.ico"
+IDI_ICON ICON "../../../browser/branding/skyfox/firefox.ico"
 
 STRINGTABLE
 BEGIN

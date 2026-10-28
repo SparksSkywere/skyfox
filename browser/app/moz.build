@@ -159,6 +159,24 @@ if CONFIG["CC_TYPE"] == "clang-cl":
 
 if CONFIG["OS_ARCH"] == "WINNT":
     RCINCLUDE = "splash.rc"
+    _brand_ico = f'{TOPSRCDIR}/{CONFIG["MOZ_BRANDING_DIRECTORY"]}'
+    DEFINES["FIREFOX_ICO"] = f'"{_brand_ico}/firefox.ico"'
+    DEFINES["DOCUMENT_ICO"] = f'"{_brand_ico}/document.ico"'
+    DEFINES["NEWWINDOW_ICO"] = f'"{_brand_ico}/newwindow.ico"'
+    DEFINES["NEWTAB_ICO"] = f'"{_brand_ico}/newtab.ico"'
+    DEFINES["PBMODE_ICO"] = f'"{_brand_ico}/pbmode.ico"'
+    DEFINES["DOCUMENT_PDF_ICO"] = f'"{_brand_ico}/document_pdf.ico"'
+    for _custom in (
+        "CUSTOM_RETRO2004_ICO",
+        "CUSTOM_RETRO2017_ICO",
+        "CUSTOM_PRIDE_ICO",
+        "CUSTOM_MINIMAL_DARK_ICO",
+        "CUSTOM_MINIMAL_LIGHT_ICO",
+        "CUSTOM_PIXELATED_ICO",
+        "CUSTOM_MOMO_ICO",
+        "CUSTOM_KIT_ICO",
+    ):
+        DEFINES[_custom] = f'"{_brand_ico}/firefox.ico"'
     DIRS += [
         "installation_dir_layout",
         "pbproxy",

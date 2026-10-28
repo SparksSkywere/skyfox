@@ -93,6 +93,13 @@ security/manager/.nss.checkout
 
 # Build directories
 /obj*/
+/obj-skyfox/
+
+# SkyFox packaged output — never push installers or copied trees
+/Dist/
+/dist/
+/Installer.exe
+/*.exe
 
 # Hazard analysis results
 /haz-*/
@@ -433,3 +440,10 @@ CLAUDE.local.md
 # Ignore .json.gz (typically profiles) in the root directory
 # lint-ignore-next-line: git-only
 /*.json.gz
+
+# SkyFox — local editor junk, one-shot helpers, bundled XPIs
+.cursor/
+scripts/_*
+browser/app/distribution/extensions/*.xpi
+Thumbs.db
+Desktop.ini

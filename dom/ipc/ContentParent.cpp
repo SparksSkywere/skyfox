@@ -154,9 +154,6 @@
 #ifndef ANDROID
 #  include "mozilla/hwinference/HWInferenceParent.h"
 #  include "mozilla/hwinference/HWInferenceProcess.h"
-#  ifdef MOZ_WEBSPEECH
-#    include "mozilla/hwinference/PSpeechRecognitionChild.h"
-#  endif
 #endif  // !ANDROID
 #include "mozilla/intl/L10nRegistry.h"
 #include "mozilla/intl/LocaleService.h"
@@ -5201,28 +5198,6 @@ mozilla::ipc::IPCResult ContentParent::RecvAcquireHWInferenceProcess() {
   EnsureHWInferenceConnection();
   return IPC_OK();
 }
-
-#  ifdef MOZ_WEBSPEECH
-mozilla::ipc::IPCResult ContentParent::RecvCreateSpeechRecognition(
-    Endpoint<hwinference::PSpeechRecognitionParent>&& aEndpoint) {
-  if (!mHWInferenceConnections) {
-    return IPC_FAIL(this, "Must be holding a HWInference connection");
-  }
-
-  EnsureHWInferenceConnection();
-
-  // Launch failed: dropping the endpoint tears down the child's session actor,
-  // which reports "service-not-allowed" to the page.
-  if (!mHWInferenceKeepAlive) {
-    return IPC_OK();
-  }
-
-  hwinference::HWInferenceProcess::Content()
-      .Actor()
-      ->StartContentSpeechRecognition(std::move(aEndpoint), mChildID);
-  return IPC_OK();
-}
-#  endif  // MOZ_WEBSPEECH
 
 mozilla::ipc::IPCResult ContentParent::RecvReleaseHWInferenceConnection() {
   if (mHWInferenceConnections == 0) {

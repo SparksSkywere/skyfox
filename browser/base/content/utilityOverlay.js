@@ -527,6 +527,10 @@ function openTroubleshootingPage() {
   openTrustedLinkIn("about:support", "tab");
 }
 
+function openChangelogPage() {
+  openTrustedLinkIn("about:changelog", "tab");
+}
+
 /**
  * Opens the feedback page for this version of the application.
  */

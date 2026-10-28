@@ -333,11 +333,26 @@ const CONFIG_PANES = Object.freeze({
     groupIds: ["etpCustomize", "etpReset"],
     replaces: "privacy",
   },
+  advertisement: {
+    l10nId: "preferences-advertisement-header",
+    iconSrc: "chrome://browser/skin/preferences/category-privacy-security.svg",
+    groupIds: ["skyfoxAdvertisement"],
+    module: "chrome://browser/content/preferences/config/advertisement.mjs",
+    visible: () => false,
+  },
+  advanced: {
+    l10nId: "preferences-advanced-header",
+    iconSrc: "chrome://global/skin/icons/settings.svg",
+    groupIds: ["skyfoxAdvanced"],
+    module: "chrome://browser/content/preferences/config/advanced.mjs",
+    visible: () => false,
+  },
   experimental: {
     l10nId: "settings-pane-labs-header",
     iconSrc: "chrome://browser/skin/labs-16.svg",
     groupIds: ["firefoxLabsFeatures"],
     module: "chrome://browser/content/preferences/config/firefoxLabs.mjs",
+    visible: () => false,
   },
   general: {
     l10nId: "pane-general-title",
@@ -409,7 +424,7 @@ const CONFIG_PANES = Object.freeze({
     iconSrc: "chrome://browser/skin/permissions.svg",
     groupIds: ["notificationsEntry", "permissions", "dataCollection"],
     module: "chrome://browser/content/preferences/config/permissions-data.mjs",
-    visible: () => srdSectionEnabled("permissionsData"),
+    visible: () => true,
   },
   notifications: {
     parent: "permissionsData",
@@ -439,7 +454,7 @@ const CONFIG_PANES = Object.freeze({
     groupIds: ["passwords", "payments", "addresses", "personalInfo"],
     module:
       "chrome://browser/content/preferences/config/passwords-autofill.mjs",
-    visible: () => srdSectionEnabled("passwordsAutofill"),
+    visible: () => true,
   },
   privacy: {
     l10nId: "pane-privacy-section",
@@ -492,7 +507,7 @@ const CONFIG_PANES = Object.freeze({
     iconSrc: "chrome://browser/skin/preferences/mozilla-16.svg",
     groupIds: ["moreFromMozillaPromo", "moreFromMozillaProducts"],
     module: "chrome://browser/content/preferences/config/moreFromMozilla.mjs",
-    visible: () => NimbusFeatures.moreFromMozilla.getVariable("enabled"),
+    visible: () => false,
     replaces: "moreFromMozilla",
   },
   tabsBrowsing: {
@@ -508,7 +523,7 @@ const CONFIG_PANES = Object.freeze({
     ],
     iconSrc: "chrome://global/skin/icons/cursor-arrow.svg",
     module: "chrome://browser/content/preferences/config/tabs-browsing.mjs",
-    visible: () => srdSectionEnabled("tabsBrowsing"),
+    visible: () => true,
   },
   translations: {
     parent: srdSectionEnabled("languages") ? "languages" : "general",

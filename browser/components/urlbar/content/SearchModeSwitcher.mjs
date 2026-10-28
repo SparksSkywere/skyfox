@@ -115,6 +115,9 @@ export class SearchModeSwitcher {
     this.#panelList = input.querySelector(".searchmode-switcher-panel-list");
     this.#button = input.querySelector(".searchmode-switcher");
     this.#closebutton = input.querySelector(".searchmode-switcher-close");
+    if (!this.#button || !this.#panelList) {
+      return;
+    }
     if (input.variantB) {
       // On its own row above the input, the button only shows a surface while
       // hovered or pressed.
@@ -123,20 +126,22 @@ export class SearchModeSwitcher {
 
     this.#noWordmarkQuery = window.matchMedia("(prefers-contrast)");
 
-    // MozButton and PanelList have to be hooked up via id.
-    this.#panelList.id = "searchmode-switcher-panel-list-" + input.sapName;
-    this.#button.setAttribute("menuid", this.#panelList.id);
+    try {
+      // MozButton and PanelList have to be hooked up via id.
+      this.#panelList.id = "searchmode-switcher-panel-list-" + input.sapName;
+      this.#button.setAttribute("menuid", this.#panelList.id);
 
-    // In chrome documents, wrap in a XUL panel to make sure it's
-    // on top of the overflow panel and catches all keypresses.
-    if (document.createXULElement) {
-      let panel = document.createXULElement("panel");
-      panel.setAttribute("level", "top");
-      panel.setAttribute("consumeoutsideclicks", "false");
-      panel.classList.add("searchmode-switcher-panel", "toolbar-menupopup");
-      this.#panelList.replaceWith(panel);
-      panel.appendChild(this.#panelList);
-    }
+      // In chrome documents, wrap in a XUL panel to make sure it's
+      // on top of the overflow panel and catches all keypresses.
+      if (document.createXULElement) {
+        let panel = document.createXULElement("panel");
+        panel.setAttribute("level", "top");
+        panel.setAttribute("consumeoutsideclicks", "false");
+        panel.classList.add("searchmode-switcher-panel", "toolbar-menupopup");
+        this.#panelList.replaceWith(panel);
+        panel.appendChild(this.#panelList);
+      }
+    } catch (e) {}
 
     if (!UrlbarShared.keywordEnabled(this.#input.sapName)) {
       // Show the keyword disabled icon immediately. For keyword enabled,
@@ -149,6 +154,9 @@ export class SearchModeSwitcher {
    * Called when the input is connected.
    */
   connect() {
+    if (!this.#button || !this.#panelList) {
+      return;
+    }
     UrlbarPrefs.addObserver(this);
 
     if (this.#isEnabled()) {
@@ -160,6 +168,9 @@ export class SearchModeSwitcher {
    * Called when the input is disconnected.
    */
   disconnect() {
+    if (!this.#button) {
+      return;
+    }
     UrlbarPrefs.removeObserver(this);
     this.#disableObservers();
   }
@@ -189,7 +200,7 @@ export class SearchModeSwitcher {
    * Close the SearchSwitcher popup.
    */
   closePanel() {
-    this.#panelList.hide(null, { force: true });
+    this.#panelList?.hide?.(null, { force: true });
   }
 
   #openPreferences() {
@@ -669,6 +680,9 @@ export class SearchModeSwitcher {
    *        the search mode being changed.
    */
   async updateSearchIcon(options = {}) {
+    if (!this.#button) {
+      return;
+    }
     let { source, engineName } = this.#input.searchMode ?? {};
     let { label, icon, wordmark } = await this.#getSearchIcon(options);
     let searchMode = this.#input.searchMode;

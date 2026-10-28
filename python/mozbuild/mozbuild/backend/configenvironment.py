@@ -246,8 +246,15 @@ class PartialConfigDict:
             # file has been removed and that the target needs to be updated. Instead
             # we just overwrite the file with a value of None, which is equivalent
             # to a non-existing file.
-            with FileAvoidWrite(filename) as fh:
-                json.dump(None, fh)
+            path = os.fspath(filename)
+            drive = os.path.splitdrive(path)[0]
+            if drive and not os.path.exists(drive + os.sep):
+                continue
+            try:
+                with FileAvoidWrite(filename) as fh:
+                    json.dump(None, fh)
+            except OSError:
+                continue
 
         with FileAvoidWrite(self._config_track) as fh:
             for f in sorted(new_files):

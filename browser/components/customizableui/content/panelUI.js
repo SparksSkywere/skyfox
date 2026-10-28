@@ -47,7 +47,7 @@ const HELP_VIEW_GROUPS = [
   ],
   ["helpSafeMode", "troubleShooting"],
   ["feedbackPage", "helpSwitchDevice"],
-  ["aboutName", "menu_referralsPage"],
+  ["helpChangelog", "aboutName", "menu_referralsPage"],
 ];
 
 /**
@@ -923,6 +923,9 @@ const PanelUI = {
         break;
       case "appMenu_troubleShooting":
         openTroubleshootingPage();
+        break;
+      case "appMenu_helpChangelog":
+        openChangelogPage();
         break;
       case "appMenu_menu_HelpPopup_reportPhishingtoolmenu":
         openUILink(gSafeBrowsing.getReportURL("Phish"), aEvent, {

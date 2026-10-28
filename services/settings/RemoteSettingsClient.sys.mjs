@@ -696,6 +696,15 @@ export class RemoteSettingsClient extends EventEmitter {
    */
   // eslint-disable-next-line complexity
   async maybeSync(expectedTimestamp, options = {}) {
+    if (
+      this.collectionName.startsWith("ai-window") ||
+      this.collectionName == "nimbus-desktop-experiments" ||
+      this.collectionName == "nimbus-secure-experiments" ||
+      this.collectionName == "messaging-experiments"
+    ) {
+      return;
+    }
+
     // Should the clients try to load JSON dump? (mainly disabled in tests)
     const {
       loadDump = lazy.Utils.LOAD_DUMPS,

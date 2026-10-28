@@ -10,6 +10,9 @@ import subprocess
 import traceback
 from textwrap import dedent, fill
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "python", "mozbuild"))
+import mozpack.path  # noqa: E402  (patches os.path.realpath for mapped drives)
+
 MIN_PYTHON_VERSION = (3, 10)
 MAX_PYTHON_VERSION_TO_CONSIDER = (3, 14)
 

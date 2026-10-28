@@ -30,9 +30,10 @@ var DevelopmentHelpers = {
 
     let key = document.createXULElement("key");
     key.setAttribute("id", "key_quickRestart");
-    key.setAttribute("key", "r");
-    key.setAttribute("modifiers", "accel,alt");
+    key.setAttribute("keycode", "VK_F5");
+    key.setAttribute("modifiers", "accel,shift");
     key.setAttribute("command", "cmd_quickRestart");
+    key.setAttribute("reserved", "true");
     document.getElementById("mainKeyset").prepend(key);
 
     let menuitem = document.createXULElement("menuitem");

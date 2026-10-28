@@ -998,6 +998,14 @@ export class DevToolsStartup {
         // typically updated a few days after a code uplift.
         continue;
       }
+      // Ctrl+Alt+letter is AltGr on Windows and spam the console.
+      if (
+        AppConstants.platform == "win" &&
+        key.modifiers?.includes("alt") &&
+        (key.modifiers.includes("accel") || key.modifiers.includes("control"))
+      ) {
+        continue;
+      }
       const xulKey = this.createKey(doc, key, () => this.onKey(window, key));
       keyset.appendChild(xulKey);
     }

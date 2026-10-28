@@ -3,10 +3,10 @@
 <assemblyIdentity
         version="1.0.0.0"
         processorArchitecture="*"
-        name="Firefox"
+        name="SkyFox"
         type="win32"
 />
-<description>Firefox</description>
+<description>SkyFox</description>
 <dependency>
         <dependentAssembly>
                 <assemblyIdentity

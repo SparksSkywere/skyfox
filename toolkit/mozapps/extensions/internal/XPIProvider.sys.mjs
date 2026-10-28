@@ -3228,7 +3228,7 @@ export var XPIProvider = {
 
     let changed = false;
     for (let distroDir of distroDirs) {
-      logger.warn(`Checking ${distroDir.path} for addons`);
+      logger.debug(`Checking ${distroDir.path} for addons`);
       for (let file of iterDirectory(distroDir)) {
         if (!isXPI(file.leafName, true)) {
           // Only warn for files, not directories

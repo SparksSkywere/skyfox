@@ -21,13 +21,7 @@ DIRS += [
 # inference engine to run on Android, and consequently no HWInference utility
 # process to talk to: SandboxingKind::HW_INFERENCE does not exist there.
 if CONFIG["MOZ_WIDGET_TOOLKIT"] != "android":
-    DIRS += [
-        "backends/llama",
-        "ipc",
-        "textgeneration",
-    ]
-    if CONFIG["ENABLE_TESTS"]:
-        TEST_DIRS += ["tests/gtest"]
+    DIRS += ["ipc"]
 
 XPCSHELL_TESTS_MANIFESTS += ["tests/xpcshell/xpcshell.toml"]
 

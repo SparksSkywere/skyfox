@@ -53,6 +53,9 @@ menu-quit-mac =
 menu-about =
     .label = About { -brand-shorter-name }
     .accesskey = A
+menu-help-changelog =
+    .label = Changelog
+    .accesskey = C
 
 ## File Menu
 

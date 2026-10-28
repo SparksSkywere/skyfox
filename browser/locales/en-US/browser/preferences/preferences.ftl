@@ -71,6 +71,18 @@ pane-search-title2 = Search
 pane-privacy-title3 = Privacy and security
   .title = Privacy and security
 
+pane-advertisement-title = Ads and privacy
+  .title = Ads and privacy
+
+preferences-advertisement-header =
+    .heading = Ads and privacy
+
+pane-advanced-title = Advanced
+  .title = Advanced
+
+preferences-advanced-header =
+    .heading = Advanced
+
 pane-privacy-section =
     .heading = Privacy and security
 

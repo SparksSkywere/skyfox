@@ -532,6 +532,14 @@ function remoteSettingsFunction() {
     for (const change of changes) {
       const { bucket, collection, last_modified } = change;
 
+      if (
+        collection.startsWith("ai-window") ||
+        collection == "nimbus-desktop-experiments" ||
+        collection == "nimbus-secure-experiments" ||
+        collection == "messaging-experiments"
+      ) {
+        continue;
+      }
       const client = await _client(bucket, collection);
       if (!client) {
         // This collection has no associated client (eg. preview, other platform...)

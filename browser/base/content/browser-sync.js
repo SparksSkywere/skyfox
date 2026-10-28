@@ -1406,13 +1406,13 @@ var gSync = {
 
     this._definePrefGetters();
 
+    MozXULElement.insertFTLIfNeeded("browser/sync.ftl");
+    MozXULElement.insertFTLIfNeeded("browser/newtab/asrouter.ftl");
+
     if (!this.FXA_ENABLED) {
       this.onFxaDisabled();
       return;
     }
-
-    MozXULElement.insertFTLIfNeeded("browser/sync.ftl");
-    MozXULElement.insertFTLIfNeeded("browser/newtab/asrouter.ftl");
 
     // Label for the sync buttons.
     const appMenuLabel = PanelMultiView.getViewNode(

@@ -64,8 +64,58 @@ def relpath(path, start):
     return "" if rel == "." else rel
 
 
+_os_realpath = os.path.realpath
+_drive_roots = None
+
+
+def _windows_drive_roots():
+    global _drive_roots
+    if _drive_roots is not None:
+        return _drive_roots
+    _drive_roots = []
+    if os.name != "nt":
+        return _drive_roots
+    import ctypes
+    from ctypes import wintypes
+
+    buf = ctypes.create_unicode_buffer(1024)
+    for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+        drive = letter + ":"
+        size = wintypes.DWORD(1024)
+        if ctypes.windll.mpr.WNetGetConnectionW(drive, buf, ctypes.byref(size)) == 0:
+            remote = buf.value.rstrip("\\").lower()
+            if remote:
+                _drive_roots.append((remote, drive))
+    _drive_roots.sort(key=lambda item: len(item[0]), reverse=True)
+    return _drive_roots
+
+
+def _prefer_drive_letter(path):
+    # GNU make treats "$" as a variable, and cmd.exe rejects a UNC working
+    # directory. Mapped shares such as Cloud_Drive$ have to stay on their
+    # drive letter or client.mk drops the dollar and looks up the wrong path.
+    if os.name != "nt" or not path:
+        return path
+    slash = path.replace("/", "\\")
+    if not slash.startswith("\\\\"):
+        return path
+    lowered = slash.lower()
+    for remote, drive in _windows_drive_roots():
+        if lowered == remote or lowered.startswith(remote + "\\"):
+            return drive + slash[len(remote) :]
+    return path
+
+
+def _realpath_keep_drive(path, *args, **kwargs):
+    return _prefer_drive_letter(_os_realpath(path, *args, **kwargs))
+
+
+if os.name == "nt":
+    os.path.realpath = _realpath_keep_drive
+
+
 def realpath(path):
-    return normsep(os.path.realpath(path))
+    return normsep(_realpath_keep_drive(path))
 
 
 def abspath(path):

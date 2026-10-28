@@ -1395,11 +1395,32 @@ function loadOneOrMoreURIs(
   } catch (e) {}
 }
 
+function skyfoxSyncSelectedTab() {
+  if (!window.gBrowser) {
+    return;
+  }
+  let tab = gBrowser.selectedTab;
+  if (tab?.isOpen && !tab.hidden && !tab.closing) {
+    return;
+  }
+  let next =
+    gBrowser._findTabToBlurTo?.(tab) ||
+    gBrowser.visibleTabs.find(t => t.isOpen && !t.closing);
+  if (next) {
+    gBrowser.selectedTab = next;
+  }
+}
+
+addEventListener("TabClose", skyfoxSyncSelectedTab, true);
+addEventListener("TabOpen", skyfoxSyncSelectedTab, true);
+
 function openLocation(event) {
   if (window.location.href == AppConstants.BROWSER_CHROME_URL) {
-    let focusTarget = UrlbarUtils.getURLBarForFocus(window);
-    focusTarget.select();
-    focusTarget.view.autoOpen({ event });
+    let focusTarget = UrlbarUtils.getURLBarForFocus(window) || gURLBar;
+    if (focusTarget?.select) {
+      focusTarget.select();
+    }
+    focusTarget?.view?.autoOpen?.({ event });
     return;
   }
 
@@ -2330,7 +2351,7 @@ var XULBrowserWindow = {
     );
 
     // Don't update URL for document PiP window as it shows its opener url
-    if (!window.browsingContext.isDocumentPiP) {
+    if (!window.browsingContext.isDocumentPiP && gURLBar.controller) {
       // We want to update the popup visibility if we received this notification
       // via simulated locationchange events such as switching between tabs, however
       // if this is a document navigation then PopupNotifications will be updated
@@ -2981,13 +3002,15 @@ var TabsProgressListener = {
     if (aFlags & Ci.nsIWebProgressListener.LOCATION_CHANGE_SAME_DOCUMENT) {
       // Reader mode cares about history.pushState and friends.
       // FIXME: The content process should manage this directly (bug 1445351).
-      aBrowser.sendMessageToActor(
-        "Reader:PushState",
-        {
-          isArticle: aBrowser.isArticle,
-        },
-        "AboutReader"
-      );
+      try {
+        aBrowser.sendMessageToActor(
+          "Reader:PushState",
+          {
+            isArticle: aBrowser.isArticle,
+          },
+          "AboutReader"
+        );
+      } catch {}
       return;
     }
 

@@ -369,6 +369,9 @@ appmenu-help-and-report-header =
 appmenu-about =
     .label = About { -brand-shorter-name }
     .accesskey = A
+appmenu-help-changelog =
+    .label = Changelog
+    .accesskey = C
 # This menu item opens the referral page, where the user can invite others to
 # use the browser. "Share" here means recommending or referring the browser
 appmenu-referrals2 =
