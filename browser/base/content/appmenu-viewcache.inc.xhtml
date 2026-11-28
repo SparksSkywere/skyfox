@@ -58,7 +58,8 @@
       </toolbaritem>
       <hbox id="appMenu-fxa-sign-in-promo"
             align="center"
-            closemenu="none">
+            closemenu="none"
+            role="button">
         <html:img class="fxa-menu-sign-in-promo-image"
                   alt=""
                   src="chrome://browser/content/kit-signed-out.svg"/>
@@ -67,7 +68,7 @@
                  data-l10n-id="appmenu-fxa-sign-in-promo-heading2"/>
           <html:a id="appMenu-fxa-sign-in-promo-link"
                   class="fxa-menu-sign-in-promo-link"
-                  role="link"
+                  href="#"
                   data-l10n-id="appmenu-fxa-sign-in-promo-link"/>
         </vbox>
         <html:moz-button type="ghost"
@@ -706,7 +707,8 @@
       </vbox>
       <hbox id="PanelUI-fxa-menu-sign-in-promo"
             align="center"
-            hidden="true">
+            hidden="true"
+            role="button">
         <html:img class="fxa-menu-sign-in-promo-image"
                   alt=""
                   src="chrome://browser/content/kit-signed-out.svg"/>

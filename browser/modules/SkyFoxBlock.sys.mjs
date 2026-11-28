@@ -97,6 +97,12 @@ const ALLOW_HOSTS = new Set([
   "bing.com",
   "duckduckgo.com",
   "search.yahoo.com",
+  "accounts.firefox.com",
+  "services.mozilla.com",
+  "cdn.mozilla.net",
+  "firefoxusercontent.com",
+  "aus5.mozilla.org",
+  "widevine.com",
 ]);
 
 const SEARCH_AI_HOSTS = new Set([
@@ -510,11 +516,32 @@ export const SkyFoxBlock = {
     return this.shouldReject(channel.URI, channel.loadInfo);
   },
 
+  isTelemetryHost(host) {
+    host = cleanHost(host);
+    return (
+      host == "incoming.telemetry.mozilla.org" ||
+      host == "telemetry.mozilla.org" ||
+      host.endsWith(".telemetry.mozilla.org") ||
+      host == "crash-reports.mozilla.com" ||
+      host.endsWith(".crash-reports.mozilla.com")
+    );
+  },
+
   shouldReject(uri, loadInfo) {
     this.ensureReady();
     if (!uri || (!uri.schemeIs("http") && !uri.schemeIs("https"))) {
       return false;
     }
+
+    let host = hostOf(uri);
+    if (this.isTelemetryHost(host)) {
+      return true;
+    }
+    try {
+      if (loadInfo?.loadingPrincipal?.isSystemPrincipal) {
+        return false;
+      }
+    } catch (e) {}
 
     let isDocument =
       loadInfo &&
@@ -534,7 +561,6 @@ export const SkyFoxBlock = {
       return false;
     }
 
-    let host = hostOf(uri);
     if (
       Services.prefs.getBoolPref(VIDEO_PREF, true) &&
       this.isVideoAd(uri, host)
@@ -754,8 +780,13 @@ export const SkyFoxBlock = {
   },
 
   stripTrackingHeaders(channel) {
+    try {
+      if (channel.loadInfo?.loadingPrincipal?.isSystemPrincipal) {
+        return;
+      }
+    } catch (e) {}
     let host = cleanHost(hostOf(channel.URI));
-    if (!host || this.isAllowed(host)) {
+    if (!host || this.isAllowed(host) || this.isTelemetryHost(host)) {
       return;
     }
     if (!this.inSet(this._cookieblock, host) && !this.hostBlocked(host)) {

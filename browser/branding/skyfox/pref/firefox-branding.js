@@ -184,8 +184,24 @@ pref("browser.sessionstore.max_windows_undo", 1);
 pref("browser.sessionstore.persist_closed_tabs_between_sessions", false);
 pref("browser.sessionstore.interval", 30000);
 pref("media.autoplay.default", 0);
+pref("media.autoplay.blocking_policy", 0);
+pref("media.block-autoplay-until-in-foreground", false);
 pref("media.eme.enabled", true);
+pref("browser.eme.ui.enabled", true);
+pref("media.gmp-provider.enabled", true);
+pref("media.gmp-widevinecdm.visible", true);
+pref("media.gmp-widevinecdm.enabled", true);
 pref("media.hardware-video-decoding.enabled", true);
+pref("media.navigator.enabled", true);
+pref("media.peerconnection.enabled", true);
+pref("media.setsinkid.enabled", true);
+pref("media.navigator.permission.disabled", false);
+pref("permissions.default.microphone", 0);
+pref("permissions.default.camera", 0);
+pref("privacy.fingerprintingProtection.overrides", "-MediaDevices");
+pref("privacy.query_stripping.allow_list", "accounts.firefox.com,oauth.accounts.firefox.com,profile.accounts.firefox.com,api.accounts.firefox.com");
+pref("urlclassifier.trackingSkipURLs", "*://accounts.firefox.com/*,*://*.accounts.firefox.com/*,*://token.services.mozilla.com/*,*://*.sync.services.mozilla.com/*,*://channelserver.services.mozilla.com/*,*://*.cdn.mozilla.net/*,*://aus5.mozilla.org/*,*://*.widevine.com/*");
+pref("urlclassifier.features.socialtracking.skipURLs", "*://accounts.firefox.com/*,*://*.accounts.firefox.com/*");
 pref("signon.autofillForms", true);
 pref("signon.generation.enabled", true);
 pref("signon.management.page.breach-alerts.enabled", true);
@@ -315,8 +331,8 @@ pref("browser.newtabpage.activity-stream.feeds.startupcacheinit", false);
 pref("browser.newtabpage.activity-stream.feeds.sections", false);
 
 // Phishing, malware, and dangerous downloads stay blocked.
-pref("media.gmp-widevinecdm.allow-chromium-update", false);
-pref("media.gmp-widevinecdm-l1.allow-chromium-update", false);
+pref("media.gmp-widevinecdm.allow-chromium-update", true);
+pref("media.gmp-widevinecdm-l1.allow-chromium-update", true);
 
 pref("browser.safebrowsing.malware.enabled", true);
 pref("browser.safebrowsing.phishing.enabled", true);

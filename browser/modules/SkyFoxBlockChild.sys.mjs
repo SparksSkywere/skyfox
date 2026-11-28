@@ -542,7 +542,11 @@ export class SkyFoxBlockChild extends JSWindowActorChild {
     if (!player) {
       return;
     }
+    let main = player.querySelector("video.html5-main-video");
     for (let ad of player.querySelectorAll("video")) {
+      if (ad == main || ad.classList.contains("html5-main-video")) {
+        continue;
+      }
       try {
         ad.muted = true;
         ad.volume = 0;
@@ -554,6 +558,14 @@ export class SkyFoxBlockChild extends JSWindowActorChild {
         ad.playbackRate = 16;
       } catch (e) {}
     }
+    try {
+      if (main && main.paused) {
+        let play = main.play();
+        if (play && play.catch) {
+          play.catch(() => {});
+        }
+      }
+    } catch (e) {}
   }
 
   #dismissIdle(doc) {
