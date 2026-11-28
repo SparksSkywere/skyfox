@@ -1415,13 +1415,15 @@ var gSync = {
 
     this._definePrefGetters();
 
+    try {
+      MozXULElement.insertFTLIfNeeded("browser/sync.ftl");
+      MozXULElement.insertFTLIfNeeded("browser/newtab/asrouter.ftl");
+    } catch (e) {}
+
     if (!this.FXA_ENABLED) {
       this.onFxaDisabled();
       return;
     }
-
-    MozXULElement.insertFTLIfNeeded("browser/sync.ftl");
-    MozXULElement.insertFTLIfNeeded("browser/newtab/asrouter.ftl");
 
     // Label for the sync buttons.
     const appMenuLabel = PanelMultiView.getViewNode(
@@ -1466,16 +1468,24 @@ var gSync = {
       document,
       "appMenu-nova-fxa-label"
     );
-    const [headerDesc, headerText, signInLabel] =
-      this.fluentStrings.formatValuesSync([
-        "appmenu-fxa-signed-in-label",
-        "appmenu-fxa-sync-and-save-data2",
-        "appmenu-nova-fxa-sign-in",
-      ]);
-    appMenuHeaderDescription.value = headerDesc;
-    appMenuHeaderText.textContent = headerText;
-    if (fxaSignInButton) {
-      fxaSignInButton.label = signInLabel;
+    try {
+      const [headerDesc, headerText, signInLabel] =
+        this.fluentStrings.formatValuesSync([
+          "appmenu-fxa-signed-in-label",
+          "appmenu-fxa-sync-and-save-data2",
+          "appmenu-nova-fxa-sign-in",
+        ]);
+      if (appMenuHeaderDescription) {
+        appMenuHeaderDescription.value = headerDesc;
+      }
+      if (appMenuHeaderText) {
+        appMenuHeaderText.textContent = headerText;
+      }
+      if (fxaSignInButton) {
+        fxaSignInButton.label = signInLabel;
+      }
+    } catch (e) {
+      this.log?.error("FxA fluent labels failed", e);
     }
 
     // The signed-out row's copy comes from sync.ftl, which is only inserted
@@ -1488,10 +1498,10 @@ var gSync = {
         "fxa-menu-signed-out-sign-in-button",
       ],
     ]) {
-      document.l10n.setAttributes(
-        PanelMultiView.getViewNode(document, id),
-        l10nId
-      );
+      const node = PanelMultiView.getViewNode(document, id);
+      if (node) {
+        document.l10n.setAttributes(node, l10nId);
+      }
     }
 
     for (let topic of this._obs) {
@@ -1500,99 +1510,82 @@ var gSync = {
 
     this.maybeUpdateUIState();
 
-    EnsureFxAccountsWebChannel();
+    try {
+      EnsureFxAccountsWebChannel();
+    } catch (e) {
+      this.log?.error("FxA webchannel init failed", e);
+    }
 
-    // Sign-in promo shown in the app menu (main view) when signed out, unless
-    // the user dismissed it.
-    PanelMultiView.getViewNode(
-      document,
-      "appMenu-fxa-sign-in-promo-link"
-    ).addEventListener("click", this);
-    PanelMultiView.getViewNode(
-      document,
-      "appMenu-fxa-sign-in-promo-dismiss-button"
-    ).addEventListener("click", this);
     this.updateAppMenuSignInPromo();
 
-    // Sign-in button shown in the app menu (main view) after signing out.
-    PanelMultiView.getViewNode(
-      document,
-      "appMenu-fxa-signed-out-sign-in-button"
-    ).addEventListener("click", this);
+    this._listenFxANode("appMenu-fxa-sign-in-promo");
+    this._listenFxANode("appMenu-fxa-signed-out-sign-in-button");
 
     let fxaPanelView = PanelMultiView.getViewNode(document, "PanelUI-fxa");
-    fxaPanelView.addEventListener("ViewShowing", this);
-    fxaPanelView.addEventListener("ViewHiding", this);
-    fxaPanelView.addEventListener("command", this);
-    PanelMultiView.getViewNode(
-      document,
-      "PanelUI-fxa-menu-sign-in-promo-button"
-    ).addEventListener("click", this);
-    PanelMultiView.getViewNode(
-      document,
-      "PanelUI-fxa-menu-signed-out-sign-in-button"
-    ).addEventListener("click", this);
-    PanelMultiView.getViewNode(
-      document,
-      "PanelUI-fxa-menu-sendtab-sign-in-button"
-    ).addEventListener("click", this);
-    PanelMultiView.getViewNode(
-      document,
-      "PanelUI-fxa-menu-sendtab-enable-sync-button"
-    ).addEventListener("click", this);
-    PanelMultiView.getViewNode(
-      document,
-      "PanelUI-fxa-menu-sendtab-verify-account-button"
-    ).addEventListener("click", this);
-    PanelMultiView.getViewNode(
-      document,
-      "PanelUI-fxa-menu-sendtab-connect-phone-button"
-    ).addEventListener("click", this);
-    PanelMultiView.getViewNode(
-      document,
-      "PanelUI-fxa-menu-sendtab-no-phone-button"
-    ).addEventListener("click", this);
+    fxaPanelView?.addEventListener("ViewShowing", this);
+    fxaPanelView?.addEventListener("ViewHiding", this);
+    fxaPanelView?.addEventListener("command", this);
+    this._listenFxANode("PanelUI-fxa-menu-sign-in-promo");
+    this._listenFxANode("PanelUI-fxa-menu-signed-out-sign-in-button");
+    this._listenFxANode("PanelUI-fxa-menu-sendtab-sign-in-button");
+    this._listenFxANode("PanelUI-fxa-menu-sendtab-enable-sync-button");
+    this._listenFxANode("PanelUI-fxa-menu-sendtab-verify-account-button");
+    this._listenFxANode("PanelUI-fxa-menu-sendtab-connect-phone-button");
+    this._listenFxANode("PanelUI-fxa-menu-sendtab-no-phone-button");
 
     PanelMultiView.getViewNode(
       document,
       "PanelUI-fxa-menu-sync-status-button"
-    ).addEventListener("click", e =>
+    )?.addEventListener("click", e =>
       this._onSyncStatusButtonClick(e.currentTarget, e)
     );
     PanelMultiView.getViewNode(
       document,
       "PanelUI-fxa-menu-sync-status-off-button"
-    ).addEventListener("click", e => {
-      // We can't use the onCommand handler as we need to be able to pass in
-      // the event currentTarget.
+    )?.addEventListener("click", e => {
       this.openPrefsFromFxaMenu("sync_settings", e.currentTarget);
       CustomizableUI.hidePanelForNode(e.currentTarget);
     });
-    PanelMultiView.getViewNode(
-      document,
-      "PanelUI-fxa-menu-secure-sync-subpanel"
-    ).addEventListener("command", this);
-    PanelMultiView.getViewNode(
-      document,
-      "PanelUI-fxa-menu-all-devices"
-    ).addEventListener("command", this);
+    this._listenFxANode("PanelUI-fxa-menu-secure-sync-subpanel", "command");
+    this._listenFxANode("PanelUI-fxa-menu-all-devices", "command");
 
     PanelUI.mainView.addEventListener("ViewShowing", this);
 
     // If the experiment is enabled, we'll need to update the panels
     // to show some different text to the user
-    if (this.FXA_CTA_MENU_ENABLED) {
-      this.updateFxAPanel(UIState.get());
-      this.updateCTAPanel();
-    }
+    try {
+      if (this.FXA_CTA_MENU_ENABLED) {
+        this.updateFxAPanel(UIState.get());
+        this.updateCTAPanel();
+      }
 
-    const avatarIconVariant =
-      NimbusFeatures.fxaButtonVisibility.getVariable("avatarIconVariant");
-    if (avatarIconVariant) {
-      this.applyAvatarIconVariant(avatarIconVariant);
+      const avatarIconVariant = NimbusFeatures.fxaButtonVisibility?.getVariable?.(
+        "avatarIconVariant"
+      );
+      if (avatarIconVariant) {
+        this.applyAvatarIconVariant(avatarIconVariant);
+      }
+    } catch (e) {
+      this.log?.error("FxA panel experiment init failed", e);
     }
 
     this._initialized = true;
+  },
+
+  _listenFxANode(id, type = "click") {
+    PanelMultiView.getViewNode(document, id)?.addEventListener(type, this);
+  },
+
+  _eventCommandEl(event) {
+    let node = event.originalTarget || event.target;
+    if (node?.nodeType == Node.TEXT_NODE) {
+      node = node.parentElement;
+    }
+    if (node?.getRootNode && ShadowRoot.isInstance(node.getRootNode())) {
+      node = node.getRootNode().host;
+    }
+    const fromPath = event.composedPath?.().find(n => n?.id);
+    return node?.closest?.("[id]") || fromPath || node;
   },
 
   uninit() {
@@ -1614,7 +1607,14 @@ var gSync = {
         break;
       case "command":
       case "click": {
-        this.onCommand(event.target);
+        const el = this._eventCommandEl(event);
+        if (
+          event.type == "click" &&
+          el?.closest?.("#appMenu-fxa-sign-in-promo-link, #appMenu-fxa-sign-in-promo")
+        ) {
+          event.preventDefault();
+        }
+        this.onCommand(el);
         break;
       }
       case "ViewShowing": {
@@ -1636,18 +1636,23 @@ var gSync = {
       document,
       "appMenu-fxa-text"
     );
+    if (!appMenuHeaderText) {
+      return;
+    }
 
     const ctaDefaultStringID = "appmenu-fxa-sync-and-save-data2";
-    const ctaStringID = this.getMenuCtaCopy(NimbusFeatures.fxaAppMenuItem);
+    let ctaStringID;
+    try {
+      ctaStringID = this.getMenuCtaCopy(NimbusFeatures.fxaAppMenuItem);
+      if (NimbusFeatures.fxaAppMenuItem?.getVariable?.("ctaCopyVariant")) {
+        NimbusFeatures.fxaAppMenuItem.recordExposureEvent();
+      }
+    } catch (e) {}
 
     document.l10n.setAttributes(
       appMenuHeaderText,
       ctaStringID || ctaDefaultStringID
     );
-
-    if (NimbusFeatures.fxaAppMenuItem.getVariable("ctaCopyVariant")) {
-      NimbusFeatures.fxaAppMenuItem.recordExposureEvent();
-    }
   },
 
   /**
@@ -1721,11 +1726,13 @@ var gSync = {
 
     // Any variant on the CTA will have been applied inside of updateFxAPanel,
     // but now that the panel is showing, we record exposure.
-    const ctaCopyVariant =
-      NimbusFeatures.fxaAvatarMenuItem.getVariable("ctaCopyVariant");
-    if (ctaCopyVariant) {
-      NimbusFeatures.fxaAvatarMenuItem.recordExposureEvent();
-    }
+    try {
+      const ctaCopyVariant =
+        NimbusFeatures.fxaAvatarMenuItem?.getVariable?.("ctaCopyVariant");
+      if (ctaCopyVariant) {
+        NimbusFeatures.fxaAvatarMenuItem.recordExposureEvent();
+      }
+    } catch (e) {}
   },
 
   onFxAPanelViewHiding(panelview) {
@@ -1976,12 +1983,13 @@ var gSync = {
       case "PanelUI-fxa-menu-manage-account-button":
         this.clickFxAMenuHeaderButton(button);
         break;
+      case "PanelUI-fxa-menu-sign-in-promo":
       case "PanelUI-fxa-menu-sign-in-promo-button":
         this.openFxAEmailFirstPageFromFxaMenu(button);
         break;
+      case "appMenu-fxa-sign-in-promo":
       case "appMenu-fxa-sign-in-promo-link":
       case "appMenu-fxa-signed-out-sign-in-button":
-        // Sign-in from the app menu: go to the sign-in page, close the menu.
         this.openFxAEmailFirstPageFromFxaMenu(button);
         PanelUI.hide();
         break;
@@ -2117,6 +2125,8 @@ var gSync = {
   },
 
   async toggleAccountPanel(anchor = null, aEvent) {
+    this.init();
+
     // Don't show the panel if the window is in customization mode.
     if (document.documentElement.hasAttribute("customizing")) {
       return;
@@ -2140,13 +2150,15 @@ var gSync = {
     }
 
     if (anchor == fxaToolbarMenuBtn && anchor.getAttribute("open") != "true") {
-      if (ASRouter.initialized) {
-        await ASRouter.sendTriggerMessage({
-          browser: gBrowser.selectedBrowser,
-          id: "menuOpened",
-          context: { source: MenuMessage.SOURCES.PXI_MENU },
-        });
-      }
+      try {
+        if (ASRouter.initialized) {
+          await ASRouter.sendTriggerMessage({
+            browser: gBrowser.selectedBrowser,
+            id: "menuOpened",
+            context: { source: MenuMessage.SOURCES.PXI_MENU },
+          });
+        }
+      } catch (e) {}
     }
 
     // We read the state that's been set on the root node, since that makes
@@ -2208,7 +2220,7 @@ var gSync = {
 
   updateFxAPanel(state = {}) {
     const expandedSignInCopy =
-      NimbusFeatures.expandSignInButton.getVariable("ctaCopyVariant");
+      NimbusFeatures.expandSignInButton?.getVariable?.("ctaCopyVariant");
     const mainWindowEl = document.documentElement;
 
     const menuHeaderTitleEl = PanelMultiView.getViewNode(
@@ -2569,7 +2581,9 @@ var gSync = {
       ? parts[0] + parts.slice(1).map(cap).join("")
       : "click" + parts.map(cap).join("");
 
-    Glean[category][methodName]?.record(extraOptions);
+    try {
+      Glean[category][methodName]?.record(extraOptions);
+    } catch (e) {}
   },
 
   updatePanelPopup({ email, displayName, status }) {
@@ -2814,14 +2828,19 @@ var gSync = {
   // UI groups, in which case it will return a string for that group (eg, "fxa_app_menu", "fxa_toolbar_button").
   // Otherwise (eg, the item might be directly on the context menu), it will return "fxa_discoverability_native".
   _getEntryPointForElement(sourceElement) {
+    if (!sourceElement) {
+      return "fxa_discoverability_native";
+    }
     // Note that when an element is in either the app menu or the toolbar button menu,
     // in both cases it *will* have a parent with ID "PanelUI-fxa-menu". But when
     // in the app menu, it will also have a grand-parent with ID "appMenu-popup".
     // So we must check for that outer grandparent first.
     const appMenuPanel = document.getElementById("appMenu-popup");
-    if (appMenuPanel.contains(sourceElement)) {
-      return "fxa_app_menu";
-    }
+    try {
+      if (appMenuPanel?.contains(sourceElement)) {
+        return "fxa_app_menu";
+      }
+    } catch (e) {}
     // If it *is* the toolbar button...
     if (sourceElement.id == "fxa-toolbar-menu-button") {
       return "fxa_avatar_menu";
@@ -2844,15 +2863,23 @@ var gSync = {
   },
 
   async openFxAEmailFirstPage(entryPoint, extraParams = {}) {
-    if (!(await FxAccounts.canConnectAccount())) {
-      return;
+    try {
+      if (!(await FxAccounts.canConnectAccount())) {
+        return;
+      }
+      const url = await FxAccounts.config.promiseConnectAccountURI(
+        "sync",
+        entryPoint,
+        extraParams
+      );
+      switchToTabHavingURI(url, true, {
+        replaceQueryString: true,
+        triggeringPrincipal:
+          Services.scriptSecurityManager.getSystemPrincipal(),
+      });
+    } catch (e) {
+      this.log.error("Failed to open Firefox Accounts sign-in", e);
     }
-    const url = await FxAccounts.config.promiseConnectAccountURI(
-      "sync",
-      entryPoint,
-      extraParams
-    );
-    switchToTabHavingURI(url, true, { replaceQueryString: true });
   },
 
   async openFxAEmailFirstPageFromFxaMenu(sourceElement, extraParams = {}) {
@@ -4217,7 +4244,7 @@ var gSync = {
    *   If there is no copy variant being tested, this will return null.
    */
   getMenuCtaCopy(feature) {
-    const ctaCopyVariant = feature.getVariable("ctaCopyVariant");
+    const ctaCopyVariant = feature?.getVariable?.("ctaCopyVariant");
     let headerTitleL10nId;
     let headerDescription;
     switch (ctaCopyVariant) {

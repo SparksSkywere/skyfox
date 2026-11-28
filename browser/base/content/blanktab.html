@@ -9,7 +9,9 @@
     <meta name="color-scheme" content="light dark" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; style-src chrome:; object-src 'none'"
+      content="default-src 'none'; script-src chrome:; style-src chrome: 'unsafe-inline'; img-src chrome: file: data: moz-extension:; object-src 'none'"
     />
+    <script type="module" src="chrome://browser/content/skyfox-newtab.mjs"></script>
   </head>
+  <body></body>
 </html>

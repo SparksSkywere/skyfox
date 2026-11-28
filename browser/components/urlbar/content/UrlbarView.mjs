@@ -91,16 +91,16 @@ export class UrlbarView {
     this.panel = input.panel;
     this.controller = input.controller;
 
-    this.#rows = this.panel.querySelector(".urlbarView-results");
+    this.#rows = this.panel?.querySelector(".urlbarView-results");
     this.resultMenu = /** @type {PanelList} */ (
-      this.panel.querySelector(".urlbarView-result-menu")
+      this.panel?.querySelector(".urlbarView-result-menu")
     );
 
-    this.#rows.addEventListener("mousedown", this);
+    this.#rows?.addEventListener("mousedown", this);
 
-    this.resultMenu.addEventListener("click", this);
-    this.resultMenu.addEventListener("showing", this);
-    this.resultMenu.addEventListener("hidden", this);
+    this.resultMenu?.addEventListener("click", this);
+    this.resultMenu?.addEventListener("showing", this);
+    this.resultMenu?.addEventListener("hidden", this);
 
     this.input.toggleAttribute("noresults", true);
 

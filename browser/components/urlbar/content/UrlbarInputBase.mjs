@@ -457,10 +457,28 @@ ${
     this.inputField = /** @type {HTMLInputElement} */ (
       this.querySelector(".urlbar-input")
     );
+    if (!this.panel) {
+      this.panel = document.createElement("div");
+      this.panel.className = "urlbarView";
+      this.panel.setAttribute("popover", "manual");
+      this.panel.setAttribute("role", "group");
+      this.appendChild(this.panel);
+    }
+    if (!this.panel.querySelector(".urlbarView-results")) {
+      let rows = document.createElement("div");
+      rows.className = "urlbarView-results";
+      rows.setAttribute("role", "listbox");
+      this.panel.prepend(rows);
+    }
+    if (!this.panel.querySelector(".urlbarView-result-menu")) {
+      let menu = document.createElement("panel-list");
+      menu.className = "urlbarView-result-menu";
+      this.panel.appendChild(menu);
+    }
 
     let resultListboxId = this.#sapName + "-results";
     this.querySelector(".urlbarView-results").id = resultListboxId;
-    this.inputField.setAttribute("aria-controls", resultListboxId);
+    this.inputField?.setAttribute("aria-controls", resultListboxId);
 
     if (this.#isAddressbar) {
       this.inputField.id = "urlbar-input";
@@ -487,13 +505,14 @@ ${
     let searchModeSwitcherDescription = this.querySelector(
       ".searchmode-switcher-panel-description"
     );
-
-    searchModeSwitcherDescription.setAttribute(
-      "data-l10n-id",
-      this.#isAddressbar && !UrlbarPrefs.get("browser.nova.enabled")
-        ? "urlbar-searchmode-popup-one-off-header"
-        : "urlbar-searchmode-popup-header"
-    );
+    if (searchModeSwitcherDescription) {
+      searchModeSwitcherDescription.setAttribute(
+        "data-l10n-id",
+        this.#isAddressbar && !UrlbarPrefs.get("browser.nova.enabled")
+          ? "urlbar-searchmode-popup-one-off-header"
+          : "urlbar-searchmode-popup-header"
+      );
+    }
 
     // The event bufferer can be used to defer events that may affect users
     // muscle memory; for example quickly pressing DOWN+ENTER should end up
@@ -545,8 +564,8 @@ ${
       // and it allows us to never show the magnifying glass placeholder.
       this.controller.engineStore.init().then(
         () => {
-          this.searchModeSwitcher.updateSearchIcon();
-          this.updatePlaceholder();
+          this.searchModeSwitcher?.updateSearchIcon?.();
+          this.updatePlaceholder?.();
         },
         () => {} // Do nothing if search service failed.
       );
@@ -588,12 +607,18 @@ ${
       this.#init();
     }
 
-    // After #init(), which creates the view AddSearchEngineHelper needs.
-    this.#initContextMenuItems();
+    try {
+      this.#initContextMenuItems();
+    } catch (e) {
+      console.error(e);
+    }
+    try {
+      this.searchModeSwitcher?.connect?.();
+    } catch (e) {
+      console.error(e);
+    }
 
-    this.searchModeSwitcher.connect();
-
-    if (this.inOverflowPanel && this.view.isOpen) {
+    if (this.inOverflowPanel && this.view?.isOpen) {
       this.view.close();
     }
 
@@ -630,7 +655,7 @@ ${
 
     // This is used to detect commands launched from the panel, to avoid
     // recording abandonment events when the command causes a blur event.
-    this.view.panel.addEventListener("command", this, true);
+    this.view?.panel?.addEventListener("command", this, true);
 
     if (this.browserWindow?.gBrowser) {
       // On startup, this will be called again by browser-init.js
@@ -638,8 +663,6 @@ ${
       this.addGBrowserListeners();
     }
 
-    // If the engine store is not initialized yet, the placeholder
-    // and icon will be updated in deferUpdatePlaceholder.
     if (this.controller.engineStore.initialized) {
       this.searchModeSwitcher.updateSearchIcon();
       this.updatePlaceholder();
@@ -665,7 +688,7 @@ ${
   disconnectedCallback() {
     this.sapDisconnectedCallback();
 
-    this.searchModeSwitcher.disconnect();
+    this.searchModeSwitcher?.disconnect?.();
 
     if (this._copyCutController) {
       this.inputField.controllers.removeController(this._copyCutController);
@@ -693,7 +716,7 @@ ${
 
     // This is used to detect commands launched from the panel, to avoid
     // recording abandonment events when the command causes a blur event.
-    this.view.panel.removeEventListener("command", this, true);
+    this.view?.panel?.removeEventListener("command", this, true);
 
     if (this.#gBrowserListenersAdded) {
       this.browserWindow.gBrowser.tabContainer.removeEventListener(
@@ -874,7 +897,7 @@ ${
   }
 
   get parentController() {
-    return this.controller.parentController;
+    return this.controller?.parentController;
   }
 
   blur() {
@@ -1060,7 +1083,7 @@ ${
 
     // A load finishing behind the open view must not overwrite the value the
     // user's selection put in the input, otherwise Enter won't pick it.
-    if (uri && !dueToTabSwitch && this.view.selectedResult) {
+    if (uri && !dueToTabSwitch && this.view?.selectedResult) {
       return;
     }
 
@@ -1317,7 +1340,7 @@ ${
     // has been navigated to via the keyboard.  So we want to use it if
     // the triggering event is not a mouse click -- i.e., it's a Return
     // key -- or if the one-off was mouse-clicked.
-    if (this.view.isOpen) {
+    if (this.view?.isOpen) {
       let selectedOneOff = this.view.oneOffSearchButtons?.selectedButton;
       if (selectedOneOff && (!isMouseEvent || event.target == selectedOneOff)) {
         this.view.oneOffSearchButtons.handleSearchCommand(event, {
@@ -1522,6 +1545,18 @@ ${
    *   The principal that the action was triggered from.
    */
   handleNavigation({ event, oneOffParams, triggeringPrincipal }) {
+    let engineHome = this.#engineHomeIfBareName(this.value);
+    if (engineHome && !this.searchMode && !oneOffParams?.engine) {
+      this.#loadURL({
+        loadRequest: { urlLoad: { url: engineHome, postData: null } },
+        event,
+        where: oneOffParams?.openWhere || this.controller.whereToOpen(event),
+        params: oneOffParams?.openParams || { triggeringPrincipal },
+        browserId: this.#selectedBrowserId,
+      });
+      return;
+    }
+
     let element = this.view.selectedElement;
     let result = this.view.getResultFromElement(element);
     let openParams = oneOffParams?.openParams || { triggeringPrincipal };
@@ -1744,6 +1779,48 @@ ${
    *   The event triggering the open.
    */
   handleEmptyValueNavigation(_event) {}
+
+  #engineHomeIfBareName(value) {
+    let raw = (value || "").trim().toLowerCase();
+    if (!raw || /[\s/]/.test(raw)) {
+      return null;
+    }
+    raw = raw
+      .replace(/^https?:\/\//, "")
+      .replace(/^www\./, "")
+      .replace(/\/$/, "");
+    const homes = {
+      google: "https://www.google.com/",
+      "google.com": "https://www.google.com/",
+      bing: "https://www.bing.com/",
+      "bing.com": "https://www.bing.com/",
+      duckduckgo: "https://duckduckgo.com/",
+      ddg: "https://duckduckgo.com/",
+      "duckduckgo.com": "https://duckduckgo.com/",
+      yahoo: "https://search.yahoo.com/",
+      "yahoo.com": "https://search.yahoo.com/",
+      "search.yahoo.com": "https://search.yahoo.com/",
+    };
+    if (homes[raw]) {
+      return homes[raw];
+    }
+    try {
+      for (let engine of this.controller?.engineStore?.engines || []) {
+        let name = engine.name?.toLowerCase();
+        if (name == raw) {
+          return homes[name] || null;
+        }
+        if (
+          engine.aliases?.some(
+            a => a.toLowerCase() == raw || a.toLowerCase() == "@" + raw
+          )
+        ) {
+          return homes[name] || homes[raw] || null;
+        }
+      }
+    } catch {}
+    return null;
+  }
 
   handleRevert() {
     this.overrideValue = null;
@@ -3252,8 +3329,8 @@ ${
       this.browserWindow?.gBrowser?.selectedBrowser
     );
 
-    this.controller.engineStore
-      .getEngineByName(this.searchMode?.engineName)
+    this.controller?.engineStore
+      ?.getEngineByName(this.searchMode?.engineName)
       ?.markAsUsed();
   }
 
@@ -3542,7 +3619,7 @@ ${
     // the blur event would record the abandonment. When switching from an
     // unfocused to a focused urlbar, there should be no search session ongoing,
     // so this will be a no-op.
-    if (this.focused) {
+    if (this.focused && this.controller?.session) {
       this.controller.session.record(event, {
         searchString: this._lastSearchString,
         searchSource: this.getSearchSource(event),
@@ -3552,12 +3629,12 @@ ${
 
     // Switching tabs doesn't always change urlbar focus, so we must try to
     // reopen here too, not just on focus.
-    if (this.view.autoOpen({ event })) {
+    if (this.view?.autoOpen({ event })) {
       return;
     }
     // The input may retain focus when switching tabs in which case we
     // need to close the view and search mode switcher popup explicitly.
-    this.searchModeSwitcher.closePanel();
+    this.searchModeSwitcher?.closePanel?.();
     this.view.close();
   }
 
@@ -4359,14 +4436,26 @@ ${
     // Notify about the start of navigation.
     this.#notifyStartNavigation(resultDetails);
 
-    let loadStatus = await this.parentController.loadURL({
-      loadRequest,
-      where,
-      params,
-      browserId,
-      urlbarOverrideValue,
-      searchData,
-    });
+    let loadStatus = { reverted: false, browserId };
+    try {
+      loadStatus = await this.parentController.loadURL({
+        loadRequest,
+        where,
+        params,
+        browserId,
+        urlbarOverrideValue,
+        searchData,
+      });
+    } catch (ex) {
+      console.error(ex);
+      let direct = loadRequest.urlLoad?.url;
+      if (direct && this.browserWindow?.openTrustedLinkIn) {
+        this.browserWindow.openTrustedLinkIn(direct, where || "current", {
+          allowThirdPartyFixup: true,
+          allowInheritPrincipal: false,
+        });
+      }
+    }
     // Hand the loaded browser's id to the deferred-Enter key up handler so it
     // can focus it parent-side.
     keyDownEnterDeferred?.resolve(loadStatus.browserId);
@@ -4378,7 +4467,7 @@ ${
     if (!keepViewOpen) {
       // If we show the focus border after closing the view, it would appear
       // to flash since this._on_blur would remove it immediately after.
-      this.view.close({ showFocusBorder: false });
+      this.view?.close({ showFocusBorder: false });
     }
   }
 

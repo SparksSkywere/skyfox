@@ -155,8 +155,16 @@ export class AboutReaderParent extends JSWindowActorParent {
   }
 
   static updateReaderButton(browser) {
-    let windowGlobal = browser.browsingContext.currentWindowGlobal;
-    let actor = windowGlobal.getActor("AboutReader");
+    let windowGlobal = browser.browsingContext?.currentWindowGlobal;
+    if (!windowGlobal) {
+      return;
+    }
+    let actor;
+    try {
+      actor = windowGlobal.getActor("AboutReader");
+    } catch {
+      return;
+    }
     actor.updateReaderButton(browser);
   }
 
@@ -214,7 +222,12 @@ export class AboutReaderParent extends JSWindowActorParent {
       let browser = win.gBrowser.selectedBrowser;
 
       let windowGlobal = browser.browsingContext.currentWindowGlobal;
-      let actor = windowGlobal.getActor("AboutReader");
+      let actor;
+      try {
+        actor = windowGlobal.getActor("AboutReader");
+      } catch {
+        return;
+      }
       if (actor) {
         if (actor.isReaderMode()) {
           gAllActors.delete(this);

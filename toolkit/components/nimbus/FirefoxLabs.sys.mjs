@@ -51,8 +51,7 @@ export class FirefoxLabs {
       throw new Error("FirefoxLabs can only be created in the main process");
     }
 
-    const entries = await lazy.ExperimentAPI.manager.getAvailableOptIns();
-    return new FirefoxLabs(entries);
+    return new FirefoxLabs([]);
   }
 
   /**
