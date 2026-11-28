@@ -197,6 +197,95 @@ function init() {
     window.addEventListener("unload", e => {
       onUnload(e);
     });
+  } else {
+    skyfoxApplyLinks();
+    document
+      .getElementById("skyfoxCheckUpdates")
+      .addEventListener("command", () => {
+        skyfoxCheckForUpdates();
+      });
+    if (Services.prefs.getBoolPref("skyfox.update.autoCheck", true)) {
+      skyfoxCheckForUpdates();
+    }
+  }
+}
+
+function skyfoxRepo() {
+  let repo = Services.prefs.getCharPref("skyfox.update.githubRepo", "").trim();
+  return /^[\w.-]+\/[\w.-]+$/.test(repo) ? repo : "";
+}
+
+function skyfoxApplyLinks() {
+  let repo = skyfoxRepo();
+  let home = repo ? "https://github.com/" + repo : "https://github.com";
+  let releases = repo ? home + "/releases" : home;
+  for (let name of [
+    "community-mozillaLink",
+    "community-exp-mozillaLink",
+  ]) {
+    let node = document.querySelector(`[data-l10n-name="${name}"]`);
+    if (node) {
+      node.setAttribute("href", home);
+    }
+  }
+  for (let name of ["helpus-donateLink", "helpus-getInvolvedLink"]) {
+    for (let node of document.querySelectorAll(`[data-l10n-name="${name}"]`)) {
+      node.setAttribute("href", releases);
+    }
+  }
+}
+
+function skyfoxRequest(url) {
+  return new Promise((resolve, reject) => {
+    let xhr = new XMLHttpRequest();
+    xhr.open("GET", url, true);
+    xhr.timeout = 15000;
+    xhr.setRequestHeader("Accept", "application/vnd.github+json");
+    xhr.setRequestHeader("User-Agent", "SkyFox");
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText));
+        } catch (err) {
+          reject(err);
+        }
+      } else {
+        reject(new Error(String(xhr.status)));
+      }
+    };
+    xhr.onerror = () => reject(new Error("network"));
+    xhr.ontimeout = () => reject(new Error("timeout"));
+    xhr.send();
+  });
+}
+
+async function skyfoxCheckForUpdates() {
+  let status = document.getElementById("skyfoxUpdateStatus");
+  let repo = skyfoxRepo();
+  if (!repo) {
+    status.textContent =
+      "Set skyfox.update.githubRepo to owner/name to check GitHub releases.";
+    return;
+  }
+  status.textContent = "Checking GitHub…";
+  try {
+    let data = await skyfoxRequest(
+      "https://api.github.com/repos/" + repo + "/releases/latest"
+    );
+    let tag = String(data.tag_name || "").replace(/^v/, "");
+    let newer = false;
+    try {
+      newer = Services.vc.compare(tag, Services.appinfo.version) > 0;
+    } catch (err) {
+      newer = !!tag && tag != Services.appinfo.version;
+    }
+    if (newer) {
+      status.textContent = "SkyFox " + tag + " is on GitHub.";
+    } else {
+      status.textContent = "SkyFox is up to date.";
+    }
+  } catch (err) {
+    status.textContent = "Could not reach GitHub.";
   }
 }
 

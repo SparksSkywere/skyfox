@@ -73,13 +73,15 @@ Preferences.addSetting({
 export function createDefaultBrowserConfig({
   includeIsDefaultPane = true,
   hiddenFromSearch = false,
+  imagesrcHappy = "chrome://global/skin/illustrations/kit-happy.svg",
+  imagesrcConcerned = "chrome://global/skin/illustrations/kit-concerned.svg",
 } = {}) {
   const isDefaultPane = {
     id: "isDefaultPane",
     l10nId: "is-default-browser-2",
     control: "moz-promo",
     controlAttrs: {
-      imagesrc: "chrome://global/skin/illustrations/kit-happy.svg",
+      imagesrc: imagesrcHappy,
       imagedisplay: "cover",
     },
   };
@@ -101,7 +103,7 @@ export function createDefaultBrowserConfig({
       },
     ],
     controlAttrs: {
-      imagesrc: "chrome://global/skin/illustrations/kit-concerned.svg",
+      imagesrc: imagesrcConcerned,
       imagedisplay: "cover",
     },
   };

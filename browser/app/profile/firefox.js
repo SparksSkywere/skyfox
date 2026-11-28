@@ -85,7 +85,7 @@ pref("browser.dictionaries.download.url", "https://addons.mozilla.org/%LOCALE%/f
 // Whether the Nova Themes picker should be enabled in the about:addons page.
 // (needs also browser.nova.enabled for the Nova Themes picker to be shown
 // in the about:addons page).
-pref("browser.aboutaddons.novaThemesPickerEnabled", true);
+pref("browser.aboutaddons.novaThemesPickerEnabled", false);
 
 // At startup, should we check to see if the installation
 // date is older than some threshold
@@ -2272,7 +2272,7 @@ pref("browser.newtabpage.activity-stream.hideTopSitesWithSearchParam", "mfadid=a
 pref("browser.newtabpage.activity-stream.selfLoading.enabled", true);
 
 // Enables the Nova UI refresh for the new tab page.
-pref("browser.newtabpage.activity-stream.nova.enabled", true, locked);
+pref("browser.newtabpage.activity-stream.nova.enabled", false, locked);
 
 // Set to true to enable debug logging for AboutNewTabResourceMapping.
 pref("browser.newtabpage.resource-mapping.log", false);
@@ -2300,7 +2300,7 @@ pref("browser.aboutwelcome.experimentsGate.minDisplayMs", 3000);
 pref("browser.aboutwelcome.experimentsGate.maxDisplayMs", 8000);
 
 // Global Nova redesign enabled pref
-pref("browser.nova.enabled", true, locked);
+pref("browser.nova.enabled", false, locked);
 
 // Disable singleProfile messaging mitigation (Bug 1963213) for multiProfile feature users
 pref("messaging-system.profile.singleProfileMessaging.disable", true);
@@ -3970,7 +3970,7 @@ pref("toolkit.rust-components.logging.crates", "");
 pref("toolkit.rust-components.logging.internal-level", "Warn");
 
 // Settings Redesign 2025 prefs
-pref("browser.settings-redesign.enabled", true, locked);
+pref("browser.settings-redesign.enabled", false, locked);
 
 // Gates the in-progress Notifications sub-page and its entry card in
 // Permissions and data. Not part of the settings-redesign section scheme, since
@@ -4002,3 +4002,4 @@ pref("distribution.mozillaonline.ignore", true);
 #ifdef XP_MACOSX
   pref("browser.macAppMenu.setAsDefaultShown", false);
 #endif
+

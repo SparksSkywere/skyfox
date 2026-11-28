@@ -512,7 +512,7 @@ export const ExperimentAPI = new (class {
   }
 
   get labsEnabled() {
-    return Services.policies.isAllowed("FirefoxLabs");
+    return false;
   }
 
   get rolloutsEnabled() {
