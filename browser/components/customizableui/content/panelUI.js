@@ -496,7 +496,10 @@ const PanelUI = {
   // here. Bear this in mind if you want to write code that applies to
   // all commands, for which this wouldn't work well.
   onCommand(aEvent) {
-    let { target } = aEvent;
+    const handled = aEvent.target?.closest?.(
+      "#appMenu-update-banner, #appMenu-fxa-label2, #appMenu-bookmarks-button, #appMenu-history-button, #appMenu-tab-groups-button, #appMenu-passwords-button, #appMenu-fullscreen-button2, #appMenu-settings-button, #appMenu-more-button2, #appMenu-help-button2"
+    );
+    let target = handled || aEvent.target;
     switch (target.id) {
       case "appMenu-update-banner":
         this._onBannerItemSelected(aEvent);
@@ -806,19 +809,22 @@ const PanelUI = {
   },
 
   _onMainViewShow(event) {
+    gSync.init();
     let panelview = event.target;
-    let messageId = panelview.getAttribute(
-      MenuMessage.SHOWING_FXA_MENU_MESSAGE_ATTR
-    );
-    if (messageId) {
-      MenuMessage.recordMenuMessageTelemetry(
-        "IMPRESSION",
-        MenuMessage.SOURCES.APP_MENU,
-        messageId
+    try {
+      let messageId = panelview.getAttribute(
+        MenuMessage.SHOWING_FXA_MENU_MESSAGE_ATTR
       );
-      let message = ASRouter.getMessageById(messageId);
-      ASRouter.addImpression(message);
-    }
+      if (messageId) {
+        MenuMessage.recordMenuMessageTelemetry(
+          "IMPRESSION",
+          MenuMessage.SOURCES.APP_MENU,
+          messageId
+        );
+        let message = ASRouter.getMessageById(messageId);
+        ASRouter.addImpression(message);
+      }
+    } catch (e) {}
     updateZoomUI(gBrowser.selectedBrowser);
   },
 
@@ -902,7 +908,14 @@ const PanelUI = {
   },
 
   _onHelpCommand(aEvent) {
-    switch (aEvent.target.id) {
+    let id = aEvent.target.id;
+    if (!id?.startsWith("appMenu_")) {
+      id =
+        aEvent.target.closest?.("[id^='appMenu_']")?.id ||
+        aEvent.composedPath?.().find(n => n.id?.startsWith("appMenu_"))?.id ||
+        id;
+    }
+    switch (id) {
       case "appMenu_help_reportBrokenSite":
         ReportBrokenSite.handleParentMenuButtonCommand(aEvent.target);
         break;
@@ -949,7 +962,10 @@ const PanelUI = {
   },
 
   _onLibraryCommand(aEvent) {
-    let button = aEvent.target;
+    let button =
+      aEvent.target.closest?.(
+        "#appMenu-library-bookmarks-button, #appMenu-library-history-button, #appMenu-library-downloads-button"
+      ) || aEvent.target;
     let { BookmarkingUI, DownloadsPanel } = button.documentGlobal;
     switch (button.id) {
       case "appMenu-library-bookmarks-button":

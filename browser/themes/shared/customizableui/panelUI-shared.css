@@ -870,6 +870,7 @@ toolbarbutton[constrain-size="true"][cui-areatype="panel"] > .toolbarbutton-badg
 
 #PanelUI-fxa-menu-sign-in-promo,
 #appMenu-fxa-sign-in-promo {
+  cursor: pointer;
   background-color: var(--promo-background-color-vibrant);
   border-radius: var(--promo-border-radius);
   @media not (forced-colors) {
@@ -921,7 +922,14 @@ toolbarbutton[constrain-size="true"][cui-areatype="panel"] > .toolbarbutton-badg
 /* The outer padding enlarges the click target without growing the visible
    button, and the equal negative margin cancels the growth of the box so the
    icon stays put. The two must match, or the icon drifts. */
+.fxa-menu-sign-in-promo-link {
+  cursor: pointer;
+  text-decoration: underline;
+  color: inherit;
+}
+
 #appMenu-fxa-sign-in-promo-dismiss-button {
+  cursor: default;
   --button-outer-padding-inline: 8px;
   --button-outer-padding-block: 8px;
 

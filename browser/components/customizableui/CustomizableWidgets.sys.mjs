@@ -570,6 +570,18 @@ if (Services.prefs.getBoolPref("identity.fxaccounts.enabled")) {
     },
     handleEvent(aEvent) {
       let button = aEvent.target;
+      if (button?.nodeType == Node.TEXT_NODE) {
+        button = button.parentElement;
+      }
+      if (button?.getRootNode && ShadowRoot.isInstance(button.getRootNode())) {
+        button = button.getRootNode().host;
+      }
+      button =
+        button?.closest?.(
+          "#PanelUI-remotetabs-syncnow, #PanelUI-remotetabs-view-managedevices, #PanelUI-remotetabs-tabsdisabledpane-button, #PanelUI-remotetabs-setupsync-button, #PanelUI-remotetabs-syncdisabled-button, #PanelUI-remotetabs-reauthsync-button, #PanelUI-remotetabs-unverified-button, #PanelUI-remotetabs-connect-device-button"
+        ) ||
+        aEvent.composedPath?.().find(n => n.id) ||
+        button;
       let { gSync } = button.documentGlobal;
       switch (aEvent.type) {
         case "mouseover":
