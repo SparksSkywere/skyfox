@@ -4454,7 +4454,7 @@ class MMinMax : public MBinaryInstruction, public ArithPolicy::Data {
   bool isMax() const { return isMax_; }
 
   bool congruentTo(const MDefinition* ins) const override {
-    if (!congruentIfOperandsEqual(ins)) {
+    if (!binaryCongruentTo(ins)) {
       return false;
     }
     const MMinMax* other = ins->toMinMax();
@@ -7643,6 +7643,9 @@ class MLoadFixedSlotAndUnbox : public MUnaryInstruction,
   size_t slot() const { return slot_; }
   MUnbox::Mode mode() const { return mode_; }
   bool fallible() const { return mode_ != MUnbox::Infallible; }
+
+  HashNumber valueHash() const override;
+
   bool congruentTo(const MDefinition* ins) const override {
     if (!ins->isLoadFixedSlotAndUnbox() ||
         slot() != ins->toLoadFixedSlotAndUnbox()->slot() ||
@@ -7696,6 +7699,8 @@ class MLoadDynamicSlotAndUnbox : public MUnaryInstruction,
   size_t slot() const { return slot_; }
   MUnbox::Mode mode() const { return mode_; }
   bool fallible() const { return mode_ != MUnbox::Infallible; }
+
+  HashNumber valueHash() const override;
 
   bool congruentTo(const MDefinition* ins) const override {
     if (!ins->isLoadDynamicSlotAndUnbox() ||
@@ -9247,21 +9252,6 @@ class MIsTypedArray : public MUnaryInstruction,
     }
     return AliasSet::None();
   }
-};
-
-// Allocate the generator object for a frame.
-class MGenerator : public MTernaryInstruction,
-                   public MixPolicy<ObjectPolicy<0>, ObjectPolicy<1>>::Data {
-  explicit MGenerator(MDefinition* callee, MDefinition* environmentChain,
-                      MDefinition* argsObject)
-      : MTernaryInstruction(classOpcode, callee, environmentChain, argsObject) {
-    setResultType(MIRType::Object);
-  };
-
- public:
-  INSTRUCTION_HEADER(Generator)
-  TRIVIAL_NEW_WRAPPERS
-  NAMED_OPERANDS((0, callee), (1, environmentChain), (2, argsObject))
 };
 
 class MMaybeExtractAwaitValue : public MBinaryInstruction,
