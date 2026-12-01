@@ -1425,6 +1425,14 @@ var gSync = {
       return;
     }
 
+    // Register before any menu-node work. A missing chrome node must not
+    // leave the accounts page without a WebChannel, or sign-in never finishes.
+    try {
+      EnsureFxAccountsWebChannel();
+    } catch (e) {
+      this.log?.error("FxA webchannel init failed", e);
+    }
+
     // Label for the sync buttons.
     const appMenuLabel = PanelMultiView.getViewNode(
       document,
@@ -1441,11 +1449,17 @@ var gSync = {
     // maybeUpdateUIState() also optimizes for this - if we should be in the
     // "setup sync" state, that function assumes we are already in it and
     // doesn't re-initialize the UI elements.
-    document.getElementById("sync-setup").hidden = false;
-    PanelMultiView.getViewNode(
+    const syncSetup = document.getElementById("sync-setup");
+    if (syncSetup) {
+      syncSetup.hidden = false;
+    }
+    const remoteTabsSetup = PanelMultiView.getViewNode(
       document,
       "PanelUI-remotetabs-setupsync"
-    ).hidden = false;
+    );
+    if (remoteTabsSetup) {
+      remoteTabsSetup.hidden = false;
+    }
 
     const appMenuHeaderTitle = PanelMultiView.getViewNode(
       document,
@@ -1459,7 +1473,9 @@ var gSync = {
       document,
       "appMenu-fxa-text"
     );
-    appMenuHeaderTitle.hidden = true;
+    if (appMenuHeaderTitle) {
+      appMenuHeaderTitle.hidden = true;
+    }
     // We must initialize the label attribute here instead of the markup
     // due to a timing error. The fluent label attribute was being applied
     // after we had updated appMenuLabel and thus displayed an incorrect
@@ -1509,12 +1525,6 @@ var gSync = {
     }
 
     this.maybeUpdateUIState();
-
-    try {
-      EnsureFxAccountsWebChannel();
-    } catch (e) {
-      this.log?.error("FxA webchannel init failed", e);
-    }
 
     this.updateAppMenuSignInPromo();
 
@@ -2736,10 +2746,14 @@ var gSync = {
         "PanelUI-remotetabs-main",
       ],
     ]) {
-      document.getElementById(menuId).hidden = PanelMultiView.getViewNode(
-        document,
-        boxId
-      ).hidden = !shown;
+      const menuItem = document.getElementById(menuId);
+      const box = PanelMultiView.getViewNode(document, boxId);
+      if (menuItem) {
+        menuItem.hidden = !shown;
+      }
+      if (box) {
+        box.hidden = !shown;
+      }
     }
   },
 
