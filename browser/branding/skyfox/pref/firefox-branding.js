@@ -202,6 +202,13 @@ pref("privacy.fingerprintingProtection.overrides", "-MediaDevices");
 pref("privacy.query_stripping.allow_list", "accounts.firefox.com,oauth.accounts.firefox.com,profile.accounts.firefox.com,api.accounts.firefox.com");
 pref("urlclassifier.trackingSkipURLs", "*://accounts.firefox.com/*,*://*.accounts.firefox.com/*,*://token.services.mozilla.com/*,*://*.sync.services.mozilla.com/*,*://channelserver.services.mozilla.com/*,*://*.cdn.mozilla.net/*,*://aus5.mozilla.org/*,*://*.widevine.com/*");
 pref("urlclassifier.features.socialtracking.skipURLs", "*://accounts.firefox.com/*,*://*.accounts.firefox.com/*");
+
+// accounts.firefox.com completes Sync only when the user agent includes
+// Firefox/. Keep the SkyFox token and add the Firefox compatibility token.
+pref("general.useragent.compatMode.firefox", true);
+// Canvas noise breaks the accounts sign-in captcha. The override key is the
+// eTLD+1, and "*" covers the captcha iframe as well as the accounts page.
+pref("privacy.fingerprintingProtection.granularOverrides", "[{\"firstPartyDomain\":\"firefox.com\",\"thirdPartyDomain\":\"*\",\"overrides\":\"-CanvasRandomization,-EfficientCanvasRandomization\"}]");
 pref("signon.autofillForms", true);
 pref("signon.generation.enabled", true);
 pref("signon.management.page.breach-alerts.enabled", true);
