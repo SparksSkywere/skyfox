@@ -32,6 +32,14 @@
   inline-size: 100%;
 }
 
+::slotted(moz-widget[collapsed]) {
+  --button-border-radius: var(--border-radius-circle);
+}
+
+::slotted(.add-to-homepage) {
+  align-self: center;
+}
+
 widget-placeholder {
   margin-block-end: var(--space-large);
   margin-inline: var(--space-large);

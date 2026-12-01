@@ -20,8 +20,8 @@
  */
 
 /**
- * pdfjsVersion = 7.0.247
- * pdfjsBuild = e47398270
+ * pdfjsVersion = 7.0.274
+ * pdfjsBuild = 9e2f31c84
  */
 
 ;// ./src/shared/util.js
@@ -29,6 +29,7 @@ const isNodeJS = false;
 const BBOX_INIT = [Infinity, Infinity, -Infinity, -Infinity];
 const F32_BBOX_INIT = new Float32Array(BBOX_INIT);
 const FONT_IDENTITY_MATRIX = [0.001, 0, 0, 0.001, 0, 0];
+const TEXT_CONTENT_CHUNK_SIZE = 100;
 const DEFAULT_VERTICAL_ORIGIN_Y = 880;
 const DEFAULT_VERTICAL_ADVANCE = 1000;
 const LINE_FACTOR = 1.35;
@@ -2028,7 +2029,7 @@ class FloatingToolbar {
 }
 
 ;// ./src/shared/internal_evt.js
-const INTERNAL_EVT = "abc31a6c-6598-4e5c-9454-e31b3e97f661";
+const INTERNAL_EVT = "3cc18bd3-0aea-4d2a-ab03-51b8db3b8057";
 const internalOpt = Object.freeze({
   internal: INTERNAL_EVT
 });
@@ -3999,14 +4000,7 @@ class AnnotationEditorUIManager {
     this.disableUserSelect(true);
     this.#draggingEditors = new Map();
     for (const editor of this.#selectedEditors) {
-      this.#draggingEditors.set(editor, {
-        savedX: editor.x,
-        savedY: editor.y,
-        savedPageIndex: editor.pageIndex,
-        newX: 0,
-        newY: 0,
-        newPageIndex: -1
-      });
+      this.#draggingEditors.set(editor, editor.dragState);
     }
   }
   endDragSession() {
@@ -4014,54 +4008,38 @@ class AnnotationEditorUIManager {
       return false;
     }
     this.disableUserSelect(false);
-    const map = this.#draggingEditors;
+    const beforeDrag = this.#draggingEditors;
     this.#draggingEditors = null;
-    let mustBeAddedInUndoStack = false;
-    for (const [{
-      x,
-      y,
-      pageIndex
-    }, value] of map) {
-      value.newX = x;
-      value.newY = y;
-      value.newPageIndex = pageIndex;
-      mustBeAddedInUndoStack ||= x !== value.savedX || y !== value.savedY || pageIndex !== value.savedPageIndex;
+    const move = (editor, state, fixPosition) => {
+      if (this.#allEditors.has(editor.id)) {
+        const parent = this.#allLayers.get(state.pageIndex);
+        editor._setParentAndPosition(parent, state, fixPosition);
+      }
+    };
+    const moves = [];
+    for (const [editor, before] of beforeDrag) {
+      if (editor.x === before.x && editor.y === before.y && editor.pageIndex === before.pageIndex) {
+        continue;
+      }
+      move(editor, editor.dragState, true);
+      moves.push({
+        editor,
+        before,
+        after: editor.dragState
+      });
     }
-    if (!mustBeAddedInUndoStack) {
+    if (moves.length === 0) {
       return false;
     }
-    const move = (editor, x, y, pageIndex) => {
-      if (this.#allEditors.has(editor.id)) {
-        const parent = this.#allLayers.get(pageIndex);
-        if (parent) {
-          editor._setParentAndPosition(parent, x, y);
-        } else {
-          editor.pageIndex = pageIndex;
-          editor.x = x;
-          editor.y = y;
-        }
+    const restore = key => {
+      for (const moveEntry of moves) {
+        move(moveEntry.editor, moveEntry[key]);
       }
     };
     this.addCommands({
-      cmd: () => {
-        for (const [editor, {
-          newX,
-          newY,
-          newPageIndex
-        }] of map) {
-          move(editor, newX, newY, newPageIndex);
-        }
-      },
-      undo: () => {
-        for (const [editor, {
-          savedX,
-          savedY,
-          savedPageIndex
-        }] of map) {
-          move(editor, savedX, savedY, savedPageIndex);
-        }
-      },
-      mustExec: true
+      cmd: () => restore("after"),
+      undo: () => restore("before"),
+      mustExec: false
     });
     return true;
   }
@@ -5182,7 +5160,7 @@ class AnnotationEditor {
       }
     } = this.parent.viewport;
     this.rotation = rotation;
-    this.pageRotation = (360 + rotation - this._uiManager.viewParameters.rotation) % 360;
+    this.pageRotation = this.#getPageRotation(rotation);
     this.pageDimensions = [pageWidth, pageHeight];
     this.pageTranslation = [pageX, pageY];
     const [width, height] = this.parentDimensions;
@@ -5302,15 +5280,89 @@ class AnnotationEditor {
     this.div.style.zIndex = this.#zIndex;
   }
   setParent(parent) {
-    if (parent !== null) {
-      this.pageIndex = parent.pageIndex;
-      this.pageDimensions = parent.pageDimensions;
-    } else {
+    if (!parent) {
       this.#stopResizing();
       this.#fakeAnnotation?.remove();
       this.#fakeAnnotation = null;
+      this.parent = null;
+      return;
     }
     this.parent = parent;
+    const {
+      rotation,
+      rawDims: {
+        pageX,
+        pageY
+      }
+    } = parent.viewport;
+    this.#updatePage(parent.pageIndex, parent.pageDimensions, [pageX, pageY], this.#getPageRotation(rotation));
+  }
+  #getPageRotation(viewportRotation) {
+    return (360 + viewportRotation - this._uiManager.viewParameters.rotation) % 360;
+  }
+  #updatePage(pageIndex, pageDimensions, pageTranslation, pageRotation) {
+    const [oldWidth, oldHeight] = this.pageDimensions;
+    const [width, height] = pageDimensions;
+    const dimensionsChanged = oldWidth !== width || oldHeight !== height;
+    const rotationChanged = this.pageRotation !== pageRotation;
+    const rotation = this._positionRotationOnPage(pageRotation);
+    this.pageIndex = pageIndex;
+    this.pageDimensions = pageDimensions;
+    this.pageTranslation = pageTranslation;
+    this.pageRotation = pageRotation;
+    if (dimensionsChanged) {
+      this.width *= oldWidth / width;
+      this.height *= oldHeight / height;
+    }
+    if (!this.div) {
+      return;
+    }
+    if (dimensionsChanged && this.div.style.width) {
+      this.setDims();
+    }
+    if (rotationChanged && this._canChangeRotation) {
+      this._setRotation(rotation);
+    }
+    if (dimensionsChanged || rotationChanged) {
+      this.#setMaxDimensions();
+    }
+    if (rotationChanged) {
+      this.rotate(this.parentRotation);
+    }
+  }
+  get _canChangeRotation() {
+    return true;
+  }
+  get _positionRotation() {
+    return this.rotation;
+  }
+  _positionRotationOnPage(pageRotation) {
+    return this._canChangeRotation ? (360 + this._positionRotation + pageRotation - this.pageRotation) % 360 : this._positionRotation;
+  }
+  canFitOnPage(parent) {
+    const rotation = this._positionRotationOnPage(this.#getPageRotation(parent.viewport.rotation));
+    let [width, height] = parent.pageDimensions;
+    if (rotation % 180 !== 0) {
+      [width, height] = [height, width];
+    }
+    const [pageWidth, pageHeight] = this.pageDimensions;
+    return this.width * pageWidth <= width && this.height * pageHeight <= height;
+  }
+  _setRotation(rotation) {
+    this.rotation = rotation;
+    this.div.setAttribute("data-editor-rotation", (360 - rotation) % 360);
+  }
+  #setMaxDimensions() {
+    const {
+      style
+    } = this.div;
+    if (this._positionRotation % 180 === 0) {
+      style.maxWidth = style.maxHeight = "";
+      return;
+    }
+    const [parentWidth, parentHeight] = this.parentDimensions;
+    style.maxWidth = `${(100 * parentHeight / parentWidth).toFixed(2)}%`;
+    style.maxHeight = `${(100 * parentWidth / parentHeight).toFixed(2)}%`;
   }
   focusin(event) {
     if (!this._focusEventsAllowed) {
@@ -5371,7 +5423,7 @@ class AnnotationEditor {
     [x, y] = this.screenToPageTranslation(x, y);
     this.x += x / width;
     this.y += y / height;
-    this._onTranslating(this.x, this.y);
+    this._onTranslating();
     this.fixAndSetPosition();
   }
   translate(x, y) {
@@ -5385,43 +5437,29 @@ class AnnotationEditor {
     });
   }
   translationDone() {
-    this._onTranslated(this.x, this.y);
+    this._onTranslated();
   }
   drag(tx, ty) {
     this.#initialRect ||= [this.x, this.y, this.width, this.height];
-    const {
-      div,
-      parentDimensions: [parentWidth, parentHeight]
-    } = this;
-    this.x += tx / parentWidth;
-    this.y += ty / parentHeight;
+    const [width, height] = this.parentDimensions;
+    const [dx, dy] = this.screenToPageTranslation(tx, ty);
+    this.x += dx / width;
+    this.y += dy / height;
     if (this.parent && (this.x < 0 || this.x > 1 || this.y < 0 || this.y > 1)) {
       const {
         x,
         y
-      } = div.getBoundingClientRect();
-      const [dx, dy] = this.pageTranslationToScreen(tx, ty);
-      if (this.parent.findNewParent(this, x + dx, y + dy)) {
-        this.x -= Math.floor(this.x);
-        this.y -= Math.floor(this.y);
+      } = this.div.getBoundingClientRect();
+      const [screenX, screenY] = this.#pageToScreenPoint(this.x, this.y);
+      if (this.parent.findNewParent(this, x + tx, y + ty)) {
+        [this.x, this.y] = this.#screenToPagePoint(screenX, screenY);
       }
     }
-    let {
-      x,
-      y
-    } = this;
-    const [bx, by] = this.getBaseTranslation();
-    x += bx;
-    y += by;
-    const {
-      style
-    } = div;
-    style.left = `${(100 * x).toFixed(2)}%`;
-    style.top = `${(100 * y).toFixed(2)}%`;
-    this._onTranslating(x, y);
+    this.#setPosition();
+    this._onTranslating();
   }
-  _onTranslating(x, y) {}
-  _onTranslated(x, y) {}
+  _onTranslating() {}
+  _onTranslated() {}
   get _hasBeenMoved() {
     return !!this.#initialRect && (this.#initialRect[0] !== this.x || this.#initialRect[1] !== this.y);
   }
@@ -5433,24 +5471,17 @@ class AnnotationEditor {
     const {
       _borderLineWidth
     } = AnnotationEditor;
-    const x = _borderLineWidth / parentWidth;
-    const y = _borderLineWidth / parentHeight;
-    switch (this.rotation) {
-      case 90:
-        return [-x, y];
-      case 180:
-        return [x, y];
-      case 270:
-        return [x, -y];
-      default:
-        return [-x, -y];
-    }
+    const [dx, dy] = AnnotationEditor._rotatePoint(-_borderLineWidth, -_borderLineWidth, this.rotation);
+    return [dx / parentWidth, dy / parentHeight];
   }
   get _mustFixPosition() {
     return true;
   }
-  fixAndSetPosition(rotation = this.rotation) {
-    const [pageWidth, pageHeight] = this.pageDimensions;
+  fixAndSetPosition() {
+    const {
+      _positionRotation: rotation,
+      pageDimensions: [pageWidth, pageHeight]
+    } = this;
     let {
       x,
       y,
@@ -5480,7 +5511,7 @@ class AnnotationEditor {
         height = heightWithToolbar;
         ty = top;
       }
-      [tx, ty] = AnnotationEditor.#rotatePoint(tx, ty, rotation);
+      [tx, ty] = AnnotationEditor._rotatePoint(tx, ty, rotation);
       x += tx;
       y += ty;
     }
@@ -5509,15 +5540,38 @@ class AnnotationEditor {
     this.setPosition();
   }
   setPosition() {
+    this.#setPosition();
+    this.moveInDOM();
+  }
+  #setPosition() {
     const {
       style
     } = this.div;
     const [bx, by] = this.getBaseTranslation();
     style.left = `${(100 * (this.x + bx)).toFixed(2)}%`;
     style.top = `${(100 * (this.y + by)).toFixed(2)}%`;
-    this.moveInDOM();
   }
-  static #rotatePoint(x, y, angle) {
+  #pageToScreenPoint(x, y) {
+    const {
+      x: left,
+      y: top,
+      width,
+      height
+    } = this.parentBoundingClientRect;
+    [x, y] = this.pageTranslationToScreen(x - 0.5, y - 0.5);
+    return [left + (x + 0.5) * width, top + (y + 0.5) * height];
+  }
+  #screenToPagePoint(x, y) {
+    const {
+      x: left,
+      y: top,
+      width,
+      height
+    } = this.parentBoundingClientRect;
+    [x, y] = this.screenToPageTranslation((x - left) / width - 0.5, (y - top) / height - 0.5);
+    return [x + 0.5, y + 0.5];
+  }
+  static _rotatePoint(x, y, angle) {
     switch (angle) {
       case 90:
         return [y, -x];
@@ -5530,10 +5584,10 @@ class AnnotationEditor {
     }
   }
   screenToPageTranslation(x, y) {
-    return AnnotationEditor.#rotatePoint(x, y, this.parentRotation);
+    return AnnotationEditor._rotatePoint(x, y, this.parentRotation);
   }
   pageTranslationToScreen(x, y) {
-    return AnnotationEditor.#rotatePoint(x, y, 360 - this.parentRotation);
+    return AnnotationEditor._rotatePoint(x, y, 360 - this.parentRotation);
   }
   #getRotationMatrix(rotation) {
     switch (rotation) {
@@ -6029,11 +6083,7 @@ class AnnotationEditor {
     }
     this.setInForeground();
     this.#addFocusListeners();
-    const [parentWidth, parentHeight] = this.parentDimensions;
-    if (this.parentRotation % 180 !== 0) {
-      div.style.maxWidth = `${(100 * parentHeight / parentWidth).toFixed(2)}%`;
-      div.style.maxHeight = `${(100 * parentWidth / parentHeight).toFixed(2)}%`;
-    }
+    this.#setMaxDimensions();
     const [tx, ty] = this.getInitialTranslation();
     this.translate(tx, ty);
     bindEvents(this, div, ["keydown", "pointerdown", "dblclick"]);
@@ -6160,7 +6210,8 @@ class AnnotationEditor {
           stopEvent(e);
           return;
         }
-        const [tx, ty] = this.screenToPageTranslation(x - this.#prevDragX, y - this.#prevDragY);
+        const tx = x - this.#prevDragX;
+        const ty = y - this.#prevDragY;
         this.#prevDragX = x;
         this.#prevDragY = y;
         this._uiManager.dragSelectedEditors(tx, ty);
@@ -6203,12 +6254,45 @@ class AnnotationEditor {
       this.parent?.moveEditorInDOM(this);
     }, 0);
   }
-  _setParentAndPosition(parent, x, y) {
-    parent.changeParent(this);
+  get dragState() {
+    return {
+      x: this.x,
+      y: this.y,
+      pageIndex: this.pageIndex,
+      pageDimensions: this.pageDimensions,
+      pageTranslation: this.pageTranslation,
+      pageRotation: this.pageRotation
+    };
+  }
+  _setParentAndPosition(parent, state, fixPosition = false) {
+    const {
+      x,
+      y,
+      pageIndex,
+      pageDimensions,
+      pageTranslation,
+      pageRotation
+    } = state;
+    if (parent) {
+      parent.changeParent(this);
+    } else {
+      this.parent?.detach(this);
+      this.setParent(null);
+      this.div.remove();
+      this.isAttachedToDOM = false;
+      this.#updatePage(pageIndex, pageDimensions, pageTranslation, pageRotation);
+    }
     this.x = x;
     this.y = y;
-    this.fixAndSetPosition();
+    if (fixPosition) {
+      this.fixAndSetPosition();
+    } else {
+      this.setPosition();
+    }
     this._onTranslated();
+    if (parent && !this.isAttachedToDOM) {
+      parent.addOrRebuild(this);
+    }
   }
   getRect(tx, ty, rotation = this.rotation) {
     const scale = this.parentScale;
@@ -8960,8 +9044,8 @@ function drawTriangle(data, context, p1, p2, p3, c1, c2, c3) {
   const c3r = colors[c3 * 4],
     c3g = colors[c3 * 4 + 1],
     c3b = colors[c3 * 4 + 2];
-  const minY = Math.round(y1),
-    maxY = Math.round(y3);
+  const minY = Math.max(0, Math.round(y1)),
+    maxY = Math.min(data.height - 1, Math.round(y3));
   let xa, car, cag, cab;
   let xb, cbr, cbg, cbb;
   for (let y = minY; y <= maxY; y++) {
@@ -8997,11 +9081,12 @@ function drawTriangle(data, context, p1, p2, p3, c1, c2, c3) {
     cbr = c1r - (c1r - c3r) * k;
     cbg = c1g - (c1g - c3g) * k;
     cbb = c1b - (c1b - c3b) * k;
-    const x1_ = Math.round(Math.min(xa, xb));
-    const x2_ = Math.round(Math.max(xa, xb));
-    let j = rowSize * y + x1_ * 4;
-    for (let x = x1_; x <= x2_; x++) {
-      k = (xa - x) / (xa - xb);
+    const minX = Math.max(0, Math.round(Math.min(xa, xb)));
+    const maxX = Math.min(data.width - 1, Math.round(Math.max(xa, xb)));
+    const span = xa - xb;
+    let j = rowSize * y + minX * 4;
+    for (let x = minX; x <= maxX; x++) {
+      k = span ? (xa - x) / span : 0;
       if (k < 0) {
         k = 0;
       } else if (k > 1) {
@@ -14741,7 +14826,7 @@ class RendererWorker {
         terminateEarly("TypedArray transfer test failed.");
         return;
       }
-      const apiVersion = "7.0.247";
+      const apiVersion = "7.0.274";
       if (apiVersion !== data.workerVersion) {
         terminateEarly(`The API version "${apiVersion}" does not match the Worker version "${data.workerVersion}".`);
         return;
@@ -14935,6 +15020,7 @@ class TextLayer {
   #imagesHandler = null;
   #lang = null;
   #layoutTextParams = null;
+  #hasTextLayerFonts = false;
   #ownerDocument;
   #pageHeight = 0;
   #pageWidth = 0;
@@ -15026,6 +15112,12 @@ class TextLayer {
           if (!this.#reader) {
             break;
           }
+          if (!this.#hasTextLayerFonts && this.#fonts.values().some(({
+            fontFace
+          }) => fontFace.status === "loaded")) {
+            this.#hasTextLayerFonts = true;
+            this.#rootContainer.classList.add("textLayerFonts");
+          }
         }
         this.#processItems(value.items);
       }
@@ -15064,6 +15156,7 @@ class TextLayer {
       }
     }
     this.#fonts.clear();
+    this.#rootContainer.classList.remove("textLayerFonts");
   }
   #loadFonts(styles) {
     const fontSet = this.#ownerDocument.fonts;
@@ -15141,12 +15234,15 @@ class TextLayer {
   }
   #appendText(geom) {
     const textDiv = this.#ownerDocument.createElement("span");
+    const isSpace = geom.str === " ";
     const textDivProperties = {
       angle: 0,
       canvasWidth: 0,
       hasText: geom.str !== "",
       hasEOL: geom.hasEOL,
-      fontSize: 0
+      fontSize: 0,
+      fontAdvance: 0,
+      scaleX: 1
     };
     this.#textDivs.push(textDiv);
     Util.transform(this.#transform, geom.transform, TX);
@@ -15155,17 +15251,21 @@ class TextLayer {
     if (style.vertical) {
       angle += Math.PI / 2;
     }
-    let fontFamily = this.#fontInspectorEnabled && style.fontSubstitution || style.fontFamily;
-    fontFamily = TextLayer.fontFamilyMap.get(fontFamily) || fontFamily;
-    let shouldScaleText = geom.str.length > 1;
-    let ascent;
     const {
       textLayerFont
     } = style;
-    if (textLayerFont && this.#fonts.get(textLayerFont.name)?.fontFace.status === "loaded") {
-      fontFamily = `"${textLayerFont.name}", ${fontFamily}`;
+    let fontFamily,
+      ascent,
+      advanceScale = 1;
+    const hasTextLayerFont = textLayerFont && this.#fonts.get(textLayerFont.name)?.fontFace.status === "loaded";
+    if (hasTextLayerFont) {
+      fontFamily = textLayerFont.name;
       ascent = textLayerFont.ascent;
-      shouldScaleText ||= textLayerFont.advanceScale !== 1;
+      advanceScale = textLayerFont.advanceScale;
+      textDivProperties.fontAdvance = (geom.textLayerAdvance ?? 0) / advanceScale;
+    } else {
+      fontFamily = this.#fontInspectorEnabled && style.fontSubstitution || style.fontFamily;
+      fontFamily = TextLayer.fontFamilyMap.get(fontFamily) || fontFamily;
     }
     const fontHeight = Math.hypot(TX[2], TX[3]);
     const fontAscent = fontHeight * (ascent ?? TextLayer.#getAscent(fontFamily, style, this.#layoutTextParams.ctx));
@@ -15193,15 +15293,19 @@ class TextLayer {
     if (angle !== 0) {
       textDivProperties.angle = angle * (180 / Math.PI);
     }
+    let shouldScaleText = geom.str.length > 1 || hasTextLayerFont && (!isSpace || advanceScale !== 1);
     const scaleX = geom.transform[0],
       scaleY = geom.transform[3];
-    if (!shouldScaleText && geom.str !== " " && scaleX !== scaleY) {
+    if (!shouldScaleText && !isSpace && scaleX !== scaleY) {
       const absScaleX = Math.abs(scaleX),
         absScaleY = Math.abs(scaleY);
       shouldScaleText = Math.max(absScaleX, absScaleY) > 1.5 * Math.min(absScaleX, absScaleY);
     }
     if (shouldScaleText) {
       textDivProperties.canvasWidth = style.vertical ? geom.height : geom.width;
+      if (!textDivProperties.canvasWidth && textDivProperties.fontAdvance > 0) {
+        textDivProperties.scaleX = 0;
+      }
     }
     this.#layoutTextParams.div = textDiv;
     this.#layoutTextParams.properties = textDivProperties;
@@ -15226,21 +15330,30 @@ class TextLayer {
     } = div;
     const {
       canvasWidth,
-      fontSize
+      fontSize,
+      fontAdvance
+    } = properties;
+    let {
+      scaleX
     } = properties;
     if (canvasWidth !== 0 && fontSize !== 0 && properties.hasText) {
-      const {
-        fontFamily
-      } = style;
-      const pixelRatio = this.#pixelRatio;
-      const measuredSize = TextLayer.#quantizeFontSize(fontSize * this.#scale / pixelRatio) * pixelRatio;
-      TextLayer.#ensureCtxFont(ctx, measuredSize, fontFamily);
-      const {
-        width
-      } = ctx.measureText(div.textContent);
-      if (width > 0) {
-        style.setProperty("--scale-x", canvasWidth * measuredSize / (width * fontSize));
+      let width = fontAdvance * fontSize;
+      if (!width) {
+        const pixelRatio = this.#pixelRatio;
+        const measuredSize = TextLayer.#quantizeFontSize(fontSize * this.#scale / pixelRatio) * pixelRatio;
+        const kerning = this.#hasTextLayerFonts ? "normal" : "auto";
+        if (ctx.fontKerning !== kerning) {
+          ctx.fontKerning = kerning;
+        }
+        TextLayer.#ensureCtxFont(ctx, measuredSize, style.fontFamily);
+        width = ctx.measureText(div.textContent).width * fontSize / measuredSize;
       }
+      if (width > 0) {
+        scaleX = canvasWidth / width;
+      }
+    }
+    if (scaleX !== 1) {
+      style.setProperty("--scale-x", scaleX);
     }
     if (properties.angle !== 0) {
       style.setProperty("--rotate", `${properties.angle}deg`);
@@ -15392,6 +15505,7 @@ function getDocument(src = {}) {
   const canvasMaxAreaInBytes = Number.isInteger(src.canvasMaxAreaInBytes) ? src.canvasMaxAreaInBytes : -1;
   const disableFontFace = typeof src.disableFontFace === "boolean" ? src.disableFontFace : (/* inlined export .isNodeJS */false);
   const fontExtraProperties = src.fontExtraProperties === true;
+  const debugTextLayerFonts = src.debugTextLayerFonts === true;
   const enableXfa = src.enableXfa === true;
   const ownerDocument = src.ownerDocument || globalThis.document;
   const disableRange = src.disableRange === true;
@@ -15448,7 +15562,7 @@ function getDocument(src = {}) {
   }
   const docParams = {
     docId,
-    apiVersion: "7.0.247",
+    apiVersion: "7.0.274",
     data,
     password,
     disableAutoFetch,
@@ -15462,6 +15576,7 @@ function getDocument(src = {}) {
       isImageDecoderSupported,
       canvasMaxAreaInBytes,
       fontExtraProperties,
+      debugTextLayerFonts,
       useSystemFonts,
       useWasm,
       useWorkerFetch,
@@ -15479,6 +15594,7 @@ function getDocument(src = {}) {
     rendererWorker: task._rendererWorker,
     enableWebGPU,
     loadingParams: {
+      debugTextLayerFonts,
       disableAutoFetch,
       enableXfa
     }
@@ -15797,6 +15913,9 @@ class PDFPageProxy {
   get filterFactory() {
     return this._transport.filterFactory;
   }
+  get loadingParams() {
+    return this._transport.loadingParams;
+  }
   get isPureXfa() {
     return shadow(this, "isPureXfa", !!this._transport._htmlForXfa);
   }
@@ -15942,21 +16061,16 @@ class PDFPageProxy {
     throw new Error("Not implemented: getOperatorList");
   }
   streamTextContent({
-    includeMarkedContent,
-    disableNormalization,
-    includeTextLayerFonts,
-    debugTextLayerFonts
+    enableMarkedContent,
+    enableNormalization
   } = {}) {
-    const TEXT_CONTENT_CHUNK_SIZE = 100;
     return this._transport.messageHandler.sendWithStream("GetTextContent", {
       pageId: this.#pagesMapper.getPageId(this._pageIndex + 1) - 1,
       pageIndex: this._pageIndex,
-      includeMarkedContent: includeMarkedContent === true,
-      disableNormalization: disableNormalization === true,
-      includeTextLayerFonts: includeTextLayerFonts === true,
-      debugTextLayerFonts: debugTextLayerFonts === true
+      enableMarkedContent: enableMarkedContent !== false,
+      enableNormalization: enableNormalization !== false
     }, {
-      highWaterMark: TEXT_CONTENT_CHUNK_SIZE,
+      highWaterMark: (/* inlined export .TEXT_CONTENT_CHUNK_SIZE */100),
       size: textContent => textContent.items.length
     });
   }
@@ -17169,8 +17283,8 @@ class InternalRenderTask {
     }
   }
 }
-const version = "7.0.247";
-const build = "e47398270";
+const version = "7.0.274";
+const build = "9e2f31c84";
 
 ;// ./src/display/editor/color_picker.js
 
@@ -22076,6 +22190,9 @@ class DrawingEditor extends AnnotationEditor {
   get _drawRotation() {
     return this.rotation;
   }
+  get _positionRotation() {
+    return this._drawRotation;
+  }
   get _opacityName() {
     return this.constructor.typesMap.get(this.opacityType);
   }
@@ -22178,15 +22295,17 @@ class DrawingEditor extends AnnotationEditor {
     }));
     this.#updateFocusOutline();
   }
-  _onTranslating(_x, _y) {
+  _onTranslating() {
     this.parent?.drawLayer.updateProperties(this._drawId, {
       bbox: this.#rotateBox()
     });
   }
   _onTranslated() {
-    this.parent?.drawLayer.updateProperties(this._drawId, DrawingEditor._mergeSVGProperties(this._drawOutlines.getPathTranslatedSVGProperties(this.#convertToDrawSpace(), this.parentDimensions), {
+    const properties = this._drawOutlines.getPathTranslatedSVGProperties(this.#convertToDrawSpace(), this.parentDimensions);
+    this.parent?.drawLayer.updateProperties(this._drawId, {
+      ...properties,
       bbox: this.#rotateBox()
-    }));
+    });
   }
   _onStartDragging() {
     this.parent?.drawLayer.updateProperties(this._drawId, {
@@ -22257,8 +22376,7 @@ class DrawingEditor extends AnnotationEditor {
     if (!this.isAttachedToDOM) {
       this.parent.add(this);
     }
-    const bbox = this._drawOutlines.updateParentDimensions(this.parentDimensions, this.parent.scale);
-    this.#updateBbox(bbox ?? this._drawOutlines.box, false);
+    this.#updateScale(true);
     this.rotate();
   }
   setParent(parent) {
@@ -22404,6 +22522,14 @@ class DrawingEditor extends AnnotationEditor {
         return [x, y, width, height];
     }
   }
+  _setRotation(rotation) {
+    super._setRotation(rotation);
+    const properties = this._drawOutlines.setRotation(rotation);
+    if (this._drawId === null) {
+      return;
+    }
+    this.parent.drawLayer.updateProperties(this._drawId, properties);
+  }
   rotate(parentRotation = this.parentRotation) {
     if (!this.parent || this._drawId === null) {
       return;
@@ -22445,13 +22571,35 @@ class DrawingEditor extends AnnotationEditor {
       });
     }
   }
+  get dragState() {
+    return {
+      ...super.dragState,
+      innerMargin: this._drawOutlines.innerMargin
+    };
+  }
+  _setParentAndPosition(parent, state, fixPosition) {
+    if (!this.parent) {
+      this.#updateScale();
+    }
+    const marginDelta = state.innerMargin - this._drawOutlines.innerMargin;
+    const [dx, dy] = DrawingEditor._rotatePoint(marginDelta, marginDelta, this._positionRotationOnPage(state.pageRotation));
+    const [width, height] = state.pageDimensions;
+    super._setParentAndPosition(parent, {
+      ...state,
+      x: state.x + dx / width,
+      y: state.y + dy / height
+    }, fixPosition);
+  }
   onScaleChanging() {
     if (!this.parent) {
       return;
     }
-    const bbox = this._drawOutlines.updateParentDimensions(this.parentDimensions, this.parent.scale);
-    if (bbox) {
-      this.#updateBbox(bbox, false);
+    this.#updateScale();
+  }
+  #updateScale(forceUpdate = false) {
+    const bbox = this._drawOutlines.updateParentDimensions(this.parentDimensions, this.parentScale);
+    if (bbox || forceUpdate) {
+      this.#updateBbox(bbox ?? this._drawOutlines.box, false);
     }
   }
   static onScaleChangingWhenDrawing() {}
@@ -22756,6 +22904,9 @@ class DrawingEditor extends AnnotationEditor {
 class Outline {
   static PRECISION = 1e-4;
   focusOutline = null;
+  get innerMargin() {
+    return 0;
+  }
   toSVGPath() {
     unreachable("Abstract method `toSVGPath` must be implemented.");
   }
@@ -22781,6 +22932,9 @@ class Outline {
     return null;
   }
   updateParentDimensions(_dimensions, _scale) {
+    return null;
+  }
+  setRotation(_rotation) {
     return null;
   }
   serializeQuadPoints(_pageTranslation, _pageDimensions) {
@@ -22822,14 +22976,6 @@ class Outline {
     for (let i = 0, ii = src.length; i < ii; i += 2) {
       dest[i] = tx + src[i + 1] * sx;
       dest[i + 1] = ty + src[i] * sy;
-    }
-    return dest;
-  }
-  static _translate(src, tx, ty, dest) {
-    dest ||= new Float32Array(src.length);
-    for (let i = 0, ii = src.length; i < ii; i += 2) {
-      dest[i] = tx + src[i];
-      dest[i + 1] = ty + src[i + 1];
     }
     return dest;
   }
@@ -23789,6 +23935,9 @@ class HighlightEditor extends DrawingEditor {
   get _opacityName() {
     return "fill-opacity";
   }
+  get _canChangeRotation() {
+    return false;
+  }
   get _drawRotation() {
     return this._drawOutlines?.isFree ? this.rotation : 0;
   }
@@ -23863,9 +24012,6 @@ class HighlightEditor extends DrawingEditor {
       return [["colorPicker", this._colorPicker]];
     }
     return super.toolbarButtons;
-  }
-  fixAndSetPosition() {
-    return super.fixAndSetPosition(this._drawRotation);
   }
   getRect(tx, ty) {
     return super.getRect(tx, ty, this._drawRotation);
@@ -24529,6 +24675,9 @@ class InkDrawOutline extends Outline {
   get thickness() {
     return this.#thickness;
   }
+  get innerMargin() {
+    return this.#innerMargin / this.#parentScale;
+  }
   setLastElement(element) {
     this.#lines.push(element);
     return {
@@ -24767,6 +24916,38 @@ class InkDrawOutline extends Outline {
       }
     };
   }
+  setRotation(rotation) {
+    if ((rotation - this.#rotation) % 180 !== 0) {
+      const ratio = this.#parentWidth / this.#parentHeight;
+      const [sx, sy] = this.#rotation % 180 === 0 ? [ratio, 1 / ratio] : [1 / ratio, ratio];
+      this.#transformLines(0, 0, sx, sy);
+      const bbox = this.#bbox;
+      bbox[0] *= sx;
+      bbox[1] *= sy;
+      bbox[2] *= sx;
+      bbox[3] *= sy;
+    }
+    this.#rotation = rotation;
+    return this.#getPathProperties();
+  }
+  #transformLines(tx, ty, sx = 1, sy = 1) {
+    if (tx === 0 && ty === 0 && sx === 1 && sy === 1) {
+      return;
+    }
+    for (const {
+      line,
+      points
+    } of this.#lines) {
+      Outline._rescale(line, tx, ty, sx, sy, line);
+      Outline._rescale(points, tx, ty, sx, sy, points);
+    }
+  }
+  #getPathProperties() {
+    const properties = this.defaultProperties;
+    properties.path.d = this.toSVGPath();
+    properties.path.transform = this.rotationTransform || null;
+    return properties;
+  }
   get viewBox() {
     return this.#bbox.map(Outline.svgRound).join(" ");
   }
@@ -24846,103 +25027,41 @@ class InkDrawOutline extends Outline {
     if (Math.abs(width - marginX) <= Outline.PRECISION || Math.abs(height - marginY) <= Outline.PRECISION) {
       const tx = newX + newWidth / 2 - (x + width / 2);
       const ty = newY + newHeight / 2 - (y + height / 2);
-      for (const {
-        line,
-        points
-      } of this.#lines) {
-        Outline._translate(line, tx, ty, line);
-        Outline._translate(points, tx, ty, points);
-      }
-      return {
-        root: {
-          viewBox: this.viewBox
-        },
-        path: {
-          "transform-origin": `${Outline.svgRound(newX)} ${Outline.svgRound(newY)}`,
-          transform: this.rotationTransform || null,
-          d: this.toSVGPath()
-        }
-      };
+      this.#transformLines(tx, ty);
+      return this.#getPathProperties();
     }
     const s1x = (newWidth - 2 * marginX) / (width - 2 * marginX);
     const s1y = (newHeight - 2 * marginY) / (height - 2 * marginY);
     const tx = -s1x * (x + marginX) + newX + marginX;
     const ty = -s1y * (y + marginY) + newY + marginY;
-    if (s1x !== 1 || s1y !== 1 || tx !== 0 || ty !== 0) {
-      for (const {
-        line,
-        points
-      } of this.#lines) {
-        Outline._rescale(line, tx, ty, s1x, s1y, line);
-        Outline._rescale(points, tx, ty, s1x, s1y, points);
-      }
-    }
-    return {
-      root: {
-        viewBox: this.viewBox
-      },
-      path: {
-        "transform-origin": `${Outline.svgRound(newX)} ${Outline.svgRound(newY)}`,
-        transform: this.rotationTransform || null,
-        d: this.toSVGPath()
-      }
-    };
+    this.#transformLines(tx, ty, s1x, s1y);
+    return this.#getPathProperties();
   }
-  getPathTranslatedSVGProperties([newX, newY], parentDimensions) {
-    const [newParentWidth, newParentHeight] = parentDimensions;
-    const bbox = this.#bbox;
-    const tx = newX - bbox[0];
-    const ty = newY - bbox[1];
-    if (this.#parentWidth === newParentWidth && this.#parentHeight === newParentHeight) {
-      for (const {
-        line,
-        points
-      } of this.#lines) {
-        Outline._translate(line, tx, ty, line);
-        Outline._translate(points, tx, ty, points);
-      }
-    } else {
-      const sx = this.#parentWidth / newParentWidth;
-      const sy = this.#parentHeight / newParentHeight;
-      this.#parentWidth = newParentWidth;
-      this.#parentHeight = newParentHeight;
-      for (const {
-        line,
-        points
-      } of this.#lines) {
-        Outline._rescale(line, tx, ty, sx, sy, line);
-        Outline._rescale(points, tx, ty, sx, sy, points);
-      }
-      bbox[2] *= sx;
-      bbox[3] *= sy;
+  getPathTranslatedSVGProperties([newX, newY], [width, height]) {
+    let sx = this.#parentWidth / width;
+    let sy = this.#parentHeight / height;
+    if (this.#rotation % 180 !== 0) {
+      [sx, sy] = [sy, sx];
     }
+    const bbox = this.#bbox;
+    const tx = newX - bbox[0] * sx;
+    const ty = newY - bbox[1] * sy;
+    this.#transformLines(tx, ty, sx, sy);
+    this.#parentWidth = width;
+    this.#parentHeight = height;
     bbox[0] = newX;
     bbox[1] = newY;
-    return {
-      root: {
-        viewBox: this.viewBox
-      },
-      path: {
-        d: this.toSVGPath(),
-        "transform-origin": `${Outline.svgRound(newX)} ${Outline.svgRound(newY)}`
-      }
-    };
+    bbox[2] *= sx;
+    bbox[3] *= sy;
+    return this.#getPathProperties();
   }
   get defaultSVGProperties() {
-    const bbox = this.#bbox;
     return {
-      root: {
-        viewBox: this.viewBox
-      },
+      ...this.#getPathProperties(),
       rootClass: {
         draw: true
       },
-      path: {
-        d: this.toSVGPath(),
-        "transform-origin": `${Outline.svgRound(bbox[0])} ${Outline.svgRound(bbox[1])}`,
-        transform: this.rotationTransform || null
-      },
-      bbox
+      bbox: this.#bbox
     };
   }
 }
@@ -27315,12 +27434,17 @@ class AnnotationEditorLayer {
     this.changeParent(editor);
     this.#uiManager.addEditor(editor);
     this.attach(editor);
+    const needsRender = !editor.div;
     if (!editor.isAttachedToDOM) {
       const div = editor.render();
       this.div.append(div);
       editor.isAttachedToDOM = true;
     }
-    editor.fixAndSetPosition();
+    if (needsRender) {
+      editor.fixAndSetPosition();
+    } else {
+      editor.setPosition();
+    }
     editor.onceAdded(!this.#isEnabling);
     this.#uiManager.addToAnnotationStorage(editor);
     editor._reportTelemetry(editor.telemetryInitialData);
@@ -27571,7 +27695,7 @@ class AnnotationEditorLayer {
   }
   findNewParent(editor, x, y) {
     const layer = this.#uiManager.findParent(x, y);
-    if (layer === null || layer === this) {
+    if (layer === null || layer === this || !editor.canFitOnPage(layer)) {
       return false;
     }
     layer.changeParent(editor);
