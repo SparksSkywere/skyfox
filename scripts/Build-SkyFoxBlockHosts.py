@@ -66,6 +66,16 @@ ALLOW = {
     "cloudfront.net",
 }
 
+# Apex names of shared hosting and CDNs. Blocking the apex cancels every
+# site that stores scripts, images, or pages there. Specific subdomains can
+# still be blocked.
+SHARED_APEX = {
+    "amazonaws.com",
+    "jsdelivr.net",
+    "azureedge.net",
+    "azurewebsites.net",
+}
+
 HOST_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$")
 EASY_RE = re.compile(r"^\|\|([a-z0-9.-]+)\^", re.I)
 
@@ -106,7 +116,7 @@ def add_host(hosts: set[str], raw: str) -> None:
         return
     if re.match(r"^\d+(\.\d+)+\.?$", host):
         return
-    if allowed(host):
+    if host in SHARED_APEX or allowed(host):
         return
     hosts.add(host)
 
