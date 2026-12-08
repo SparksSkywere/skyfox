@@ -15,24 +15,31 @@ const RESUME_ACTIVITY_PREFS = [
 ];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// The confirmation card attached when resuming the first journey from
-// stubResumeActivityGeneration.
-const EXPECTED_RESUME_TOOL_UI_DATA = {
-  uiType: "tab-group-confirmation",
-  toolCallId: "resume-activity-memory-1",
-  isResumeActivity: true,
-  properties: {
-    actionType: "open_tabs",
-    tabGroupLabel: "Your research",
-    tabs: [1, 2, 3, 4].map((id, index) => ({
-      token: String(index),
-      url: `https://example.com/${id}`,
-      title: `Example ${id}`,
-      iconSrc: `page-icon:https://example.com/${id}`,
-      checked: false,
-    })),
-  },
-};
+/**
+ * The confirmation card attached when resuming the first journey from
+ * stubResumeActivityGeneration.
+ *
+ * @param {string} memoryId - The id of the journey's memory.
+ * @returns {object}
+ */
+function expectedResumeToolUIData(memoryId) {
+  return {
+    uiType: "tab-group-confirmation",
+    toolCallId: `resume-activity-${memoryId}`,
+    isResumeActivity: true,
+    properties: {
+      actionType: "open_tabs",
+      tabGroupLabel: "Your research",
+      tabs: [1, 2, 3, 4].map((id, index) => ({
+        token: String(index),
+        url: `https://example.com/${id}`,
+        title: `Example ${id}`,
+        iconSrc: `page-icon:https://example.com/${id}`,
+        checked: false,
+      })),
+    },
+  };
+}
 
 /**
  * @param {Element} aiWindow
@@ -140,4 +147,54 @@ function checkAges(extra, { memoryAge, lastVisitAge, since }) {
     "last_visit_age maximum"
   );
   return rest;
+}
+
+/**
+ * Stubs `memoryCount` memories, each with a stored journey.
+ *
+ * @param {object} sb - Sinon sandbox, owned and restored by the caller
+ * @param {number} memoryCount
+ */
+async function stubResumeActivityGenerationPool(sb, memoryCount) {
+  const suffix = memoryIdSuffix();
+  const urls = Array.from({ length: memoryCount }, (_, i) => ({
+    url: `https://example.com/pool-${i}`,
+    title: `Example ${i}`,
+  }));
+  // Memory `i` is `i` days old with `i` component summaries, so suggestions
+  // keep pool order and each card's telemetry is predictable.
+  const memories = urls.map((page, i) => ({
+    id: `pool-memory-${i}-${suffix}`,
+    memory_summary: `Research topic ${i}`,
+    strength: i * 4.25,
+    created_at: Date.now() - i * 24 * 60 * 60 * 1000,
+    component_summaries: Array.from({ length: i }, () => ({
+      memory_summary: "Merged topic",
+      reasoning: "Merged",
+    })),
+    sensitivity_category: MEMORY_SENSITIVITY_CATEGORY_NOT_SENSITIVE,
+    source_ids: {
+      history_source_ids: [PlacesUtils.history.hashURL(page.url)],
+    },
+  }));
+  const journeys = memories.map(memory => ({
+    memoryId: memory.id,
+    headline: `Pick up ${memory.memory_summary}`,
+    status: "Continue",
+  }));
+  return _stubResumeActivityGenerationCore(sb, { memories, journeys, urls });
+}
+
+/**
+ * Opens a resume card's menu and clicks one of its items.
+ *
+ * @param {Element} card - The smartwindow-resume-card element
+ * @param {string} l10nId - The menu item's data-l10n-id
+ */
+async function clickResumeCardMenuItem(card, l10nId) {
+  const menu = card.shadowRoot.querySelector("panel-list");
+  const shown = BrowserTestUtils.waitForEvent(menu, "shown");
+  synthesizeClick(card.shadowRoot.querySelector(".resume-card-menu-button"));
+  await shown;
+  synthesizeClick(menu.querySelector(`panel-item[data-l10n-id="${l10nId}"]`));
 }

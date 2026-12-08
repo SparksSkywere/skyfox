@@ -5,10 +5,14 @@
 package mozilla.components.feature.listentopage.playback
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ComponentName
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.os.Looper
 import android.os.Process
@@ -22,6 +26,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.MediaController
 import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
@@ -39,6 +44,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
+import org.robolectric.shadows.ShadowAppTask
 
 @RunWith(AndroidJUnit4::class)
 class ListenMediaSessionServiceTest {
@@ -46,6 +52,9 @@ class ListenMediaSessionServiceTest {
     // Every service a test started, each holding a session. A session left open keeps its id, which no session built
     // later in the same process can then take.
     private val services = mutableListOf<ServiceController<ListenMediaSessionService>>()
+    private val browserActivity = ComponentName(testContext, "BrowserActivity")
+    private val launcherAlias = ComponentName(testContext, "App")
+    private val customTabActivity = ComponentName(testContext, "CustomTabActivity")
 
     @After
     fun tearDown() {
@@ -88,6 +97,54 @@ class ListenMediaSessionServiceTest {
         assertTrue(shadowOf(service).isStoppedBySelf)
     }
 
+    @OptIn(UnstableApi::class)
+    @Test
+    fun `test that removing a custom tab task keeps reading while the alias browser task is open`() {
+        val service = startReading()
+        registerLauncher()
+        openTasks(launcherAlias, customTabActivity)
+
+        service.onTaskRemoved(taskOf(customTabActivity))
+
+        assertFalse(shadowOf(service).isStoppedBySelf)
+        assertTrue(service.isPlaybackOngoing)
+    }
+
+    @OptIn(UnstableApi::class)
+    @Test
+    fun `test that removing a custom tab task keeps reading while the target browser task is open`() {
+        val service = startReading()
+        registerLauncher()
+        openTasks(browserActivity, customTabActivity)
+
+        service.onTaskRemoved(taskOf(customTabActivity))
+
+        assertFalse(shadowOf(service).isStoppedBySelf)
+        assertTrue(service.isPlaybackOngoing)
+    }
+
+    @Test
+    fun `test that removing the browser task ends the reading even when a custom tab task is open`() {
+        val service = startReading()
+        registerLauncher()
+        openTasks(customTabActivity)
+
+        service.onTaskRemoved(taskOf(launcherAlias))
+
+        assertTrue(shadowOf(service).isStoppedBySelf)
+    }
+
+    @Test
+    fun `test that removing a task with no root intent ends the reading`() {
+        val service = startReading()
+        registerLauncher()
+        openTasks()
+
+        service.onTaskRemoved(null)
+
+        assertTrue(shadowOf(service).isStoppedBySelf)
+    }
+
     @Test
     fun `test that the service ends rather than come back from being killed with nothing to play`() {
         val service = startService()
@@ -106,6 +163,33 @@ class ListenMediaSessionServiceTest {
         service.onStartCommand(dismissal, 0, 1)
 
         assertTrue(shadowOf(service).isStoppedBySelf)
+    }
+
+    // Bug 2084728
+    @OptIn(UnstableApi::class)
+    @Test
+    fun `test that the notification is not granted the stop command`() {
+        val session = startSession()
+
+        val result =
+            ListenSessionCallback(session.player as SessionPlayer, ownPackage = testContext.packageName)
+                .onConnect(session, notificationController())
+
+        assertFalse(result.availablePlayerCommands.contains(Player.COMMAND_STOP))
+        assertTrue(result.availablePlayerCommands.contains(Player.COMMAND_PLAY_PAUSE))
+    }
+
+    // Bug 2084728
+    @OptIn(UnstableApi::class)
+    @Test
+    fun `test that a controller other than the notification is still granted the stop command`() {
+        val session = startSession()
+
+        val result =
+            ListenSessionCallback(session.player as SessionPlayer, ownPackage = testContext.packageName)
+                .onConnect(session, controllerFrom(testContext.packageName))
+
+        assertTrue(result.availablePlayerCommands.contains(Player.COMMAND_STOP))
     }
 
     @Test
@@ -257,7 +341,6 @@ class ListenMediaSessionServiceTest {
     private fun startService(): ListenMediaSessionService =
         Robolectric.buildService(ListenMediaSessionService::class.java).create().also { services.add(it) }.get()
 
-    @OptIn(UnstableApi::class)
     private fun startSession(): MediaSession = checkNotNull(startService().onGetSession(mock()))
 
     /**
@@ -288,6 +371,37 @@ class ListenMediaSessionServiceTest {
     private fun taskExcludedFromRecents() =
         Intent(Intent.ACTION_VIEW).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
 
+    /** Registers [launcherAlias] as the launcher entry, an alias of [browserActivity]. */
+    private fun registerLauncher() {
+        shadowOf(testContext.packageManager).apply {
+            addActivityIfNotPresent(browserActivity)
+            addOrUpdateActivity(
+                ActivityInfo().apply {
+                    packageName = launcherAlias.packageName
+                    name = launcherAlias.className
+                    targetActivity = browserActivity.className
+                }
+            )
+            addIntentFilterForActivity(
+                launcherAlias,
+                IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) },
+            )
+        }
+    }
+
+    /** The root intent of a task started on [activity]. */
+    private fun taskOf(activity: ComponentName) = Intent(Intent.ACTION_MAIN).setComponent(activity)
+
+    /** Leaves the app with one open task for each of [baseActivities]. */
+    private fun openTasks(vararg baseActivities: ComponentName) {
+        val tasks = baseActivities.map { activity ->
+            ShadowAppTask.newInstance().also {
+                shadowOf(it).setTaskInfo(ActivityManager.RecentTaskInfo().apply { baseActivity = activity })
+            }
+        }
+        shadowOf(testContext.getSystemService(ActivityManager::class.java)).setAppTasks(tasks)
+    }
+
     private fun playerAt(speed: Float): Player = mock {
         whenever(this.playbackParameters).thenReturn(PlaybackParameters(speed))
     }
@@ -307,7 +421,10 @@ class ListenMediaSessionServiceTest {
         )
 
     @OptIn(UnstableApi::class)
-    private fun controllerFrom(packageName: String): MediaSession.ControllerInfo =
+    private fun controllerFrom(
+        packageName: String,
+        connectionHints: Bundle = Bundle.EMPTY,
+    ): MediaSession.ControllerInfo =
         MediaSession.ControllerInfo.createTestOnlyControllerInfo(
             packageName,
             Process.myPid(),
@@ -315,7 +432,15 @@ class ListenMediaSessionServiceTest {
             MediaLibraryInfo.VERSION_INT,
             MediaLibraryInfo.VERSION_INT,
             /* trusted = */ true,
-            Bundle.EMPTY,
+            connectionHints,
             /* isPackageNameVerified = */ true,
+        )
+
+    // The controller media3 connects to the session to drive the media notification with.
+    @OptIn(UnstableApi::class)
+    private fun notificationController(): MediaSession.ControllerInfo =
+        controllerFrom(
+            testContext.packageName,
+            Bundle().apply { putBoolean(MediaController.KEY_MEDIA_NOTIFICATION_CONTROLLER_FLAG, true) },
         )
 }

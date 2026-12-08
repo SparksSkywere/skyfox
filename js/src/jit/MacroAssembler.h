@@ -1087,7 +1087,15 @@ class MacroAssembler : public MacroAssemblerSpecific {
   // ===============================================================
   // Load instructions
 
+  inline void load8SignExtendToPtr(const Address& src, Register dest)
+      DEFINED_ON(arm64, mips64, loong64, riscv64);
+
+  inline void load16SignExtendToPtr(const Address& src, Register dest)
+      DEFINED_ON(arm64, mips64, loong64, riscv64);
+
   inline void load32SignExtendToPtr(const Address& src, Register dest) PER_ARCH;
+
+  inline void load32ZeroExtendToPtr(const Address& src, Register dest) PER_ARCH;
 
   inline void loadAbiReturnAddress(Register dest) PER_SHARED_ARCH;
 
@@ -2019,8 +2027,6 @@ class MacroAssembler : public MacroAssemblerSpecific {
                                            const void* handlerp, Label* label);
 
   inline void branchTestNeedsMarkingBarrier(Condition cond, Label* label);
-  inline void branchTestNeedsMarkingBarrierAnyZone(Condition cond, Label* label,
-                                                   Register scratch);
 
   // Perform a type-test on a tag of a Value (32bits boxing), or the tagged
   // value (64bits boxing).
@@ -5371,6 +5377,15 @@ class MacroAssembler : public MacroAssemblerSpecific {
 
   void loadJSContext(Register dest);
 
+  // The address of the JSContext field at |offset|: relative to ContextReg
+  // where the platform has one, absolute elsewhere.
+#ifdef JS_USE_CONTEXT_REGISTER
+  using ContextFieldAddress = Address;
+#else
+  using ContextFieldAddress = AbsoluteAddress;
+#endif
+  ContextFieldAddress contextField(size_t offset);
+
   void loadGlobalObjectData(Register dest);
 
   void loadRealmFuse(RealmFuses::FuseIndex index, Register dest);
@@ -5523,18 +5538,6 @@ class MacroAssembler : public MacroAssemblerSpecific {
   void guardedCallPreBarrier(const T& address, MIRType type) {
     NearLabel done;
     branchTestNeedsMarkingBarrier(Assembler::Zero, &done);
-    unguardedCallPreBarrier(address, type);
-    bind(&done);
-  }
-
-  // Like guardedCallPreBarrier, but unlike guardedCallPreBarrier this can be
-  // called from runtime-wide trampolines because it loads cx->zone (instead of
-  // baking in the current Zone) if JitContext::realm is nullptr.
-  template <typename T>
-  void guardedCallPreBarrierAnyZone(const T& address, MIRType type,
-                                    Register scratch) {
-    NearLabel done;
-    branchTestNeedsMarkingBarrierAnyZone(Assembler::Zero, &done, scratch);
     unguardedCallPreBarrier(address, type);
     bind(&done);
   }
@@ -5998,7 +6001,7 @@ class MacroAssembler : public MacroAssemblerSpecific {
   void newGCBigInt(Register result, Register temp, gc::Heap initialHeap,
                    Label* fail);
 
-  void preserveWrapper(Register wrapper, Register temp1, Register temp2,
+  void preserveWrapper(Register wrapper, Register scratch1, Register scratch2,
                        const LiveRegisterSet& liveRegs);
 
  private:

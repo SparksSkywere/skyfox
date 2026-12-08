@@ -13,6 +13,8 @@
 
 "use strict";
 
+/* global ContentTaskUtils */
+
 const { PromiseTestUtils } = ChromeUtils.importESModule(
   "resource://testing-common/PromiseTestUtils.sys.mjs"
 );
@@ -80,7 +82,7 @@ async function sendMessageWithChips(browser, mockEngineManager, count) {
  * @returns {Promise<{websiteChipCount: number, hasGroupedChips: boolean}>}
  */
 async function getBubbleChipInfo(browser) {
-  const aiChatBrowser = await getAIChatBrowser(browser);
+  const aiChatBrowser = await getAichatBrowser(browser);
 
   return spawnBounded(
     aiChatBrowser,
@@ -139,10 +141,9 @@ add_task(async function test_grouped_chips_single_chip() {
     );
     Assert.ok(!info.hasGroupedChips, "A single chip should not be grouped");
   } finally {
-    await mockEngineManager.rejectAllRequests();
     await BrowserTestUtils.closeWindow(win);
     restoreSignIn();
-    mockEngineManager.cleanupMocks();
+    await mockEngineManager.cleanupMocks();
   }
 });
 
@@ -163,10 +164,9 @@ add_task(async function test_grouped_chips_two_chips() {
     );
     Assert.ok(!info.hasGroupedChips, "Two chips should not be grouped");
   } finally {
-    await mockEngineManager.rejectAllRequests();
     await BrowserTestUtils.closeWindow(win);
     restoreSignIn();
-    mockEngineManager.cleanupMocks();
+    await mockEngineManager.cleanupMocks();
   }
 });
 
@@ -190,10 +190,9 @@ add_task(async function test_grouped_chips_three_chips_group() {
       "Grouped chips should not render individual smartwindow-chip elements"
     );
   } finally {
-    await mockEngineManager.rejectAllRequests();
     await BrowserTestUtils.closeWindow(win);
     restoreSignIn();
-    mockEngineManager.cleanupMocks();
+    await mockEngineManager.cleanupMocks();
   }
 });
 
@@ -249,7 +248,7 @@ add_task(async function test_tab_group_chip_renders_as_single_chip() {
     );
     Assert.ok(!info.hasGroupedChips, "A single group chip is not grouped");
 
-    const aiChatBrowser = await getAIChatBrowser(browser);
+    const aiChatBrowser = await getAichatBrowser(browser);
     const groupChip = await spawnBounded(
       aiChatBrowser,
       [],
@@ -295,10 +294,9 @@ add_task(async function test_tab_group_chip_renders_as_single_chip() {
       "The group color resolves"
     );
   } finally {
-    await mockEngineManager.rejectAllRequests();
     await BrowserTestUtils.closeWindow(win);
     restoreSignIn();
-    mockEngineManager.cleanupMocks();
+    await mockEngineManager.cleanupMocks();
   }
 });
 
@@ -321,7 +319,7 @@ add_task(async function test_tab_group_and_tab_chips_group_together() {
       "A tab group and tabs collapse into the grouped chip summary"
     );
 
-    const aiChatBrowser = await getAIChatBrowser(browser);
+    const aiChatBrowser = await getAichatBrowser(browser);
     const stack = await spawnBounded(
       aiChatBrowser,
       [],
@@ -372,10 +370,9 @@ add_task(async function test_tab_group_and_tab_chips_group_together() {
       "The stacked icon paints the group color"
     );
   } finally {
-    await mockEngineManager.rejectAllRequests();
     await BrowserTestUtils.closeWindow(win);
     restoreSignIn();
-    mockEngineManager.cleanupMocks();
+    await mockEngineManager.cleanupMocks();
   }
 });
 
@@ -399,7 +396,7 @@ add_task(async function test_tab_group_chip_click_opens_group() {
     ]);
     await getBubbleChipInfo(browser);
 
-    const aiChatBrowser = await getAIChatBrowser(browser);
+    const aiChatBrowser = await getAichatBrowser(browser);
     await spawnBounded(
       aiChatBrowser,
       [],
@@ -423,10 +420,9 @@ add_task(async function test_tab_group_chip_click_opens_group() {
     );
     Assert.ok(!group.collapsed, "Clicking the chip expands the group");
   } finally {
-    await mockEngineManager.rejectAllRequests();
     await BrowserTestUtils.closeWindow(win);
     restoreSignIn();
-    mockEngineManager.cleanupMocks();
+    await mockEngineManager.cleanupMocks();
   }
 });
 

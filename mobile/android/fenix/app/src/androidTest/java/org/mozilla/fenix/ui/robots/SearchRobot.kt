@@ -2,8 +2,6 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-@file:Suppress("TooManyFunctions")
-
 package org.mozilla.fenix.ui.robots
 
 import android.util.Log
@@ -640,7 +638,7 @@ class SearchRobot(private val composeTestRule: ComposeTestRule) {
                 mDevice.findObject(UiSelector().textContains("Paste")).waitForExists(waitingTime)
                 Log.i(TAG, "clickPasteText: Waited for $waitingTime ms for the \"Paste\" option to exist")
                 Log.i(TAG, "clickPasteText: Trying to click the \"Paste\" button")
-                mDevice.findObject(By.textContains("Paste")).click()
+                mDevice.findObject(textContains("Paste")).click()
                 Log.i(TAG, "clickPasteText: Clicked the \"Paste\" button")
 
                 break

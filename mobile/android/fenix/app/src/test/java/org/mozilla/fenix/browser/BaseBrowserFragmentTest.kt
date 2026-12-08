@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.view.isVisible
+import androidx.fragment.app.FragmentActivity
 import io.mockk.Called
 import io.mockk.Runs
 import io.mockk.every
@@ -27,8 +28,12 @@ import mozilla.components.browser.state.state.createTab
 import mozilla.components.concept.engine.EngineView
 import mozilla.components.concept.engine.permission.SitePermissions
 import mozilla.components.feature.contextmenu.ContextMenuCandidate
+import mozilla.components.service.nimbus.messaging.Message
+import mozilla.components.service.nimbus.messaging.MessageData
+import mozilla.components.service.nimbus.messaging.StyleData
 import mozilla.components.ui.widgets.VerticalSwipeRefreshLayout
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Before
 import org.junit.Test
 import org.mozilla.fenix.R
@@ -40,8 +45,9 @@ import org.mozilla.fenix.components.toolbar.BrowserToolbarComposable
 import org.mozilla.fenix.components.toolbar.ToolbarContainerView
 import org.mozilla.fenix.components.toolbar.ToolbarPosition
 import org.mozilla.fenix.ext.components
-import org.mozilla.fenix.microsurvey.MicrosurveyState
-import org.mozilla.fenix.microsurvey.ui.ext.MicrosurveyUIData
+import org.mozilla.fenix.messaging.FenixMessageSurfaceId
+import org.mozilla.fenix.messaging.MessagingState
+import org.mozilla.fenix.settings.biometric.AutomotiveSensitiveDataAuthenticator
 import org.mozilla.fenix.utils.Settings
 
 class BaseBrowserFragmentTest {
@@ -50,6 +56,15 @@ class BaseBrowserFragmentTest {
     private lateinit var engineView: EngineView
     private lateinit var settings: Settings
     private lateinit var testContext: Context
+    private val microsurveyMessage =
+        Message(
+            id = "microsurvey-id",
+            data = MessageData(surface = FenixMessageSurfaceId.MICROSURVEY),
+            action = "action-1",
+            style = StyleData(),
+            triggerIfAll = listOf(),
+            metadata = Message.Metadata(id = "microsurvey-id"),
+        )
     lateinit var container: ViewGroup
 
     @Before
@@ -547,18 +562,8 @@ class BaseBrowserFragmentTest {
         every { settings.microsurveyFeatureEnabled } returns true
         every { testContext.components.appStore.state } returns
             AppState(
-                microsurvey =
-                    MicrosurveyState(
-                        current =
-                            MicrosurveyUIData(
-                                id = "microsurvey-id",
-                                promptTitle = "Prompt title",
-                                icon = 0,
-                                question = "Question?",
-                                answers = listOf("Yes", "No"),
-                                maxNumberLines = 3,
-                            )
-                    )
+                messaging =
+                    MessagingState(messageToShow = mapOf(FenixMessageSurfaceId.MICROSURVEY to microsurveyMessage))
             )
         every { settings.isDynamicToolbarEnabled } returns true
         every { settings.shouldUseFixedTopToolbar } returns false
@@ -838,14 +843,70 @@ class BaseBrowserFragmentTest {
     }
 
     @Test
-    fun `setAlwaysOpenInAppPreferences sets both app links and YouTube preferences to always`() {
+    fun `setAlwaysOpenInAppPreferences sets both app links and video sharing preferences to always`() {
         every { testContext.getString(R.string.pref_key_open_links_in_apps_always) } returns "apps_always"
-        every { testContext.getString(R.string.pref_key_open_links_in_youtube_always) } returns "youtube_always"
+        every {
+            testContext.getString(R.string.pref_key_open_links_in_video_sharing_always)
+        } returns "video_sharing_always"
 
         fragment.setAlwaysOpenInAppPreferences()
 
         verify { settings.openLinksInExternalApp = "apps_always" }
-        verify { settings.openLinksInYoutube = "youtube_always" }
+        verify { settings.openLinksInVideoSharing = "video_sharing_always" }
+    }
+
+    @Test
+    fun `WHEN a login is selected and the user authenticates THEN the login is filled`() {
+        val authenticator = FakeSensitiveDataAuthenticator()
+        val activity = mockk<FragmentActivity>()
+        every { fragment.requireActivity() } returns activity
+        fragment.sensitiveDataAuthenticator = authenticator
+        var confirmed = false
+        var dismissed = false
+
+        fragment.authenticateBeforeFillingLogin(onConfirm = { confirmed = true }, onDismiss = { dismissed = true })
+
+        assertSame(activity, authenticator.activity)
+        assertFalse(confirmed)
+
+        authenticator.onAuthenticated()
+
+        assertTrue(confirmed)
+        assertFalse(dismissed)
+    }
+
+    @Test
+    fun `WHEN a login is selected and authentication is blocked THEN the login is not filled`() {
+        val authenticator = FakeSensitiveDataAuthenticator()
+        every { fragment.requireActivity() } returns mockk()
+        fragment.sensitiveDataAuthenticator = authenticator
+        var confirmed = false
+        var dismissed = false
+
+        fragment.authenticateBeforeFillingLogin(onConfirm = { confirmed = true }, onDismiss = { dismissed = true })
+        authenticator.onBlocked()
+
+        assertFalse(confirmed)
+        assertTrue(dismissed)
+    }
+}
+
+private class FakeSensitiveDataAuthenticator : AutomotiveSensitiveDataAuthenticator {
+    var activity: FragmentActivity? = null
+    var onAuthenticated: () -> Unit = {}
+    var onBlocked: () -> Unit = {}
+
+    override fun isRequired(context: Context) = true
+
+    override fun authenticate(
+        activity: FragmentActivity,
+        title: String,
+        onAuthenticated: () -> Unit,
+        onBlocked: () -> Unit,
+    ) {
+        this.activity = activity
+        this.onAuthenticated = onAuthenticated
+        this.onBlocked = onBlocked
     }
 }
 

@@ -328,6 +328,11 @@ export class AIChatContent extends MozLitElement {
     );
 
     this.addEventListener(
+      "aiChatContentActor:remove-message",
+      this.removeMessageEvent.bind(this)
+    );
+
+    this.addEventListener(
       "aiChatContentActor:remove-applied-memory",
       this.removeAppliedMemoryEvent.bind(this)
     );
@@ -1127,6 +1132,12 @@ export class AIChatContent extends MozLitElement {
       ? new Map(historyResults.map(record => [record.url, record]))
       : undefined;
 
+    // Later updates to the same message omit the callout flag because the
+    // parent has already marked it as seen. Preserve the flag set earlier.
+    const previous = this.conversationState[ordinal];
+    const keepCallout =
+      previous?.messageId === messageId && !!previous.showCallout;
+
     this.conversationState[ordinal] = {
       role: "assistant",
       convId,
@@ -1141,7 +1152,7 @@ export class AIChatContent extends MozLitElement {
           }
         : null,
       appliedMemories: memoriesApplied ?? [],
-      showCallout: showMemoriesCallout ?? false,
+      showCallout: !!showMemoriesCallout || keepCallout,
       isLastChunk,
       toolUIData,
       toolUIDraft,
@@ -1209,6 +1220,25 @@ export class AIChatContent extends MozLitElement {
         (m, i) => i < idx && m?.role === "user"
       ) + 1;
     this.conversationState = this.conversationState.slice(0, turnStart);
+    this.requestUpdate();
+  }
+
+  /**
+   * Removes one assistant message, e.g. a reply that failed before a retry.
+   * Deletes in place so the array stays indexed by ordinal.
+   *
+   * @param {CustomEvent} event
+   */
+  removeMessageEvent(event) {
+    const { messageId } = event.detail ?? {};
+    const idx = this.conversationState.findIndex(
+      m => m?.role === "assistant" && m?.messageId === messageId
+    );
+    if (idx === -1) {
+      return;
+    }
+    delete this.conversationState[idx];
+    this.followUpSuggestions = [];
     this.requestUpdate();
   }
 

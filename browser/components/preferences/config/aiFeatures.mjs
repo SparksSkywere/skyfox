@@ -27,7 +27,7 @@ const lazy = XPCOMUtils.declareLazy({
     "moz-src:///browser/components/aiwindow/ui/modules/ChatStore.sys.mjs",
   GenAI: "moz-src:///browser/components/genai/GenAI.sys.mjs",
   MemoryStore:
-    "moz-src:///browser/components/aiwindow/services/MemoryStore.sys.mjs",
+    "moz-src:///browser/components/aiwindow/models/memories/MemoryStore.sys.mjs",
   getCachedModelsData:
     "moz-src:///browser/components/aiwindow/models/Utils.sys.mjs",
   getModelDisplayOrder:
@@ -96,6 +96,7 @@ Preferences.addSetting({
   deps: ["aiControlGeneratedWidgetsSelect"],
   visible: deps => deps.aiControlGeneratedWidgetsSelect.visible,
 });
+Preferences.addSetting({ id: "customWidgetsBadge" });
 Preferences.addSetting({ id: "customWidgetsItem" });
 Preferences.addSetting({
   id: "aiBlockedMessage",
@@ -1630,6 +1631,12 @@ SettingGroupManager.registerGroups({
           iconsrc: "chrome://browser/skin/topsites.svg",
         },
         items: [
+          {
+            id: "customWidgetsBadge",
+            l10nId: "preferences-ai-controls-custom-widgets-badge",
+            control: "moz-badge",
+            slot: "badge",
+          },
           {
             id: "customWidgetsItem",
             control: "moz-box-item",

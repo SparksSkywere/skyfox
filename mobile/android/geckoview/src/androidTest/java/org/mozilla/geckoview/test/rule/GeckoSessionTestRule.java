@@ -672,6 +672,11 @@ public class GeckoSessionTestRule implements TestRule {
      * restorePrefs() use the harness default timeout, not a test's {@link TimeoutMillis}.
      */
     public void setPrefs(final @NonNull Map<String, ?> prefs) {
+      setPrefs(prefs, false);
+    }
+
+    public void setPrefs(
+        final @NonNull Map<String, ?> prefs, final boolean waitForContentClassifier) {
       mOldPrefs =
           (JSONObject)
               webExtensionApiCall(
@@ -695,6 +700,7 @@ public class GeckoSessionTestRule implements TestRule {
 
                     args.put("oldPrefs", existingPrefs);
                     args.put("newPrefs", newPrefs);
+                    args.put("waitForContentClassifier", waitForContentClassifier);
                   },
                   env.getDefaultTimeoutMillis());
     }
@@ -2631,6 +2637,26 @@ public class GeckoSessionTestRule implements TestRule {
         });
   }
 
+  /**
+   * Wait until the parent process has the accessible of the session's top-level remote document,
+   * for the given URL and with at least one child.
+   *
+   * @param session Session whose document to wait for.
+   * @param url URL of the document.
+   * @return The child count of the document accessible.
+   */
+  public int waitForTopLevelRemoteAccessibleDoc(
+      final @NonNull GeckoSession session, final @NonNull String url) {
+    return ((Number)
+            webExtensionApiCall(
+                session,
+                "WaitForTopLevelRemoteAccessibleDoc",
+                args -> {
+                  args.put("url", url);
+                }))
+        .intValue();
+  }
+
   public boolean getActive(final @NonNull GeckoSession session) {
     return (Boolean) webExtensionApiCall(session, "GetActive", null);
   }
@@ -3139,6 +3165,16 @@ public class GeckoSessionTestRule implements TestRule {
    */
   public void setPrefsUntilTestEnd(final @NonNull Map<String, ?> prefs) {
     mTestScopeDelegates.setPrefs(prefs);
+  }
+
+  /**
+   * Like {@link #setPrefsUntilTestEnd}, and also waits until the ContentClassifier has rebuilt its
+   * engines for the new prefs. Does not wait when content protection is disabled.
+   *
+   * @param prefs Map of pref names to values.
+   */
+  public void setPrefsUntilTestEndAndWaitForContentClassifier(final @NonNull Map<String, ?> prefs) {
+    mTestScopeDelegates.setPrefs(prefs, true);
   }
 
   /**

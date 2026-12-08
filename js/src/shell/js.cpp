@@ -4061,10 +4061,10 @@ static bool CacheIRHealthReport(JSContext* cx, unsigned argc, Value* vp) {
 #endif /* JS_CACHEIR_SPEW */
 
 /* Pretend we can always preserve wrappers for dummy DOM objects. */
-static void DummyPreserveWrapperCallback(JSContext* cx, HandleObject obj) {}
+static void DummyPreserveWrapperCallback(JSContext* cx, JSObject* obj) {}
 
 /* Wrappers stay preserved for dummy DOM objects. */
-static bool DummyHasReleasedWrapperCallback(HandleObject obj) { return false; }
+static bool DummyHasReleasedWrapperCallback(JSObject* obj) { return false; }
 
 #ifdef FUZZING_JS_FUZZILLI
 static bool fuzzilli_hash(JSContext* cx, unsigned argc, Value* vp) {
@@ -7937,7 +7937,7 @@ static void SingleStepCallback(void* arg, jit::Simulator* sim, void* pc) {
   state.lr = (void*)sim->getRegister(jit::Simulator::ra);
   state.fp = (void*)sim->getRegister(jit::Simulator::fp);
   // see WasmTailCallFPScratchReg and CollapseWasmFrameFast
-  state.tempFP = (void*)sim->getRegister(jit::Simulator::t3);
+  state.tempFP = (void*)sim->getRegister(jit::Simulator::t0);
 #  else
 #    error "NYI: Single-step profiling support"
 #  endif

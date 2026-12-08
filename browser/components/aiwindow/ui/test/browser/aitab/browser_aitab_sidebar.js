@@ -3,12 +3,6 @@
 
 "use strict";
 
-/* import-globals-from ../head.js */
-Services.scriptloader.loadSubScript(
-  new URL("../head.js", getRootDirectory(gTestPath)).href,
-  this
-);
-
 const { MockEngineManager } = ChromeUtils.importESModule(
   "resource://testing-common/AIWindowTestUtils.sys.mjs"
 );
@@ -77,14 +71,12 @@ async function setupSidebarTest() {
 }
 
 async function cleanupSidebarTest(context) {
-  context.mockEngineManager.rejectAllRequests();
-
   try {
     if (context.win && !context.win.closed) {
       await BrowserTestUtils.closeWindow(context.win);
     }
   } finally {
-    context.mockEngineManager.cleanupMocks();
+    await context.mockEngineManager.cleanupMocks();
     context.restoreSignIn();
     await AITabStore.deleteBySlug(PAGE_SLUG);
     await SpecialPowers.popPrefEnv();

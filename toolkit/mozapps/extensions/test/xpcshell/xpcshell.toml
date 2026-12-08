@@ -15,6 +15,10 @@ run-if = [
   "os != 'android'", # Extension import is a desktop-only feature.
 ]
 
+["test_AMGuardApprovals.js"]
+
+["test_AMRemoteSettings_startup.js"]
+
 ["test_AbuseReporter.js"]
 
 ["test_AddonRepository.js"]
@@ -46,10 +50,7 @@ run-if = [
 
 ["test_ModelHubProvider.js"]
 run-if = [
-  "appname != 'thunderbird'", # Disabled in extensions.manifest
-]
-skip-if = [
-  "os == 'android'", # ModelHubProvider.sys.mjs is not included on Android
+  "os != 'android' && appname != 'thunderbird'", # Android: ModelHubProvider.sys.mjs is not included. Thunderbird: disabled in extensions.manifest.
 ]
 
 ["test_ProductAddonChecker.js"]
@@ -156,9 +157,8 @@ tags = "webextensions"
 ["test_getInstallSourceFromHost.js"]
 
 ["test_gmpProvider.js"]
-skip-if = [
-  "appname != 'firefox'",
-  "os == 'android'", # GMPProvider.sys.mjs is not included on Android
+run-if = [
+  "os != 'android' && appname == 'firefox'", # Android: GMPProvider.sys.mjs is not included. Non-Firefox apps: extensions.manifest excludes it for Thunderbird.
 ]
 
 ["test_harness.js"]
@@ -192,9 +192,6 @@ requesttimeoutfactor = 2  # Slow on tsan and debug: each of its 8 content pages 
 ["test_locale.js"]
 
 ["test_moved_extension_metadata.js"]
-skip-if = [
-  "true", # bug 1777900
-]
 
 ["test_no_addons.js"]
 
@@ -221,14 +218,8 @@ head = "head_addons.js head_compat.js"
 run-if = [
   "os != 'android'", # Fails due to missing /bin/ln; extension proxy files are not used on Android.
 ]
-skip-if = [
-  "require_signing",
-]
 
 ["test_recommendations.js"]
-skip-if = [
-  "require_signing",
-]
 
 ["test_recordException.js"]
 
@@ -242,9 +233,6 @@ run-if = [
 ["test_reinstall_disabled_addon.js"]
 
 ["test_reload.js"]
-skip-if = [
-  "os == 'win'", # There's a problem removing a temp file without manually clearing the cache on Windows
-]
 tags = "webextensions"
 
 ["test_remote_pref_telemetry.js"]
@@ -282,18 +270,14 @@ run-if = [
 ["test_signed_long.js"]
 
 ["test_signed_updatepref.js"]
-skip-if = [
-  "require_signing",
-]
 
 ["test_signed_verify.js"]
 
 ["test_signed_verify_timer.js"]
 
 ["test_sitePermsAddonProvider.js"]
-skip-if = [
-  "appname == 'thunderbird'", # Disabled in extensions.manifest
-  "os == 'android'", # bug 1790084: SitePermsAddonProvider.sys.mjs not included yet on Android
+run-if = [
+  "os != 'android' && appname != 'thunderbird'", # Android: bug 1790084, SitePermsAddonProvider.sys.mjs not included yet. Thunderbird: disabled in extensions.manifest.
 ]
 
 ["test_startup.js"]
@@ -452,20 +436,20 @@ tags = "webextensions"
 
 ["test_webextension_langpack.js"]
 tags = "webextensions"
-skip-if = [
-  "os == 'android'", # Non-extension add-ons are not supported on Android, but test installs langpack.
+run-if = [
+  "os != 'android'", # Non-extension add-ons are not supported on Android, but test installs langpack.
 ]
 
 ["test_webextension_langpack_update_locales.js"]
 tags = "webextensions"
-skip-if = [
-  "os == 'android'", # Non-extension add-ons are not supported on Android, but test installs langpack.
+run-if = [
+  "os != 'android'", # Non-extension add-ons are not supported on Android, but test installs langpack.
 ]
 
 ["test_webextension_theme.js"]
 tags = "webextensions"
-skip-if = [
-  "os == 'android'", # Non-extension add-ons are not supported on Android, but test installs static theme.
+run-if = [
+  "os != 'android'", # Non-extension add-ons are not supported on Android, but test installs static theme.
 ]
 
 ["test_xpi_relocated_location.js"]

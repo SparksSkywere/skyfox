@@ -52,50 +52,6 @@ async function getAichatBrowser(browser) {
 }
 
 /**
- * Helper function to set up a conversation with tool UI data
- * This simulates the LLM response containing tool UI information
- * without directly manipulating implementation details
- *
- * @param {object} aichatBrowser - The aichat browser element
- * @param {object} toolUIData - The tool UI data configuration
- */
-async function setupConversationWithToolUI(aichatBrowser, toolUIData) {
-  await SpecialPowers.spawn(aichatBrowser, [toolUIData], async data => {
-    const chatContent = await ContentTaskUtils.waitForCondition(
-      () => content.document.querySelector("ai-chat-content"),
-      "Wait for ai-chat-content element"
-    );
-
-    const chatContentJS = chatContent.wrappedJSObject || chatContent;
-    await chatContent.updateComplete;
-
-    // Simulate receiving tool UI data from the LLM
-    // This represents the state after the LLM has responded with tool information
-    const messages = [
-      {
-        role: "user",
-        body: data.userMessage,
-        ordinal: 0,
-        convId: "test-conv",
-      },
-      {
-        role: "assistant",
-        body: data.assistantMessage,
-        ordinal: 1,
-        convId: "test-conv",
-        messageId: data.messageId,
-        appliedMemories: [],
-        isLastChunk: true,
-        toolUIData: data.toolUIData,
-      },
-    ];
-
-    chatContentJS.conversationState = Cu.cloneInto(messages, content);
-    await chatContent.updateComplete;
-  });
-}
-
-/**
  * Test that ai-website-confirmation component renders correctly
  */
 add_task(async function test_website_confirmation_renders() {
@@ -163,8 +119,7 @@ add_task(async function test_website_confirmation_renders() {
   } finally {
     await BrowserTestUtils.closeWindow(win);
     restoreSignIn();
-    await mockEngineManager.rejectAllRequests();
-    mockEngineManager.cleanupMocks();
+    await mockEngineManager.cleanupMocks();
   }
 });
 
@@ -238,8 +193,7 @@ add_task(async function test_action_result_renders_for_closed_tabs() {
   } finally {
     await BrowserTestUtils.closeWindow(win);
     restoreSignIn();
-    await mockEngineManager.rejectAllRequests();
-    mockEngineManager.cleanupMocks();
+    await mockEngineManager.cleanupMocks();
   }
 });
 
@@ -312,8 +266,7 @@ add_task(async function test_action_result_renders_for_restored_tabs() {
   } finally {
     await BrowserTestUtils.closeWindow(win);
     restoreSignIn();
-    await mockEngineManager.rejectAllRequests();
-    mockEngineManager.cleanupMocks();
+    await mockEngineManager.cleanupMocks();
   }
 });
 
@@ -396,8 +349,7 @@ add_task(async function test_tab_group_confirmation_renders() {
   } finally {
     await BrowserTestUtils.closeWindow(win);
     restoreSignIn();
-    await mockEngineManager.rejectAllRequests();
-    mockEngineManager.cleanupMocks();
+    await mockEngineManager.cleanupMocks();
   }
 });
 
@@ -455,8 +407,7 @@ add_task(async function test_retry_hidden_for_resume_activity_response() {
   } finally {
     await BrowserTestUtils.closeWindow(win);
     restoreSignIn();
-    await mockEngineManager.rejectAllRequests();
-    mockEngineManager.cleanupMocks();
+    await mockEngineManager.cleanupMocks();
   }
 });
 
@@ -525,8 +476,7 @@ add_task(async function test_action_result_renders_for_grouped_tabs() {
   } finally {
     await BrowserTestUtils.closeWindow(win);
     restoreSignIn();
-    await mockEngineManager.rejectAllRequests();
-    mockEngineManager.cleanupMocks();
+    await mockEngineManager.cleanupMocks();
   }
 });
 
@@ -589,8 +539,7 @@ add_task(async function test_action_result_renders_for_ungrouped_tabs() {
   } finally {
     await BrowserTestUtils.closeWindow(win);
     restoreSignIn();
-    await mockEngineManager.rejectAllRequests();
-    mockEngineManager.cleanupMocks();
+    await mockEngineManager.cleanupMocks();
   }
 });
 
@@ -734,8 +683,7 @@ add_task(async function test_confirmation_events_bubble_correctly() {
   } finally {
     await BrowserTestUtils.closeWindow(win);
     restoreSignIn();
-    await mockEngineManager.rejectAllRequests();
-    mockEngineManager.cleanupMocks();
+    await mockEngineManager.cleanupMocks();
   }
 });
 
@@ -844,8 +792,7 @@ add_task(async function test_tab_group_confirmation_event_detail() {
   } finally {
     await BrowserTestUtils.closeWindow(win);
     restoreSignIn();
-    await mockEngineManager.rejectAllRequests();
-    mockEngineManager.cleanupMocks();
+    await mockEngineManager.cleanupMocks();
   }
 });
 
@@ -941,7 +888,6 @@ add_task(async function test_confirmation_toggle_all_dispatches_update() {
   } finally {
     await BrowserTestUtils.closeWindow(win);
     restoreSignIn();
-    await mockEngineManager.rejectAllRequests();
-    mockEngineManager.cleanupMocks();
+    await mockEngineManager.cleanupMocks();
   }
 });

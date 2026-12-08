@@ -28,6 +28,7 @@ import org.mozilla.fenix.home.recentvisits.RecentlyVisitedItem.RecentHistoryGrou
 import org.mozilla.fenix.home.recentvisits.RecentlyVisitedItem.RecentHistoryHighlight
 import org.mozilla.fenix.home.recentvisits.controller.RecentVisitsController
 import org.mozilla.fenix.home.search.HomeSearchController
+import org.mozilla.fenix.home.sports.LiveMatchRefreshSource
 import org.mozilla.fenix.home.sports.SportsWidgetController
 import org.mozilla.fenix.home.termsofuse.PrivacyNoticeBannerController
 import org.mozilla.fenix.home.toolbar.ToolbarController
@@ -97,11 +98,14 @@ interface CollectionInteractor {
 }
 
 interface MessageCardInteractor {
+    /** Called when the [Message] card with the given [id] is displayed. */
+    fun onMessageDisplayed(id: String)
+
     /** Called when a [Message]'s button is clicked */
     fun onMessageClicked(message: Message)
 
-    /** Called when close button on a [Message] card. */
-    fun onMessageClosedClicked(message: Message)
+    /** Called when the close button on the card of the message with the given [id] is clicked. */
+    fun onMessageClosedClicked(id: String)
 }
 
 /** Interface for wallpaper related actions. */
@@ -177,8 +181,8 @@ class SessionControlInteractor(
         topSiteController.handleOpenInPrivateTabClicked(topSite)
     }
 
-    override fun onEditTopSiteClicked(topSite: TopSite) {
-        topSiteController.handleEditTopSiteClicked(topSite)
+    override fun onSaveTopSite(topSite: TopSite, title: String, url: String) {
+        topSiteController.handleSaveTopSite(topSite = topSite, title = title, url = url)
     }
 
     override fun onRemoveTopSiteClicked(topSite: TopSite) {
@@ -343,12 +347,16 @@ class SessionControlInteractor(
         controller.handleReportSessionMetrics(state)
     }
 
+    override fun onMessageDisplayed(id: String) {
+        controller.handleMessageDisplayed(id)
+    }
+
     override fun onMessageClicked(message: Message) {
         controller.handleMessageClicked(message)
     }
 
-    override fun onMessageClosedClicked(message: Message) {
-        controller.handleMessageClosed(message)
+    override fun onMessageClosedClicked(id: String) {
+        controller.handleMessageClosed(id)
     }
 
     override fun onPrivacyNoticeBannerCloseClicked() {
@@ -383,11 +391,19 @@ class SessionControlInteractor(
         sportsWidgetController.handleSportsWidgetWallpapersClicked()
     }
 
+    override fun onSportsWidgetRefreshClicked(source: LiveMatchRefreshSource) {
+        sportsWidgetController.handleSportsWidgetRefreshClicked(source)
+    }
+
     override fun onSportsWidgetShareClicked(label: String?) {
         sportsWidgetController.handleSportsWidgetShareClicked(label)
     }
 
     override fun onSportsWidgetRemoveClicked() {
         sportsWidgetController.handleSportsWidgetRemoved()
+    }
+
+    override fun onSportsWidgetShown() {
+        sportsWidgetController.handleSportsWidgetShown()
     }
 }

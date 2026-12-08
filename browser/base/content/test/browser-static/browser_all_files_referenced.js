@@ -228,20 +228,6 @@ var allowlist = [
   // toolkit/components/antitracking/bouncetrackingprotection/BounceTrackingProtection.cpp
   { file: "resource://gre/localization/en-US/toolkit/global/antiTracking.ftl" },
 
-  // The l10n build system can't package string files only for some platforms.
-  {
-    file: "resource://gre/chrome/en-US/locale/en-US/global-platform/mac/platformKeys.properties",
-    platforms: ["linux", "win"],
-  },
-  {
-    file: "resource://gre/chrome/en-US/locale/en-US/global-platform/unix/platformKeys.properties",
-    platforms: ["macosx", "win"],
-  },
-  {
-    file: "resource://gre/chrome/en-US/locale/en-US/global-platform/win/platformKeys.properties",
-    platforms: ["linux", "macosx"],
-  },
-
   // Files from upstream library
   { file: "resource://pdf.js/web/debugger.mjs" },
   { file: "resource://pdf.js/web/debugger.css" },
@@ -259,6 +245,10 @@ var allowlist = [
   { file: "chrome://pippki/content/resetpassword.xhtml" },
   // Bug 1337345
   { file: "moz-src:///dom/manifest/Manifest.sys.mjs" },
+  // Bug 2101757
+  {
+    file: "moz-src:///toolkit/components/pageextractor/StructuredMetadataReader.sys.mjs",
+  },
   // Bug 1494170
   // (The references to these files are dynamically generated, so the test can't
   // find the references)
@@ -347,13 +337,23 @@ var allowlist = [
     file: "chrome://browser/content/aiwindow/components/smartwindow-digest-form.mjs",
   },
 
-  // Bug 2092347: Smart Window Digests will use this modal.
+  // Bug 2088187: Smart Window Digests will use this modal.
   {
     file: "chrome://browser/content/aiwindow/components/smartwindow-digest-modal.mjs",
   },
   // Bug 2088187: Smart Window Digests Toasts.
   {
     file: "chrome://browser/content/aiwindow/components/smartwindow-digest-toast.mjs",
+  },
+  // Bug 2088187: Smart Window Digests will use this to confirm deleting.
+  {
+    file: "chrome://browser/content/aiwindow/components/smartwindow-confirmation-card.mjs",
+  },
+  {
+    file: "chrome://browser/content/aiwindow/components/smartwindow-confirmation-modal.mjs",
+  },
+  {
+    file: "chrome://browser/content/aiwindow/components/smartwindow-digest-delete-modal.mjs",
   },
 ];
 
