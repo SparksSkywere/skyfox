@@ -35,7 +35,6 @@ const WIDGET_SELECTORS = [
   ".addthis_inline_share_toolbox",
   ".sharethis-inline-share-buttons",
   "iframe[src*='facebook.com/plugins']",
-  "iframe[src*='facebook.com/v']",
   "iframe[src*='platform.twitter.com']",
   "iframe[src*='platform.x.com']",
   "iframe[src*='syndication.twitter.com']",
@@ -125,14 +124,6 @@ export class SkyFoxPrivacyChild extends JSWindowActorChild {
       for (let node of doc.querySelectorAll(sel)) {
         this.#replace(doc, node, first);
       }
-    }
-    for (let frame of doc.querySelectorAll("iframe[src]")) {
-      try {
-        let host = new URL(frame.src, doc.documentURI).hostname;
-        if (hostFamily(host) && hostFamily(host) != hostFamily(first)) {
-          this.#replace(doc, frame, first);
-        }
-      } catch (e) {}
     }
   }
 

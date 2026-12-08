@@ -166,6 +166,13 @@ const AD_OBJECT_KEYS = [
   "adParams",
 ];
 
+const SHARED_PLATFORM_SUFFIXES = [
+  "amazonaws.com",
+  "jsdelivr.net",
+  "azureedge.net",
+  "azurewebsites.net",
+];
+
 const DEFAULT_VENDORS = Object.keys(VENDOR_HOSTS).join(",");
 const LEGACY_VENDORS = "google,microsoft,apple,amazon,meta,twitter,networks";
 const LEARNED_FILE = "skyfox-learned.json";
@@ -178,6 +185,16 @@ const TRACKING_TYPES = new Set([
   Ci.nsIContentPolicy.TYPE_CSP_REPORT,
   Ci.nsIContentPolicy.TYPE_BEACON,
 ]);
+
+function isSharedPlatform(host) {
+  host = cleanHost(host);
+  if (!host) {
+    return false;
+  }
+  return SHARED_PLATFORM_SUFFIXES.some(
+    suffix => host == suffix || host.endsWith("." + suffix)
+  );
+}
 
 function hostOf(uri) {
   try {
@@ -754,7 +771,13 @@ export const SkyFoxBlock = {
     }
     let third = cleanHost(hostOf(channel.URI));
     let first = this.firstPartyHost(channel);
-    if (!third || !first || this.isAllowed(third) || this._learned.has(third)) {
+    if (
+      !third ||
+      !first ||
+      this.isAllowed(third) ||
+      isSharedPlatform(third) ||
+      this._learned.has(third)
+    ) {
       return;
     }
     if (baseDomain(first) == baseDomain(third)) {
@@ -807,7 +830,7 @@ export const SkyFoxBlock = {
   inSet(set, host) {
     let cur = cleanHost(host);
     while (cur) {
-      if (set.has(cur)) {
+      if (set.has(cur) && !SHARED_PLATFORM_SUFFIXES.includes(cur)) {
         return true;
       }
       let dot = cur.indexOf(".");
@@ -830,10 +853,16 @@ export const SkyFoxBlock = {
     if (!host || this.isAllowed(host)) {
       return false;
     }
+    if (this.inSet(this._hosts, host)) {
+      return true;
+    }
+    if (isSharedPlatform(host)) {
+      return false;
+    }
     if (this.inSet(this._learned, host)) {
       return Services.prefs.getBoolPref(HEURISTIC_PREF, true);
     }
-    return this.inSet(this._hosts, host);
+    return false;
   },
 
   learnedCount() {
