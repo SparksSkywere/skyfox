@@ -24,6 +24,7 @@
 #include "mozilla/glean/NetwerkProtocolHttpMetrics.h"
 #include "mozilla/net/SSLTokensCache.h"
 #include "nsCRT.h"
+#include "nsCharSeparatedTokenizer.h"
 #include "nsComponentManagerUtils.h"  // do_CreateInstance
 #include "nsHttpBasicAuth.h"
 #include "nsHttpChannel.h"
@@ -1071,6 +1072,16 @@ nsresult nsHttpTransaction::WriteSegments(nsAHttpSegmentWriter* writer,
     return NS_SUCCEEDED(mStatus) ? NS_BASE_STREAM_CLOSED : mStatus;
   }
 
+  // A restart detaches the transaction from its connection without marking it
+  // done. A stream that still feeds it must drop it, as for a forced restart,
+  // instead of parsing a response with no connection (bug 2095682).
+  if (!mConnection) {
+    LOG(("nsHttpTransaction::WriteSegments %p has no connection", this));
+    MOZ_DIAGNOSTIC_ASSERT(
+        false, "WriteSegments on a transaction without a connection");
+    return NS_BINDING_RETARGETED;
+  }
+
   if (ShouldThrottle()) {
     if (mThrottlingReadAllowance == THROTTLE_NO_LIMIT) {  // no limit set
       // V1: ThrottlingReadLimit() returns 0
@@ -1983,6 +1994,13 @@ void nsHttpTransaction::Close(nsresult reason) {
   mStatus = reason;
   mTransactionDone = true;  // forcibly flag the transaction as complete
   mClosed = true;
+
+  glean::http::transaction_retry_count
+      .EnumGet(NS_SUCCEEDED(reason)
+                   ? glean::http::TransactionRetryCountLabel::eSuccess
+                   : glean::http::TransactionRetryCountLabel::eFailure)
+      .AccumulateSingleSample(mRestartCount);
+
   if (mResolver) {
     mResolver->Close();
     mResolver = nullptr;
@@ -2093,7 +2111,7 @@ nsresult nsHttpTransaction::Restart() {
   }
 
   // limit the number of restart attempts - bug 92224
-  if (++mRestartCount >= gHttpHandler->MaxRequestAttempts()) {
+  if (mRestartCount + 1 >= gHttpHandler->MaxRequestAttempts()) {
     LOG(("reached max request attempts, failing transaction @%p\n", this));
     return NS_ERROR_NET_RESET;
   }
@@ -2212,6 +2230,7 @@ nsresult nsHttpTransaction::Restart() {
 
   nsresult rv = gHttpHandler->InitiateTransaction(this, mPriority);
   if (NS_SUCCEEDED(rv)) {
+    ++mRestartCount;
     return rv;
   }
 
@@ -2441,11 +2460,15 @@ nsresult nsHttpTransaction::ParseLineSegment(char* segment, uint32_t len) {
       LOG(("ignoring 1xx response except 101 and 103\n"));
       mHaveStatusLine = false;
       mHttpResponseMatched = false;
-      mConnection->SetLastTransactionExpectedNoContent(true);
+      // Close() can still parse buffered headers after a restart detached the
+      // connection (bug 2095682).
+      if (mConnection) {
+        mConnection->SetLastTransactionExpectedNoContent(true);
+      }
       mResponseHead->Reset();
       return NS_OK;
     }
-    if (!mConnection->IsProxyConnectInProgress()) {
+    if (!mConnection || !mConnection->IsProxyConnectInProgress()) {
       MutexAutoLock lock(mLock);
       mEarlyHintObserver = nullptr;
     }
@@ -2602,6 +2625,21 @@ bool nsHttpTransaction::HandleWebTransportResponse(uint16_t aStatus) {
   return true;
 }
 
+static bool IsChunkedFinalCoding(const nsHttpResponseHead* aHead) {
+  nsAutoCString te;
+  if (NS_FAILED(aHead->GetHeader(nsHttp::Transfer_Encoding, te))) {
+    return false;
+  }
+  nsAutoCString last;
+  for (const nsACString& coding :
+       nsCCharSeparatedTokenizer(te, ',').ToRange()) {
+    if (!coding.IsEmpty()) {
+      last = coding;
+    }
+  }
+  return last.LowerCaseEqualsLiteral("chunked");
+}
+
 nsresult nsHttpTransaction::HandleContentStart() {
   LOG(("nsHttpTransaction::HandleContentStart [this=%p]\n", this));
   MOZ_ASSERT(OnSocketThread(), "not on socket thread");
@@ -2693,7 +2731,7 @@ nsresult nsHttpTransaction::HandleContentStart() {
           mNoContent = true;
           LOG(("this response should not contain a body.\n"));
           break;
-        case 408:
+        case 408: {
           LOG(("408 Server Timeouts"));
 
           if (mConnection->Version() >= HttpVersion::v2_0) {
@@ -2706,14 +2744,16 @@ nsresult nsHttpTransaction::HandleContentStart() {
           // to trigger the transaction 'restart' mechanism.  We
           // tell it to reset its response headers so that it will
           // be ready to receive the new response.
-          LOG(("408 Server Timeouts now=%d lastWrite=%d", PR_IntervalNow(),
-               mConnection->LastWriteTime()));
-          if ((PR_IntervalNow() - mConnection->LastWriteTime()) >=
-              PR_MillisecondsToInterval(1000)) {
+          TimeDuration elapsed =
+              TimeStamp::Now() - mConnection->LastWriteTime();
+          LOG(("408 Server Timeouts %.0fms after last write",
+               elapsed.ToMilliseconds()));
+          if (elapsed >= TimeDuration::FromSeconds(1)) {
             mForceRestart = true;
             return NS_ERROR_NET_RESET;
           }
           break;
+        }
         case 421:
           LOG(("Misdirected Request.\n"));
           gHttpHandler->ClearHostMapping(mConnInfo);
@@ -2798,8 +2838,23 @@ nsresult nsHttpTransaction::HandleContentStart() {
       if (mResponseHead->Version() >= HttpVersion::v1_0 &&
           mResponseHead->HasHeaderValue(nsHttp::Transfer_Encoding, "chunked")) {
         // we only support the "chunked" transfer encoding right now.
-        mChunkedDecoder = new nsHttpChunkedDecoder();
+        // HTTP/2 and HTTP/3 drop or reject Transfer-Encoding response headers.
+        MOZ_DIAGNOSTIC_ASSERT(mConnection->Version() < HttpVersion::v2_0);
+        bool proxied =
+            mConnInfo->UsingHttpProxy() && !mConnInfo->UsingConnect();
+        bool requireCRLF =
+            StaticPrefs::network_http_chunked_require_crlf() && proxied;
+        mChunkedDecoder = new nsHttpChunkedDecoder(
+            proxied ? nsHttpChunkedDecoder::Connection::Proxied
+                    : nsHttpChunkedDecoder::Connection::Direct,
+            requireCRLF);
         LOG(("nsHttpTransaction %p chunked decoder created\n", this));
+        // If chunked isn't the final coding the response is delimited by the
+        // connection close (RFC 9112 section 6.3), not by the last chunk.
+        if (!IsChunkedFinalCoding(mResponseHead) && mConnection) {
+          LOG(("nsHttpTransaction %p chunked is not the final coding\n", this));
+          mConnection->DontReuse();
+        }
         // Ignore server specified Content-Length.
         if (mContentLength != int64_t(-1)) {
           LOG(("nsHttpTransaction %p chunked with C-L ignores C-L\n", this));
@@ -3733,6 +3788,43 @@ bool nsHttpTransaction::IsWebsocketUpgrade() {
   }
   mIsWebsocketUpgrade = Some(result);
   return result;
+}
+
+void nsHttpTransaction::InjectProxyConnectResponse(
+    const nsHttpResponseHead& aHead, const nsACString& aBody) {
+  MOZ_ASSERT(OnSocketThread(), "not on socket thread");
+
+  LOG(("nsHttpTransaction::InjectProxyConnectResponse %p status=%u body=%zu",
+       this, aHead.Status(), aBody.Length()));
+
+  {
+    MutexAutoLock lock(mLock);
+    delete mResponseHead;
+    mResponseHead = new nsHttpResponseHead(aHead);
+  }
+
+  mHaveStatusLine = true;
+  mHaveAllHeaders = true;
+  mHttpVersion = aHead.Version();
+  mHttpResponseCode = aHead.Status();
+  // A 200 is a tunnel the consumer is about to take over, not a failure.
+  mProxyConnectFailed = aHead.Status() != 200;
+  // The proxy did answer, even if this transaction never read it. Without this
+  // Close() sees !mReceivedData and restarts, re-running the whole CONNECT up
+  // to MaxRequestAttempts().
+  mReceivedData = true;
+
+  if (!aBody.IsEmpty() && mPipeOut) {
+    uint32_t written = 0;
+    nsresult rv =
+        mPipeOut->Write(aBody.BeginReading(), aBody.Length(), &written);
+    if (NS_FAILED(rv) || written != aBody.Length()) {
+      // The channel acts on the status line; a body the pipe would not take is
+      // only the error page.
+      LOG(("  body write failed rv=%" PRIx32 " written=%u of %zu",
+           static_cast<uint32_t>(rv), written, aBody.Length()));
+    }
+  }
 }
 
 void nsHttpTransaction::OnProxyConnectComplete(

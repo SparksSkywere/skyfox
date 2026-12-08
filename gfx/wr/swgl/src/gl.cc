@@ -2110,11 +2110,12 @@ void GenTextures(int n, GLuint* result) {
   }
 }
 
-void DeleteTexture(GLuint n) {
-  if (!n) {
+// Deletes a texture of context c, which need not be the current context.
+void DeleteTextureInContext(Context* c, GLuint n) {
+  if (!c || !n) {
     return;
   }
-  LockedTexture* tex = (LockedTexture*)ctx->textures.find(n);
+  LockedTexture* tex = (LockedTexture*)c->textures.find(n);
   if (!tex) {
     return;
   }
@@ -2122,9 +2123,9 @@ void DeleteTexture(GLuint n) {
   LockResource(tex);
   // Forget the existing binding to the texture but keep it alive in case there
   // are any other locks on it.
-  if (ctx->textures.erase(n, false)) {
+  if (c->textures.erase(n, false)) {
     for (size_t i = 0; i < MAX_TEXTURE_UNITS; i++) {
-      ctx->texture_units[i].unlink(n);
+      c->texture_units[i].unlink(n);
     }
   }
   // Mark the texture as a zombie so that it will be freed if there are no other
@@ -2134,6 +2135,8 @@ void DeleteTexture(GLuint n) {
     debugf("DeleteTexture(%u) with %d locks\n", n, locked);
   }
 }
+
+void DeleteTexture(GLuint n) { DeleteTextureInContext(ctx, n); }
 
 void GenRenderbuffers(int n, GLuint* result) {
   for (int i = 0; i < n; i++) {
@@ -3008,6 +3011,13 @@ void DrawElementsInstanced(GLenum mode, GLsizei count, GLenum type,
     assert(colortex.width == depthtex.width &&
            colortex.height == depthtex.height);
     assert(colortex.offset == depthtex.offset);
+    // The rasterizer walks the depth buffer with the colour buffer's bounds.
+    if (depthtex.internal_format != GL_DEPTH_COMPONENT24 ||
+        colortex.width != depthtex.width ||
+        colortex.height != depthtex.height ||
+        !(colortex.offset == depthtex.offset)) {
+      return;
+    }
   }
 
   // debugf("current_vertex_array %d\n", ctx->current_vertex_array);

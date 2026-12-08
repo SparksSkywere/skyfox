@@ -46,7 +46,7 @@ describe("Resume card loading", () => {
 
       Assert.deepEqual(
         aiWindow.resumeCards.map(({ memory }) => memory.id),
-        ["memory-1"],
+        [stubs.memories[0].id],
         "Entries with empty generated headlines should be omitted"
       );
       Assert.equal(
@@ -105,25 +105,21 @@ describe("Resume card loading", () => {
       const aiWindow = await waitForResumeCards(win.gBrowser.selectedBrowser);
 
       const resumeIds = window => window.resumeCards.map(c => c.memory.id);
+      const poolIds = stubs.memories.map(({ id }) => id);
       Assert.deepEqual(
         resumeIds(aiWindow),
-        ["pool-memory-0", "pool-memory-1", "pool-memory-2", "pool-memory-3"],
+        poolIds.slice(0, 4),
         "Only the top 4 of the 5-candidate pool should display"
       );
 
       const [firstCard] = getResumeCardElements(aiWindow);
-      // The close button only appears while the card is hovered.
-      EventUtils.synthesizeMouseAtCenter(
+      await clickResumeCardMenuItem(
         firstCard,
-        { type: "mousemove" },
-        firstCard.documentGlobal
-      );
-      synthesizeClick(
-        firstCard.shadowRoot.querySelector(".resume-card-dismiss")
+        "aiwindow-resume-card-dismiss-menu"
       );
 
       await TestUtils.waitForCondition(
-        () => !resumeIds(aiWindow).includes("pool-memory-0"),
+        () => !resumeIds(aiWindow).includes(poolIds[0]),
         "Dismissed candidate should be removed from the current tab"
       );
 
@@ -136,7 +132,7 @@ describe("Resume card loading", () => {
 
       Assert.deepEqual(
         resumeIds(aiWindow2),
-        ["pool-memory-1", "pool-memory-2", "pool-memory-3", "pool-memory-4"],
+        poolIds.slice(1, 5),
         "A new tab should surface the pool's 5th candidate in the dismissed slot"
       );
     });

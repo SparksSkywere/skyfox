@@ -28,9 +28,6 @@ class gfxPlatformGtk final : public gfxPlatform {
 
   void ReadSystemFontList(mozilla::dom::SystemFontList* retValue) override;
 
-  already_AddRefed<gfxASurface> CreateOffscreenSurface(
-      const IntSize& aSize, gfxImageFormat aFormat) override;
-
   nsresult GetFontList(nsAtom* aLangGroup, const nsACString& aGenericFamily,
                        nsTArray<nsString>& aListOfFonts) override;
 
@@ -59,6 +56,7 @@ class gfxPlatformGtk final : public gfxPlatform {
   }
 
   static bool CheckVariationFontSupport();
+  static bool CheckAvar2Support();
 
  protected:
   void InitAcceleration() override;
@@ -67,6 +65,9 @@ class gfxPlatformGtk final : public gfxPlatform {
   void InitPlatformHardwareVideoConfig() override;
   void InitWebRenderConfig() override;
   void InitMesaThreading();
+  void InitHDRConfig();
+  static bool RequiresWaylandAndDmabuf(mozilla::gfx::FeatureState& aFeature);
+  void InitPlatformGPUProcessPrefs() override;
   void BuildContentDeviceData(mozilla::gfx::ContentDeviceData* aOut) override;
 
  private:

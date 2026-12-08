@@ -11,6 +11,7 @@
 /**
  * @import { ChatConversation } from "moz-src:///browser/components/aiwindow/ui/modules/ChatConversation.sys.mjs"
  * @import { TraceId } from "moz-src:///toolkit/components/pageextractor/PageExtractorEvents.sys.mjs"
+ * @import { StructuredMetadata } from "moz-src:///toolkit/components/pageextractor/PageExtractor.d.ts"
  * @import { AITabContext, AITabResult } from "moz-src:///browser/components/aiwindow/models/aitab/AITab.sys.mjs"
  */
 
@@ -98,8 +99,8 @@ function getEmbeddingsGenerator() {
   return _embeddingsGenerator;
 }
 
-async function embedTexts(texts) {
-  const result = await getEmbeddingsGenerator().embedMany(texts);
+async function embedTexts(texts, options) {
+  const result = await getEmbeddingsGenerator().embedMany(texts, options);
   return result.output || result;
 }
 
@@ -144,9 +145,8 @@ export const MANAGE_TABS = "manage_tabs";
 export const GET_SKILL = "get_skill";
 export const ADD_MEMORY = "add_memory";
 
-// Tools gated behind a feature pref. Filtered out of the model's tool list
-// in Chat.sys.mjs when the pref is off.
-export const AITAB_PREF = "browser.smartwindow.aitab.enabled";
+// Tools gated behind the "aitab" SmartWindowAvailability key. Filtered out of
+// the model's tool list in Chat.sys.mjs when it is unavailable.
 export const AITAB_TOOLS = new Set([GENERATE_AITAB]);
 export const INCLUDE_CHAT_TAB_PREF =
   "browser.smartwindow.manageTabs.includeChatTab";
@@ -160,13 +160,6 @@ export const SEARCH_QUERY_APIKEY_PREF =
 // The two paths return different shapes and so need different tool configs.
 export const SEARCH_THE_WEB_FAST_PREF = "browser.smartwindow.searchTheWebFast";
 
-// When true, search_the_web asks Exa's /answers service for a written answer
-// and its citations in a single call. Takes precedence over
-// SEARCH_THE_WEB_FAST_PREF, which only selects between the other two paths, but
-// is ignored on a custom endpoint — see selectSearchTheWebPath.
-export const SEARCH_THE_WEB_ANSWERS_PREF =
-  "browser.smartwindow.searchTheWebAnswers";
-
 /**
  * The paths search_the_web can take. Each returns a different shape, so the
  * tool config offered to the model has to match the one that will run.
@@ -174,29 +167,18 @@ export const SEARCH_THE_WEB_ANSWERS_PREF =
  * @enum {string}
  */
 export const SEARCH_THE_WEB_PATH = Object.freeze({
-  ANSWERS: "answers",
   FAST: "fast",
   GROUNDED: "grounded",
 });
 
 /**
  * Which path search_the_web takes for the current profile. The single source of
- * truth for the precedence: SearchWorkflow dispatches on it and Chat picks the
+ * truth for the selection: SearchWorkflow dispatches on it and Chat picks the
  * matching tool config from it, so the two cannot drift apart.
  *
- * The answers path is only available on Mozilla MLPA endpoint - custom endpoints
- * must use search_the_web_fast or grounded
- *
- * @param {ChatConversation} conversation
  * @returns {SEARCH_THE_WEB_PATH}
  */
-export function selectSearchTheWebPath(conversation) {
-  if (
-    Services.prefs.getBoolPref(SEARCH_THE_WEB_ANSWERS_PREF, false) &&
-    conversation.engine?.isDefaultEndpoint
-  ) {
-    return SEARCH_THE_WEB_PATH.ANSWERS;
-  }
+export function selectSearchTheWebPath() {
   return Services.prefs.getBoolPref(SEARCH_THE_WEB_FAST_PREF, true)
     ? SEARCH_THE_WEB_PATH.FAST
     : SEARCH_THE_WEB_PATH.GROUNDED;
@@ -297,34 +279,6 @@ const SEARCH_THE_WEB_TOOL_CONFIG = {
   },
 };
 
-export const SEARCH_THE_WEB_ANSWERS_DESCRIPTION =
-  "Answer a question using the web. Searches and reads web content in the " +
-  "background and returns an answer together with the URLs it cites. Use this " +
-  "whenever the user asks an informational question that needs fresh or " +
-  "external knowledge. Pass a clear, self-contained query; you may rewrite the " +
-  "user's phrasing (for example resolve 'near me' to a place).";
-
-// Answers-path variant. No `context` parameter: only the query is sent to the
-// /answers service.
-export const SEARCH_THE_WEB_TOOL_CONFIG_ANSWERS = {
-  type: "function",
-  function: {
-    name: SEARCH_THE_WEB,
-    description: SEARCH_THE_WEB_ANSWERS_DESCRIPTION,
-    parameters: {
-      type: "object",
-      properties: {
-        query: {
-          type: "string",
-          description:
-            "The self-contained question or query to answer from the web.",
-        },
-      },
-      required: ["query"],
-    },
-  },
-};
-
 // Fast-path variant. No `context` parameter: the fast path has no sub-agent
 // prompt to feed it.
 export const SEARCH_THE_WEB_TOOL_CONFIG_FAST = {
@@ -350,13 +304,10 @@ export const SEARCH_THE_WEB_TOOL_CONFIG_FAST = {
  * The search_the_web config for the path that will run, or null for the
  * grounded path, whose config is the one already in `toolsConfig`.
  *
- * @param {ChatConversation} conversation
  * @returns {object|null}
  */
-export function searchTheWebToolConfig(conversation) {
-  switch (selectSearchTheWebPath(conversation)) {
-    case SEARCH_THE_WEB_PATH.ANSWERS:
-      return SEARCH_THE_WEB_TOOL_CONFIG_ANSWERS;
+export function searchTheWebToolConfig() {
+  switch (selectSearchTheWebPath()) {
     case SEARCH_THE_WEB_PATH.FAST:
       return SEARCH_THE_WEB_TOOL_CONFIG_FAST;
     default:
@@ -768,7 +719,9 @@ export async function getOpenTabs({ topic = "" } = {}, conversation) {
         SmartTabGroupingManager.preprocessText(t.title || "")
       );
       const [topicEmbedding, ...titleEmbeddings] =
-        await _embeddingFunctions.embedTexts([topic, ...titles]);
+        await _embeddingFunctions.embedTexts([topic, ...titles], {
+          purpose: "tool-open-tabs:index-and-query",
+        });
 
       const topicTokens = new Set(tokenizer.tokenize(topic));
 
@@ -862,6 +815,16 @@ export async function searchBrowsingHistory(toolParams, conversation) {
   });
 
   conversation.addSeenUrls(result.results.map(({ url }) => url));
+  // An about: URL in a tool result gets no URL token on its own, and a model
+  // that sees a bare about:smartpage URL can make up a token for it, which
+  // leaves the link in its reply empty. Register the token, as createAITab
+  // does, so the model gets a token it can echo.
+  const smartPagePrefix = lazy.AITab.buildViewerURL("");
+  for (const { url } of result.results) {
+    if (url.startsWith(smartPagePrefix)) {
+      conversation.convertUrlToToken(url);
+    }
+  }
   // Set history result on convsersation so it can be
   // sent to the content page.
   conversation.addHistoryResults(
@@ -1233,17 +1196,24 @@ export class GetPageContent {
    * extracted text on success and a sentence explaining what went wrong
    * otherwise, so `ok` is the only way to tell the two apart: callers that
    * feed this to a model must not let a failure reach it as page text.
+   * `accessDenied` is set on a failure that the conversation's security
+   * properties refused, as opposed to a page that could not be read.
    *
    * @param {object} toolParams
    * @param {string[]} toolParams.url_list
    * @param {AbortSignal} [toolParams.signal] - Cancels in-flight extractions
    *   (and tears down any headless browser) when it aborts.
    * @param {number} [toolParams.settleDelayMs] - Extra wait for headless loads.
+   * @param {boolean} [toolParams.includeMetadata] - Adds the `metadata` each
+   *   page declares about itself to its result, for the caller to pick from
+   *   and format. It is bounded for safety, not sized for a prompt, and is
+   *   missing when the read failed.
    * @param {ChatConversation} conversation
-   * @returns {Promise<Array<{url: ?string, ok: boolean, content: string}>>}
+   * @returns {Promise<Array<{url: ?string, ok: boolean, content: string,
+   *   accessDenied?: true, metadata?: StructuredMetadata}>>}
    */
   static async getPageContent(
-    { url_list, signal, settleDelayMs },
+    { url_list, signal, settleDelayMs, includeMetadata = false },
     conversation
   ) {
     // Sanitize the inputs from the language model:
@@ -1282,20 +1252,27 @@ export class GetPageContent {
         }
         const startTime = ChromeUtils.now();
         try {
-          const { ok, content } =
+          const { ok, content, accessDenied, metadata } =
             await GetPageContent.#getPageContentsForSingleURL(
               url,
               mentionedUrls,
               conversation,
               signal,
-              settleDelayMs
+              settleDelayMs,
+              includeMetadata
             );
           ChromeUtils.addProfilerMarker(
             "SmartWindow",
             { startTime },
             `Tool:get_page_content(${url})`
           );
-          return { url, ok, content };
+          return {
+            url,
+            ok,
+            content,
+            ...(accessDenied && { accessDenied }),
+            ...(metadata && { metadata }),
+          };
         } catch (error) {
           if (signal?.aborted) {
             return {
@@ -1407,8 +1384,10 @@ export class GetPageContent {
    * @param {AbortSignal} [signal] - Cancels the extraction (and tears down any
    *   headless browser) when it aborts.
    * @param {number} [settleDelayMs] - Extra wait for headless loads.
+   * @param {boolean} [includeMetadata]
    *
-   * @returns {Promise<{ok: boolean, content: string}>}
+   * @returns {Promise<{ok: boolean, content: string, accessDenied?: true,
+   *   metadata?: StructuredMetadata}>}
    *   ok is false when content is a failure description rather than page text.
    */
   static async #getPageContentsForSingleURL(
@@ -1416,7 +1395,8 @@ export class GetPageContent {
     mentionedUrls,
     conversation,
     signal,
-    settleDelayMs
+    settleDelayMs,
+    includeMetadata
   ) {
     if (signal?.aborted) {
       throw new DOMException("Aborted", "AbortError");
@@ -1446,7 +1426,8 @@ export class GetPageContent {
         conversation,
         `${sanitizeUntrustedContent(tab.label)} (${url})`,
         url,
-        signal
+        signal,
+        includeMetadata
       );
     }
 
@@ -1472,6 +1453,7 @@ export class GetPageContent {
               label,
               url,
               signal,
+              includeMetadata,
               traceId
             ),
           anonymousFetch: true,
@@ -1481,6 +1463,7 @@ export class GetPageContent {
       }
       return {
         ok: false,
+        accessDenied: true,
         content:
           `Access is not allowed for ${url} because of untrusted and private content ` +
           "in the conversation.",
@@ -1496,6 +1479,7 @@ export class GetPageContent {
           label,
           url,
           signal,
+          includeMetadata,
           traceId
         ),
       settleDelayMs,
@@ -1513,9 +1497,11 @@ export class GetPageContent {
    * @param {string} sourceUrl
    * @param {AbortSignal} [signal] - Rejects the extraction early if it aborts,
    *   which lets the headless browser hosting the read be torn down promptly.
+   * @param {boolean} [includeMetadata]
    * @param {TraceId} [traceId] - Correlates this extraction with the enclosing
    *   headless-extractor profiler marker.
-   * @returns {Promise<{ok: boolean, content: string}>}
+   * @returns {Promise<{ok: boolean, content: string,
+   *   metadata?: StructuredMetadata}>}
    *  A promise resolving to a formatted string containing the page content
    *  with mode and label information, or (with ok false) a failure message
    *  if no content is available.
@@ -1526,8 +1512,12 @@ export class GetPageContent {
     label,
     sourceUrl,
     signal,
+    includeMetadata,
     traceId
   ) {
+    const pendingMetadata = includeMetadata
+      ? GetPageContent.#readPageMetadata(pageExtractor, signal, traceId)
+      : null;
     const extraction = await raceAbort(
       pageExtractor.getText(
         {
@@ -1565,7 +1555,36 @@ export class GetPageContent {
       };
     }
 
-    return { ok: true, content: `Content from ${label}:\n\n${text}` };
+    const metadata = await pendingMetadata;
+    signal?.throwIfAborted();
+    return {
+      ok: true,
+      content: `Content from ${label}:\n\n${text}`,
+      ...(metadata && { metadata }),
+    };
+  }
+
+  /**
+   * Never rejects, so a failed read leaves the page text to stand alone. The
+   * caller checks for an abort.
+   *
+   * @param {PageExtractorParent} pageExtractor
+   * @param {AbortSignal} [signal]
+   * @param {TraceId} [traceId]
+   * @returns {Promise<StructuredMetadata | null>} Null when the read failed.
+   */
+  static async #readPageMetadata(pageExtractor, signal, traceId) {
+    try {
+      return await raceAbort(
+        pageExtractor.getStructuredMetadata(traceId),
+        signal
+      );
+    } catch (error) {
+      if (!signal?.aborted) {
+        lazy.console.warn("Could not read the page metadata", error);
+      }
+      return null;
+    }
   }
 }
 
@@ -1733,6 +1752,8 @@ const AITAB_ERROR_GUIDANCE = Object.freeze({
     "Tell the user this page has reached its edit limit, and offer to generate a new page instead. Do not try to modify it again.",
   pages_unreadable:
     "Tell the user the pages could not be read and suggest trying different pages. Do not retry with the same pages.",
+  pages_access_denied:
+    "Tell the user the pages were blocked to protect their private data.",
   canceled:
     "The user canceled page generation. Do not try again unless they ask.",
 });
@@ -1833,6 +1854,25 @@ export async function createAITab(
     };
   }
 
+  const deniedNote = result.deniedUrls?.length
+    ? " Access to some URLs was blocked."
+    : "";
+
+  // If the thumbnail isn't cached, capture can make an anonymous,
+  // externally visible request even when both privateData and
+  // untrustedInput are set. The model chooses whether to include an image.
+  // Capture requires an exact match to an HTTP(S) og:image URL Firefox
+  // already recorded for one of this AITab's sources, so the model cannot
+  // rewrite the request URL.
+  if (!signal?.aborted) {
+    lazy.AITab.capturePageThumbnails(
+      result.surface,
+      result.metadata.context.urlsUsed
+    ).catch(error =>
+      lazy.console.warn("[Tool] Could not prepare Smart Page thumbnails", error)
+    );
+  }
+
   // slug addresses the page in its URL and is shared by every version, and
   // is what modify_slug takes to revise this page on a later turn. Lets a
   // later turn find this page from the conversation's tool messages.
@@ -1841,7 +1881,7 @@ export async function createAITab(
   if (isModification) {
     return {
       success: true,
-      toolResult: { message: "The page was modified.", page },
+      toolResult: { message: `The page was modified.${deniedNote}`, page },
     };
   }
 
@@ -1865,7 +1905,7 @@ export async function createAITab(
   return {
     success: true,
     toolResult: {
-      message: `The page was created. Link the user to it as [${title}](§url_token: ${token}§).`,
+      message: `The page was created. Link the user to it as [${title}](§url_token: ${token}§).${deniedNote}`,
       page,
     },
     uiData: {

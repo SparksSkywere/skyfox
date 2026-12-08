@@ -3,10 +3,6 @@
 
 "use strict";
 
-const { MonitorAgent } = ChromeUtils.importESModule(
-  "moz-src:///browser/components/aiwindow/models/agents/MonitorAgent.sys.mjs"
-);
-
 const { SpecialMessageActions } = ChromeUtils.importESModule(
   "resource://messaging-system/lib/SpecialMessageActions.sys.mjs"
 );
@@ -208,7 +204,7 @@ describe("Monitor panel create view", () => {
       await win.document.l10n.translateFragment(panel);
       Assert.equal(
         headerTitle(panel).textContent,
-        "Create new task",
+        "Create a task",
         "Header names the create view"
       );
       Assert.equal(
@@ -249,13 +245,17 @@ describe("Monitor panel create view", () => {
 });
 
 /**
- * Switches an open panel to the create view through its footer row.
+ * Switches an open panel to the create view. An empty panel offers this on its
+ * own button, and a populated one in the footer.
  *
  * @param {HTMLElement} contents - The panel's agent-monitor-panel element.
  * @returns {Promise<HTMLElement>} The rendered agent-monitor-item form.
  */
 async function openCreateView(contents) {
-  contents.shadowRoot.querySelector(".monitor-footer-row").click();
+  const create =
+    contents.shadowRoot.querySelector(".monitor-empty-watch") ??
+    contents.shadowRoot.querySelector(".monitor-footer-row");
+  create.click();
   await contents.updateComplete;
   const form = contents.shadowRoot.querySelector("agent-monitor-item");
   await form?.updateComplete;

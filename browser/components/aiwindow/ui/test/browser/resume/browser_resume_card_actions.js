@@ -68,8 +68,8 @@ describe("Resume card actions", () => {
       );
     });
 
-    it("dismisses it permanently from the close button", async () => {
-      card.shadowRoot.querySelector(".resume-card-dismiss").click();
+    it("dismisses it permanently from the menu", async () => {
+      await clickResumeCardMenuItem(card, "aiwindow-resume-card-dismiss-menu");
 
       await waitForNoCards(
         section,
@@ -215,7 +215,7 @@ describe("Resume card actions", () => {
       const assistantMessage = aiWindow.conversation.messages.at(-1);
       Assert.deepEqual(
         assistantMessage.toolUIData,
-        EXPECTED_RESUME_TOOL_UI_DATA,
+        expectedResumeToolUIData(stubs.memories[0].id),
         "Should attach a tab-selection confirmation card built from the card's preview tabs"
       );
       // fetchWithHistory is stubbed, so stand in for a streamed update.
@@ -314,8 +314,7 @@ describe("Resume card actions", () => {
           }
         );
       } finally {
-        await mockEngineManager?.rejectAllRequests();
-        mockEngineManager?.cleanupMocks();
+        await mockEngineManager?.cleanupMocks();
       }
     });
 
@@ -387,7 +386,7 @@ describe("Resume card actions", () => {
           );
           Assert.deepEqual(
             aiWindow.conversation.messages.at(-1).toolUIData,
-            EXPECTED_RESUME_TOOL_UI_DATA,
+            expectedResumeToolUIData(aiWindow.resumeCards[0].memory.id),
             "Should still attach a tab-selection confirmation card when memories are toggled off"
           );
           Assert.ok(

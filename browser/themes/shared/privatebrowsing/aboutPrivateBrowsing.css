@@ -7,9 +7,11 @@
 @media not (prefers-contrast) {
   html.private {
     --background-color-canvas: #25003e;
-    --link-color: white;
-    --link-color-hover: white;
-    --link-color-active: white;
+    @media not (forced-colors) {
+      --link-color: white;
+      --link-color-hover: white;
+      --link-color-active: white;
+    }
 
     color-scheme: dark;
   }
@@ -93,6 +95,23 @@ p {
   height: var(--size-item-xlarge);
   padding: 0;
   min-width: 70vw;
+
+  moz-urlbar {
+    --urlbar-height: var(--size-item-xlarge);
+  }
+}
+
+@media not -moz-pref("browser.urlbar.aboutprivatebrowsing.featureGate") {
+  moz-urlbar {
+    /* Override `.urlbar { display: flex; }` from urlbar.css. */
+    display: none !important;
+  }
+}
+
+@media -moz-pref("browser.urlbar.aboutprivatebrowsing.featureGate") {
+  content-search-handoff-ui {
+    display: none;
+  }
 }
 
 .promo-image-large {
@@ -648,7 +667,9 @@ content-search-handoff-ui {
     @media not (prefers-contrast) {
       html.private {
         --background-color-canvas: var(--color-violet-desaturated-80);
-        --link-color: var(--color-violet-10);
+        @media not (forced-colors) {
+          --link-color: var(--color-violet-10);
+        }
       }
     }
 

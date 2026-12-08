@@ -144,6 +144,7 @@
 #include "mozilla/extensions/StreamFilterParent.h"
 #include "mozilla/gfx/GPUProcessManager.h"
 #include "mozilla/gfx/gfxVars.h"
+#include "mozilla/glean/bindings/jog/JOG.h"
 #ifdef MOZ_WMF
 #  include "mozilla/glean/DomMediaPlatformsWmfMetrics.h"
 #endif
@@ -2904,6 +2905,11 @@ bool ContentParent::InitInternal(ProcessPriority aInitialPriority) {
       ("FOG transport enabled: %s",
        StaticPrefs::telemetry_fog_enable_fog_transport() ? "true" : "false"));
   if (StaticPrefs::telemetry_fog_enable_fog_transport()) {
+    // `EnsureRuntimeMetricsRegistered` is called here to ensure it has been run
+    // at least once before child processes call `FOGData`, which subsequently
+    // call `EnsureRuntimeMetricsRegistered` off the main thread.
+    glean::JOG::EnsureRuntimeMetricsRegistered();
+
     // Set up FOGTransport
     Endpoint<PFOGTransportParent> parentEndpoint;
     Endpoint<PFOGTransportChild> childEndpoint;
@@ -3086,8 +3092,8 @@ bool ContentParent::InitInternal(ProcessPriority aInitialPriority) {
                                                bool aRevoked) {
       // We send all moz-extension Blob URL's to all content processes
       // because content scripts mean that a moz-extension can live in any
-      // process. Same thing for system principal Blob URLs. Content Blob
-      // URL's are sent for content principals on-demand by AboutToLoadOrigin.
+      // process. Blob URL's of other principals, including the system
+      // principal, are sent on-demand by AboutToLoadOrigin.
       if (!BlobURLProtocolHandler::IsBlobURLBroadcastPrincipal(aPrincipal)) {
         return true;
       }
@@ -5891,8 +5897,13 @@ ContentParent::RecvUnstoreAndBroadcastBlobURLUnregistration(
 
   for (const BroadcastBlobURLUnregistrationRequest& request : aRequests) {
     if (!ValidatePrincipal(request.principal(),
-                           {ValidatePrincipalOptions::AlwaysAllowSystem})) {
+                           {ValidatePrincipalOptions::AllowSystemIfLoaded})) {
       return PrincipalValidationIpcFail(request.principal(), this, __func__);
+    }
+
+    if (!BlobURLProtocolHandler::IsBlobURLValid(request.principal(),
+                                                request.url())) {
+      return IPC_FAIL(this, "Blob URL format is invalid.");
     }
 
     uris.AppendElement(request.url());
@@ -7493,6 +7504,14 @@ mozilla::ipc::IPCResult ContentParent::RecvBlobURLDataRequest(
     nsIPrincipal* aLoadingPrincipal, const OriginAttributes& aOriginAttributes,
     uint64_t aInnerWindowId, const nsCString& aPartitionKey,
     BlobURLDataRequestResolver&& aResolver) {
+  nsIPrincipal* systemPrincipal = nsContentUtils::GetSystemPrincipal();
+  if (BlobURLProtocolHandler::IsBlobURLValid(systemPrincipal, aBlobURL) &&
+      !ValidatePrincipal(systemPrincipal,
+                         {ValidatePrincipalOptions::AllowSystemIfLoaded})) {
+    aResolver(NS_ERROR_DOM_BAD_URI);
+    return IPC_OK();
+  }
+
   RefPtr<BlobImpl> blobImpl;
 
   // Since revoked blobs are also retrieved, it is possible that the blob no

@@ -51,6 +51,7 @@ import org.mozilla.fenix.home.recentvisits.RecentlyVisitedItem.RecentHistoryHigh
 import org.mozilla.fenix.home.recentvisits.interactor.RecentVisitsInteractor
 import org.mozilla.fenix.home.search.HomeSearchInteractor
 import org.mozilla.fenix.home.sessioncontrol.CollectionInteractor
+import org.mozilla.fenix.home.sports.LiveMatchRefreshSource
 import org.mozilla.fenix.home.store.NimbusMessageState
 import org.mozilla.fenix.home.termsofuse.PrivacyNoticeBannerInteractor
 import org.mozilla.fenix.home.termsofuse.PrivacyNoticeBannerInteractorNoOp
@@ -86,11 +87,15 @@ internal object FakeHomepagePreview {
                     /* no op */
                 }
 
+                override fun onMessageDisplayed(id: String) {
+                    /* no op */
+                }
+
                 override fun onMessageClicked(message: Message) {
                     /* no op */
                 }
 
-                override fun onMessageClosedClicked(message: Message) {
+                override fun onMessageClosedClicked(id: String) {
                     /* no op */
                 }
 
@@ -122,11 +127,19 @@ internal object FakeHomepagePreview {
                     /* no op */
                 }
 
+                override fun onSportsWidgetRefreshClicked(source: LiveMatchRefreshSource) {
+                    /* no op */
+                }
+
                 override fun onSportsWidgetShareClicked(label: String?) {
                     /* no op */
                 }
 
                 override fun onSportsWidgetRemoveClicked() {
+                    /* no op */
+                }
+
+                override fun onSportsWidgetShown() {
                     /* no op */
                 }
             }
@@ -188,7 +201,7 @@ internal object FakeHomepagePreview {
                     /* no op */
                 }
 
-                override fun onEditTopSiteClicked(topSite: TopSite) {
+                override fun onSaveTopSite(topSite: TopSite, title: String, url: String) {
                     /* no op */
                 }
 

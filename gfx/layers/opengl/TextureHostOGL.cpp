@@ -26,6 +26,7 @@
 
 #ifdef XP_MACOSX
 #  include "mozilla/layers/MacIOSurfaceTextureHostOGL.h"
+#  include "mozilla/webrender/RenderMacIOSurfaceTextureHost.h"
 #endif
 
 #ifdef MOZ_WIDGET_ANDROID
@@ -131,22 +132,17 @@ already_AddRefed<TextureHost> CreateTextureHostOGL(
       const SurfaceDescriptorMacIOSurface& desc =
           aDesc.get_SurfaceDescriptorMacIOSurface();
       result = new MacIOSurfaceTextureHostOGL(aFlags, desc);
+      if (MacIOSurface* surface = result->GetMacIOSurface();
+          surface && surface->GetPlaneCount() >
+                         wr::RenderMacIOSurfaceTextureHost::kMaxPlanes) {
+        gfxCriticalError() << "Unsupported MacIOSurface plane count: "
+                           << surface->GetPlaneCount();
+        result = nullptr;
+      }
       break;
     }
 #endif
 
-    case SurfaceDescriptor::TSurfaceDescriptorSharedGLTexture: {
-      if (aDeallocator && !aDeallocator->IsSameProcess()) {
-        gfxCriticalError() << "SurfaceDescriptorSharedGLTexture must only be "
-                              "used in same process";
-        return nullptr;
-      }
-      const auto& desc = aDesc.get_SurfaceDescriptorSharedGLTexture();
-      result =
-          new GLTextureHost(aFlags, desc.texture(), desc.target(),
-                            (GLsync)desc.fence(), desc.size(), desc.hasAlpha());
-      break;
-    }
     default: {
       MOZ_ASSERT_UNREACHABLE("Unsupported SurfaceDescriptor type");
       break;
@@ -158,12 +154,8 @@ already_AddRefed<TextureHost> CreateTextureHostOGL(
 static gl::TextureImage::Flags FlagsToGLFlags(TextureFlags aFlags) {
   uint32_t result = TextureImage::NoFlags;
 
-  if (aFlags & TextureFlags::USE_NEAREST_FILTER)
-    result |= TextureImage::UseNearestFilter;
   if (aFlags & TextureFlags::ORIGIN_BOTTOM_LEFT)
     result |= TextureImage::OriginBottomLeft;
-  if (aFlags & TextureFlags::DISALLOW_BIGIMAGE)
-    result |= TextureImage::DisallowBigImage;
 
   return static_cast<gl::TextureImage::Flags>(result);
 }
@@ -213,30 +205,15 @@ bool TextureImageTextureSourceOGL::Update(gfx::DataSourceSurface* aSurface,
   if (!mTexImage || (mTexImage->GetSize() != size && !aSrcOffset) ||
       mTexImage->GetContentType() !=
           gfx::ContentForFormat(aSurface->GetFormat())) {
-    if (mFlags & TextureFlags::DISALLOW_BIGIMAGE) {
-      GLint maxTextureSize;
-      gl->fGetIntegerv(LOCAL_GL_MAX_TEXTURE_SIZE, &maxTextureSize);
-      if (size.width > maxTextureSize || size.height > maxTextureSize) {
-        NS_WARNING("Texture exceeds maximum texture size, refusing upload");
-        return false;
-      }
-      // Explicitly use CreateBasicTextureImage instead of CreateTextureImage,
-      // because CreateTextureImage might still choose to create a tiled
-      // texture image.
-      mTexImage = CreateBasicTextureImage(
-          gl, size, gfx::ContentForFormat(aSurface->GetFormat()),
-          LOCAL_GL_CLAMP_TO_EDGE, FlagsToGLFlags(mFlags));
-    } else {
-      // XXX - clarify which size we want to use. IncrementalContentHost will
-      // require the size of the destination surface to be different from
-      // the size of aSurface.
-      // See bug 893300 (tracks the implementation of ContentHost for new
-      // textures).
-      mTexImage = CreateTextureImage(
-          gl, size, gfx::ContentForFormat(aSurface->GetFormat()),
-          LOCAL_GL_CLAMP_TO_EDGE, FlagsToGLFlags(mFlags),
-          SurfaceFormatToImageFormat(aSurface->GetFormat()));
-    }
+    // XXX - clarify which size we want to use. IncrementalContentHost will
+    // require the size of the destination surface to be different from
+    // the size of aSurface.
+    // See bug 893300 (tracks the implementation of ContentHost for new
+    // textures).
+    mTexImage = CreateTextureImage(
+        gl, size, gfx::ContentForFormat(aSurface->GetFormat()),
+        LOCAL_GL_CLAMP_TO_EDGE, FlagsToGLFlags(mFlags),
+        SurfaceFormatToImageFormat(aSurface->GetFormat()));
     ClearCachedFilter();
 
     if (aDestRegion && !aSrcOffset &&
@@ -423,7 +400,9 @@ SurfaceTextureHost::SurfaceTextureHost(
   // Continuous update makes no sense with single buffer mode
   MOZ_ASSERT(!mSurfTex->IsSingleBuffer() || !mContinuousUpdate);
 
-  mSurfTex->IncrementUse();
+  if (!mSurfTex->IncrementUse()) {
+    mSurfTex = nullptr;
+  }
 }
 
 SurfaceTextureHost::~SurfaceTextureHost() {
@@ -961,9 +940,8 @@ already_AddRefed<gfx::SourceSurface> GetAndroidImageReaderSurfaceForCanvas(
   if (!gfx::Factory::AllowedSurfaceSize(sd.size())) {
     return nullptr;
   }
-  auto map = GpuProcessAndroidImageReaderMap::Get();
   RefPtr<AndroidImageReader> reader =
-      map ? map->GetImageReader(sd.imageReaderId()) : nullptr;
+      GpuProcessAndroidImageReaderMap::LookupImageReader(sd.imageReaderId());
   RefPtr<AndroidImageWrapper> image =
       reader ? reader->AcquireImageForCanvas(sd.frameId()) : nullptr;
   if (!image || !gfx::Factory::AllowedSurfaceSize(image->mSize)) {
@@ -991,10 +969,11 @@ AndroidImageReaderImageTextureHost::AndroidImageReaderImageTextureHost(
     TextureFlags aFlags, const AndroidImageReaderImageDescriptor& aDescriptor)
     : TextureHost(TextureHostType::AndroidSurfaceTexture, aFlags),
       mDescriptor(aDescriptor),
-      mImageReaderId(aDescriptor.imageReaderId()),
       mFrameId(aDescriptor.frameId()),
       mSize(aDescriptor.size()),
-      mFormat(aDescriptor.format()) {}
+      mFormat(aDescriptor.format()),
+      mImageReader(GpuProcessAndroidImageReaderMap::LookupImageReader(
+          aDescriptor.imageReaderId())) {}
 
 AndroidImageReaderImageTextureHost::~AndroidImageReaderImageTextureHost() {}
 
@@ -1009,8 +988,8 @@ void AndroidImageReaderImageTextureHost::CreateRenderTexture(
   MOZ_ASSERT(mExternalImageId.isSome());
 
   RefPtr<wr::RenderTextureHost> texture =
-      new wr::RenderAndroidImageReaderImageTextureHost(mImageReaderId, mFrameId,
-                                                       mSize, mFormat);
+      new wr::RenderAndroidImageReaderImageTextureHost(mFrameId, mSize, mFormat,
+                                                       mImageReader);
   wr::RenderThread::Get()->RegisterExternalImage(aExternalImageId,
                                                  texture.forget());
 }
@@ -1246,26 +1225,6 @@ bool EGLImageTextureHost::SupportsExternalCompositing(
 }
 
 //
-
-GLTextureHost::GLTextureHost(TextureFlags aFlags, GLuint aTextureHandle,
-                             GLenum aTarget, GLsync aSync, gfx::IntSize aSize,
-                             bool aHasAlpha)
-    : TextureHost(TextureHostType::GLTexture, aFlags),
-      mTexture(aTextureHandle),
-      mTarget(aTarget),
-      mSync(aSync),
-      mSize(aSize),
-      mHasAlpha(aHasAlpha) {}
-
-GLTextureHost::~GLTextureHost() = default;
-
-gl::GLContext* GLTextureHost::gl() const { return nullptr; }
-
-gfx::SurfaceFormat GLTextureHost::GetFormat() const {
-  MOZ_ASSERT(mTextureSource);
-  return mTextureSource ? mTextureSource->GetFormat()
-                        : gfx::SurfaceFormat::UNKNOWN;
-}
 
 }  // namespace layers
 }  // namespace mozilla

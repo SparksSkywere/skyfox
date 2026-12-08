@@ -1452,20 +1452,31 @@ function maybeRecordToHandleTelemetry(uri, isLaunch) {
  * is from an earlier session.
  *
  * @param {nsIPrincipal} principal
- * @param {string} action The action from the notification launch arguments.
+ * @param {string} [action] The site action from the notification launch
+ *   arguments.
+ * @param {string} [menuAction] The built-in menu item from the notification
+ *   launch arguments.
  * @param {string} appState The app_state_before_click value to record.
  */
-function recordUntrackedNotificationClick(principal, action, appState) {
+function recordUntrackedNotificationClick(
+  principal,
+  action,
+  menuAction,
+  appState
+) {
   let actionType;
-  switch (action) {
-    case "":
-      actionType = "body";
+  switch (menuAction) {
+    case undefined:
+      actionType = action ? "action-button" : "body";
       break;
     case "settings":
       actionType = "settings";
       break;
     case "snooze":
       actionType = "disable";
+      break;
+    case "disableWhenClosed":
+      actionType = "disable-when-closed";
       break;
     default:
       actionType = "action-button";
@@ -1622,6 +1633,7 @@ nsDefaultCommandLineHandler.prototype = {
     // still have the old field.
     let origin = notificationData?.origin ?? notificationData?.launchUrl;
     let action = notificationData?.action;
+    let menuAction = notificationData?.menuAction;
 
     if (cmdLine.state == Ci.nsICommandLine.STATE_INITIAL_LAUNCH) {
       // Get a browser window where we can open a tab. Having a browser
@@ -1645,9 +1657,43 @@ nsDefaultCommandLineHandler.prototype = {
 
       recordUntrackedNotificationClick(
         originPrincipal,
-        action ?? "",
+        action,
+        menuAction,
         appStateBeforeClick
       );
+
+      // The user clicked an item of the toast's "..." menu while Firefox was
+      // closed. Handle it here because respondOnClick ignores actions that
+      // the site did not declare, so it would only open the site
+      if (
+        menuAction == "snooze" ||
+        menuAction == "settings" ||
+        menuAction == "disableWhenClosed"
+      ) {
+        // Windows removes the toast after the click, so remove it from
+        // the notification storage too
+        Cc[
+          originPrincipal.privateBrowsingId
+            ? "@mozilla.org/memoryNotificationStorage;1"
+            : "@mozilla.org/notificationStorage;1"
+        ]
+          .getService(Ci.nsINotificationStorage)
+          .delete(originPrincipal.origin, notificationId);
+        if (menuAction == "snooze") {
+          // Same as OnAlertDisable does when Firefox is running
+          Services.perms.removeFromPrincipal(
+            originPrincipal,
+            "desktop-notification"
+          );
+        }
+        Services.obs.notifyObservers(
+          originPrincipal,
+          menuAction == "disableWhenClosed"
+            ? "notifications-disable-when-closed"
+            : "notifications-open-settings"
+        );
+        return;
+      }
 
       const handler = Cc["@mozilla.org/notification-handler;1"].getService(
         Ci.nsINotificationHandler

@@ -3,20 +3,8 @@
 
 "use strict";
 
-/* import-globals-from ../head.js */
-Services.scriptloader.loadSubScript(
-  new URL("../head.js", getRootDirectory(gTestPath)).href,
-  this
-);
-
-/* import-globals-from ../head_aitab.js */
-Services.scriptloader.loadSubScript(
-  new URL("../head_aitab.js", getRootDirectory(gTestPath)).href,
-  this
-);
-
 const { MAX_AITAB_CONTEXT_TABS } = ChromeUtils.importESModule(
-  "moz-src:///browser/components/aiwindow/models/aitab/AITab.sys.mjs"
+  "moz-src:///browser/components/aiwindow/models/aitab/AITabSources.sys.mjs"
 );
 
 const MORE_THAN_LIMIT_TAB_COUNT = MAX_AITAB_CONTEXT_TABS + 2;

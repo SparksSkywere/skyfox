@@ -8,18 +8,6 @@
 
 "use strict";
 
-/* import-globals-from ../head.js */
-Services.scriptloader.loadSubScript(
-  new URL("../head.js", getRootDirectory(gTestPath)).href,
-  this
-);
-
-/* import-globals-from ../head_aitab.js */
-Services.scriptloader.loadSubScript(
-  new URL("../head_aitab.js", getRootDirectory(gTestPath)).href,
-  this
-);
-
 const { MockEngineManager } = ChromeUtils.importESModule(
   "resource://testing-common/AIWindowTestUtils.sys.mjs"
 );
@@ -56,12 +44,6 @@ async function clickAndWaitForHidden(panel, button, win) {
   await hidden;
 }
 
-async function hidePopupAndWait(menu) {
-  const hidden = BrowserTestUtils.waitForPopupEvent(menu, "hidden");
-  menu.hidePopup();
-  await hidden;
-}
-
 describe("Create AI Tab menu triggers in a Smart Window", () => {
   let gWin;
   let gRestoreSignIn;
@@ -82,8 +64,7 @@ describe("Create AI Tab menu triggers in a Smart Window", () => {
   afterEach(async () => {
     // Unanswered requests hold suspended async chains that keep the window
     // from being GC'd.
-    await gMockEngineManager.rejectAllRequests();
-    gMockEngineManager.cleanupMocks();
+    await gMockEngineManager.cleanupMocks();
     gRestoreSignIn();
     await BrowserTestUtils.closeWindow(gWin);
     await SpecialPowers.popPrefEnv();

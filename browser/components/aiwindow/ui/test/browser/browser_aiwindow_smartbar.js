@@ -13,10 +13,7 @@
 add_setup(async function () {
   // Prevent network requests for remote search suggestions during testing.
   await SpecialPowers.pushPrefEnv({
-    set: [
-      ["browser.search.suggest.enabled", false],
-      ["browser.smartwindow.endpoint", "http://localhost:0/v1"],
-    ],
+    set: [["browser.search.suggest.enabled", false]],
   });
 
   const fakeIntentEngine = {
@@ -129,7 +126,7 @@ add_task(async function test_smartbar_action_navigate() {
     );
 
     await typeInSmartbar(browser, "https://example.com/");
-    await submitSmartbar(browser);
+    await submitSmartbar(browser, { action: null });
 
     await loaded;
 
@@ -161,7 +158,7 @@ add_task(async function test_smartbar_explicit_navigate_action() {
   await selectExplicitSmartbarAction(browser, "navigate");
   // Picking an action locks the button but does not submit.
   await waitForSmartbarAction(browser, "navigate");
-  await submitSmartbar(browser);
+  await submitSmartbar(browser, { action: null });
 
   await loaded;
   Assert.equal(
@@ -189,7 +186,7 @@ add_task(async function test_smartbar_explicit_search_action() {
     !beforeSubmit.called,
     "Selecting an action should not submit on its own"
   );
-  await submitSmartbar(browser);
+  await submitSmartbar(browser, { action: null });
 
   const searchResult = await getStubOpenSERPResult(browser);
   Assert.ok(
@@ -373,7 +370,7 @@ add_task(async function test_smartbar_cleared_after_search_action() {
   await waitForSmartbarAction(browser, "search");
   await assertSmartbarValue(browser, searchQuery, "Smartbar should have value");
 
-  await submitSmartbar(browser, { useButton: true });
+  await submitSmartbar(browser, { useButton: true, action: null });
   await assertSmartbarValue(browser, "", "Smartbar should be cleared");
 
   await BrowserTestUtils.closeWindow(win);
@@ -390,7 +387,7 @@ add_task(async function test_smartbar_cleared_after_navigate_action() {
   await waitForSmartbarAction(browser, "navigate");
   await assertSmartbarValue(browser, testURL, "Smartbar should have value");
 
-  await submitSmartbar(browser);
+  await submitSmartbar(browser, { action: null });
   await assertSmartbarValue(browser, "", "Smartbar should be cleared");
 
   await BrowserTestUtils.closeWindow(win);
