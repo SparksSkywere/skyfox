@@ -34,7 +34,6 @@ import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import mozilla.components.browser.tabstray.R as tabstrayR
 import mozilla.components.compose.base.RadioCheckmark
 import mozilla.components.compose.draggable.ItemInteractionState
 import mozilla.components.support.base.utils.MAX_URI_LENGTH
@@ -147,7 +146,11 @@ private fun TabContent(
                         ),
                     clickedItem = tab,
                 )
-                .padding(start = 16.dp, top = 8.dp, bottom = 8.dp)
+                .padding(
+                    start = FirefoxTheme.layout.space.static200,
+                    top = FirefoxTheme.layout.space.static100,
+                    bottom = FirefoxTheme.layout.space.static100,
+                )
                 .testTag(TabsTrayTestTag.TAB_ITEM_ROOT)
                 .semantics {
                     selected = selectionState.isFocused
@@ -156,7 +159,7 @@ private fun TabContent(
     ) {
         Thumbnail(tab = tab)
 
-        Column(modifier = Modifier.padding(start = 16.dp).weight(weight = 1f)) {
+        Column(modifier = Modifier.padding(start = FirefoxTheme.layout.space.static200).weight(weight = 1f)) {
             Text(
                 text = tab.title.take(MAX_URI_LENGTH),
                 color = MaterialTheme.colorScheme.onSurface,
@@ -223,7 +226,6 @@ private fun Thumbnail(tab: TabsTrayItem.Tab) {
             modifier = Modifier.fillMaxSize().testTag(TabsTrayTestTag.TAB_ITEM_THUMBNAIL),
             shape = MaterialTheme.shapes.extraSmall,
             border = tablistItemThumbnailBorder,
-            contentDescription = stringResource(id = tabstrayR.string.mozac_browser_tabstray_open_tab),
         )
 
         MediaPlaybackIndicator(isMediaActive = tab.isMediaActive)

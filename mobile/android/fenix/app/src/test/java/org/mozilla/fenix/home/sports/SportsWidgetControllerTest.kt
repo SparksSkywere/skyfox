@@ -254,6 +254,19 @@ class SportsWidgetControllerTest {
     }
 
     @Test
+    fun `WHEN handleSportsWidgetOnboardingCloseClicked is called THEN dismiss the onboarding and hide the widget`() {
+        controller.handleSportsWidgetOnboardingCloseClicked()
+
+        verify { settings.shouldShowWrexhamWidgetOnboarding = false }
+        verify {
+            appStore.dispatch(AppAction.SportsWidgetAction.OnboardingVisibilityChanged(shouldShowOnboarding = false))
+        }
+
+        verify { settings.showHomepageWrexhamWidget = false }
+        verify { appStore.dispatch(AppAction.SportsWidgetAction.VisibilityChanged(false)) }
+    }
+
+    @Test
     fun `WHEN handleSportsWidgetRefreshClicked is called THEN delegate to App Store`() {
         controller.handleSportsWidgetRefreshClicked(source = LiveMatchRefreshSource.LIVE_MATCH_CARD_ERROR_BUTTON)
 
@@ -262,6 +275,59 @@ class SportsWidgetControllerTest {
                 AppAction.SportsWidgetAction.RefreshRequested(LiveMatchRefreshSource.LIVE_MATCH_CARD_ERROR_BUTTON)
             )
         }
+    }
+
+    @Test
+    fun `GIVEN homepage as a new tab is enabled WHEN handleSportsWidgetFullCalendarClicked is called THEN open the full calendar page in the homepage tab`() {
+        every { settings.enableHomepageAsNewTab } returns true
+
+        controller.handleSportsWidgetFullCalendarClicked()
+
+        verify {
+            navController.navigate(R.id.browserFragment)
+            fenixBrowserUseCases.loadUrlOrSearch(
+                searchTermOrURL = WREXHAM_FULL_CALENDAR_URL,
+                newTab = false,
+                private = false,
+            )
+        }
+    }
+
+    @Test
+    fun `GIVEN homepage as a new tab is disabled WHEN handleSportsWidgetFullCalendarClicked is called THEN open the full calendar page in a new tab`() {
+        every { settings.enableHomepageAsNewTab } returns false
+
+        controller.handleSportsWidgetFullCalendarClicked()
+
+        verify {
+            navController.navigate(R.id.browserFragment)
+            fenixBrowserUseCases.loadUrlOrSearch(
+                searchTermOrURL = WREXHAM_FULL_CALENDAR_URL,
+                newTab = true,
+                private = false,
+            )
+        }
+    }
+
+    @Test
+    fun `WHEN handleSportsWidgetGetStartedClicked is called THEN dismiss the onboarding`() {
+        controller.handleSportsWidgetGetStartedClicked()
+
+        verify { settings.shouldShowWrexhamWidgetOnboarding = false }
+        verify {
+            appStore.dispatch(AppAction.SportsWidgetAction.OnboardingVisibilityChanged(shouldShowOnboarding = false))
+        }
+    }
+
+    @Test
+    fun `WHEN handleSportsWidgetFullCalendarClicked is called THEN record a full calendar clicked event`() {
+        assertNull(FootballWidget.fullCalendarClicked.testGetValue())
+
+        controller.handleSportsWidgetFullCalendarClicked()
+
+        val events = FootballWidget.fullCalendarClicked.testGetValue()!!
+        assertEquals(1, events.size)
+        assertEquals(FootballClub.WREXHAM.value, events.single().extra?.get("club"))
     }
 
     @Test
@@ -298,6 +364,17 @@ class SportsWidgetControllerTest {
         controller.handleSportsWidgetRemoved()
 
         assertMenuItemClickedRecorded(SportsWidgetMenuItem.REMOVE)
+    }
+
+    @Test
+    fun `WHEN handleSportsWidgetOnboardingCloseClicked is called THEN record an onboarding dismissed event`() {
+        assertNull(FootballWidget.onboardingCloseClicked.testGetValue())
+
+        controller.handleSportsWidgetOnboardingCloseClicked()
+
+        val events = FootballWidget.onboardingCloseClicked.testGetValue()!!
+        assertEquals(1, events.size)
+        assertEquals(FootballClub.WREXHAM.value, events.single().extra?.get("club"))
     }
 
     @Test

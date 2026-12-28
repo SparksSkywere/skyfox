@@ -42,7 +42,6 @@
   background: transparent;
   border: none;
   color: var(--ai-action-text-color);
-  cursor: pointer;
   display: flex;
   font: inherit;
   gap: var(--space-small);
@@ -52,7 +51,11 @@
   text-align: start;
 }
 
-.action-result-header::after {
+button.action-result-header {
+  cursor: pointer;
+}
+
+button.action-result-header::after {
   background-image: url("chrome://global/skin/icons/arrow-right-12.svg");
   background-size: var(--icon-size);
   background-repeat: no-repeat;
@@ -67,15 +70,15 @@
   transition: transform 150ms ease;
 }
 
-:host([is-expanded]) .action-result-header::after {
+:host([is-expanded]) button.action-result-header::after {
   transform: rotate(90deg);
 }
 
-:host(:dir(rtl)) .action-result-header::after {
+:host(:dir(rtl)) button.action-result-header::after {
   background-image: url("chrome://global/skin/icons/arrow-left-12.svg");
 }
 
-:host(:dir(rtl)[is-expanded]) .action-result-header::after {
+:host(:dir(rtl)[is-expanded]) button.action-result-header::after {
   transform: rotate(-90deg);
 }
 
@@ -84,6 +87,7 @@
      connector (which is centered on the left of the slot). */
   background-position: left center;
   background-repeat: no-repeat;
+  align-self: flex-start;
   flex-shrink: 0;
   height: var(--icon-size);
   width: var(--icon-size);
@@ -194,6 +198,17 @@
     /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
     width: var(--ai-action-connector-width);
   }
+}
+
+.action-result-expanded-row-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.action-result-expanded-row-detail {
+  font-size: var(--font-size-small);
+  overflow-wrap: anywhere;
 }
 
 .action-result-expanded-row-header {

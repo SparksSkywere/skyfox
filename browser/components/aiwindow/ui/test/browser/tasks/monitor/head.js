@@ -3,24 +3,17 @@
 
 "use strict";
 
-/* import-globals-from ../../head.js */
+/* import-globals-from ../../head-common.js */
 Services.scriptloader.loadSubScript(
-  "chrome://mochitests/content/browser/browser/components/aiwindow/ui/test/browser/head.js",
+  new URL("head-common.js", getRootDirectory(gTestPath)).href,
   this
 );
 
 /**
  * @type {import("../../../AIWindowTestUtils.sys.mjs")}
  */
-const { MockEngineManager, MockMemoriesRetrieval } = ChromeUtils.importESModule(
+const { MockMemoriesRetrieval } = ChromeUtils.importESModule(
   "resource://testing-common/AIWindowTestUtils.sys.mjs"
-);
-
-/**
- * @type {import("../../../../../../../../toolkit/components/ml/tests/MLTestUtils.sys.mjs")}
- */
-const { MLTestUtils } = ChromeUtils.importESModule(
-  "resource://testing-common/MLTestUtils.sys.mjs"
 );
 
 const { PURPOSES } = ChromeUtils.importESModule(
@@ -46,14 +39,6 @@ const { AGENT_COMMANDS } = ChromeUtils.importESModule(
   "chrome://browser/content/aiwindow/modules/AgentCommands.mjs"
 );
 
-const { sanitizeUntrustedContent } = ChromeUtils.importESModule(
-  "moz-src:///browser/components/aiwindow/models/ChatUtils.sys.mjs"
-);
-
-const { MemoryStore } = ChromeUtils.importESModule(
-  "moz-src:///browser/components/aiwindow/models/memories/MemoryStore.sys.mjs"
-);
-
 const SUGGEST_REGION = "US";
 
 const PRODUCT_TITLE = "Trail Runner 2 shoes";
@@ -64,10 +49,10 @@ const SHOES_MEMORY = "Wears size ten shoes";
 
 // Fluent ids of what the button and its error line read
 const SUGGEST_L10N_IDS = {
-  first: "ai-tasks-alert-suggest-button",
-  generating: "ai-tasks-alert-suggest-generating-button",
-  retry: "ai-tasks-alert-suggest-retry-button",
-  failed: "ai-tasks-alert-error-suggestion-failed",
+  first: "smartwindow-tasks-form-suggest-button",
+  generating: "smartwindow-tasks-form-suggest-generating-button",
+  retry: "smartwindow-tasks-form-suggest-retry-button",
+  failed: "smartwindow-tasks-form-error-suggestion-failed",
 };
 
 /**
@@ -188,21 +173,29 @@ const CHAT_LINES = [
 ].join("\n");
 
 /**
- * Opens a Smart Window with the chat sidebar next to the product page.
+ * Gives each test in the enclosing `describe` a Smart Window with the chat
+ * sidebar next to the product page, with the model mocked.
  *
- * @param {Function} task
+ * @returns {AIWindowTestPage & {sidebarBrowser: ?MozBrowser, page: ?object}}
+ *   The running test's window, its sidebar and the product page.
  */
-async function withSidebarChat(task) {
-  const mockEngineManager = new MockEngineManager();
-  const { win, sidebarBrowser } = await openAIWindowWithSidebar();
-  const page = await openProductPage(win);
-  try {
-    await task({ win, sidebarBrowser, page, mockEngineManager });
-  } finally {
-    await page.cleanup();
-    await BrowserTestUtils.closeWindow(win);
-    await mockEngineManager.cleanupMocks();
-  }
+function useSidebarChat() {
+  const chat = useAIWindowPerTest({ engine: true });
+  chat.sidebarBrowser = null;
+  chat.page = null;
+
+  beforeEach(async () => {
+    ({ sidebarBrowser: chat.sidebarBrowser } = await chat.openSidebar());
+    chat.page = await openProductPage(chat.win);
+  });
+
+  afterEach(async () => {
+    await chat.page?.cleanup();
+    chat.sidebarBrowser = null;
+    chat.page = null;
+  });
+
+  return chat;
 }
 
 /**

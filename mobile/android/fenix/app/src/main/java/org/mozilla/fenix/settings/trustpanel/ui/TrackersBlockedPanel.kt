@@ -21,7 +21,6 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.tooling.preview.PreviewLightDark
-import androidx.compose.ui.unit.dp
 import mozilla.components.ui.icons.R as iconsR
 import org.mozilla.fenix.R
 import org.mozilla.fenix.components.menu.compose.MenuGroup
@@ -43,10 +42,10 @@ internal fun TrackersBlockedPanel(
     title: String,
     url: String,
     numberOfTrackersBlocked: Int,
-    numberOfTrackersBlockedThisWeek: Int,
+    numberOfTrackersBlockedLast30Days: Int,
     bucketedTrackers: TrackerBuckets,
     onTrackerCategoryClick: (TrackingProtectionCategory) -> Unit,
-    onTrackersBlockedThisWeekClicked: () -> Unit,
+    onTrackersBlockedLast30DaysClicked: () -> Unit,
     onBackButtonClick: () -> Unit,
 ) {
     MenuScaffold(
@@ -60,7 +59,7 @@ internal fun TrackersBlockedPanel(
     ) {
         Column {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = FirefoxTheme.layout.space.static150),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -76,7 +75,7 @@ internal fun TrackersBlockedPanel(
                 )
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static50))
 
             MenuGroup {
                 TrackingProtectionCategory.entries
@@ -99,12 +98,12 @@ internal fun TrackersBlockedPanel(
                 MenuItem(
                     label =
                         pluralStringResource(
-                            R.plurals.trackers_blocked_panel_num_trackers_blocked_this_week_2,
-                            numberOfTrackersBlockedThisWeek,
-                            numberOfTrackersBlockedThisWeek,
+                            R.plurals.trackers_blocked_panel_num_trackers_blocked_last_30_days,
+                            numberOfTrackersBlockedLast30Days,
+                            numberOfTrackersBlockedLast30Days,
                         ),
                     beforeIconPainter = painterResource(iconsR.drawable.mozac_ic_shield_checkmark_24),
-                    onClick = { onTrackersBlockedThisWeekClicked() },
+                    onClick = { onTrackersBlockedLast30DaysClicked() },
                 )
             }
         }
@@ -135,10 +134,10 @@ private fun TrackersBlockedPanelPreview() {
                 title = "Mozilla",
                 url = "www.mozilla.com",
                 numberOfTrackersBlocked = 0,
-                numberOfTrackersBlockedThisWeek = 33,
+                numberOfTrackersBlockedLast30Days = 33,
                 bucketedTrackers = TrackerBuckets(),
                 onTrackerCategoryClick = {},
-                onTrackersBlockedThisWeekClicked = {},
+                onTrackersBlockedLast30DaysClicked = {},
                 onBackButtonClick = {},
             )
         }

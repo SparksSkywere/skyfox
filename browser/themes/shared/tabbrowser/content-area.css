@@ -13,16 +13,11 @@
     --tabpanel-background-color: #2b2a33;
   }
   &[privatebrowsingmode="temporary"] {
-    --tabpanel-background-color: linear-gradient(45deg, #722291 0%, #45278d 50%, #393473 100%) !important;
-
-    @media -moz-pref("browser.nova.enabled") {
-      /* Override the legacy purple gradient so the content-area backdrop behind
-         the <browser> matches the nova start page instead of flashing purple
-         before content paints. This must mirror the --background-color-canvas
-         set on html.private in aboutPrivateBrowsing.css; keep the two in sync.
-         Bug 2049373 / Bug 2049985. */
-      --tabpanel-background-color: light-dark(var(--color-gray-0), var(--color-gray-90)) !important;
-    }
+    /* Match the private browsing page so the content-area backdrop behind the
+       <browser> doesn't flash before content paints. This must mirror the
+       --background-color-canvas set on html.private in aboutPrivateBrowsing.css;
+       keep the two in sync. Bug 2049373 / Bug 2049985. */
+    --tabpanel-background-color: light-dark(var(--color-gray-0), var(--color-gray-90)) !important;
   }
 }
 
@@ -67,6 +62,11 @@
       --content-scrollbar-inset-inline-start: 0;
       --content-scrollbar-inset-inline-end: 0;
     }
+  }
+
+  /* Updated to match window corner radius in Windows 11. */
+  @media (-moz-windows-11) {
+    --content-area-start-radius: var(--border-radius-small);
   }
 
   outline: none;
@@ -540,10 +540,6 @@
     /* Display the address footer within inactive split view panels. */
     .split-view-panel:not(.deck-selected) > .browserContainer > .browserStack > address-footer {
       display: flex;
-
-      &[hidden] {
-        display: none;
-      }
     }
   }
 }
@@ -552,16 +548,14 @@
 #tabbrowser-tabpanels[splitview] .split-view-panel > .browserContainer {
   border-radius: var(--border-radius-medium);
 
+  /* Maintain border around panels to avoid content box changing when activated */
+  border: var(--border-width) solid var(--chrome-content-separator-color);
+
   @media (-moz-platform: macos) {
     --content-scrollbar-inset-block: var(--border-radius-medium);
     --content-scrollbar-inset-inline-start: var(--border-radius-medium);
     --content-scrollbar-inset-inline-end: var(--border-radius-medium);
   }
-}
-
-/* Maintain border around panels to avoid content box changing when activated */
-#tabbrowser-tabpanels[splitview] .split-view-panel > .browserContainer {
-  border: var(--border-width) solid var(--chrome-content-separator-color);
 }
 
 /* Set active panel border color to match the focus outline, and pull the
@@ -581,12 +575,14 @@
   margin: 0;
   border-block-start: none;
   border-block-end: var(--border-width) solid var(--chrome-content-separator-color);
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
   --info-bar-background-color: var(--toolbar-background-color);
 }
 
 /* Make sure the address-footer aligns with the true outer edge after
  * factoring in the browserContainer's border width. */
-#tabbrowser-tabpanels[splitview] .split-view-panel:not(.deck-selected) > .browserContainer address-footer {
+#tabbrowser-tabpanels[splitview] .split-view-panel > .browserContainer address-footer {
   inset-block-end: calc(-1 * var(--border-width));
   inset-inline-end: calc(-1 * var(--border-width));
 }
@@ -603,9 +599,6 @@ address-footer {
   border-block-start: 1px solid var(--border-color);
   border-inline-start: 1px solid var(--border-color);
   border-start-start-radius: var(--border-radius-medium);
-  border-start-end-radius: 0;
-  border-end-end-radius: var(--border-radius-medium);
-  border-end-start-radius: 0;
 
   padding-block: var(--space-xxsmall);
   padding-inline: var(--space-small) var(--space-xsmall);
@@ -613,17 +606,29 @@ address-footer {
   -moz-context-properties: fill;
   fill: var(--button-icon-fill);
 
-  /* Remove end|end radius when the content page does not have a border radius because
+  /* Skip the end|end radius when the content page does not have a border radius because
      of the DevTools toolbox placement: */
-  :is(
+  .split-view-panel:not(
     /* when the toolbox is docked at the bottom */
-    .browserSidebarContainer[devtools-host-type="bottom"],
+    [devtools-host-type="bottom"],
     /* when the toolbox is docked on the right in LTR */
-    :dir(ltr) .browserSidebarContainer[devtools-host-type="right"],
+    [devtools-host-type="right"]:dir(ltr),
     /* when the toolbox is docked on the left in RTL */
-    :dir(rtl) .browserSidebarContainer[devtools-host-type="left"]
-  ) & {
-    border-end-end-radius: 0;
+    [devtools-host-type="left"]:dir(rtl)
+  ) > .browserContainer > .browserStack > & {
+    border-end-end-radius: var(--border-radius-medium);
+  }
+}
+
+[addressfooter] > .browserContainer > .browserStack > address-footer {
+  display: flex;
+
+  :not(.split-view-panel) > .browserContainer > .browserStack > & {
+    padding-inline-end: var(--space-small);
+
+    > .split-view-options-button {
+      display: none;
+    }
   }
 }
 
@@ -652,6 +657,9 @@ address-footer,
 /* Status panel */
 
 #statuspanel {
+  /* Ensure that this appears on top of the address footer. */
+  z-index: 1;
+
   &:not([hidden]) {
     max-width: calc(100% - 5px);
     pointer-events: none;
@@ -704,11 +712,6 @@ address-footer,
 
   @media -moz-pref("browser.tabs.hideStatusPanel") {
     visibility: hidden;
-  }
-
-  /* Ensure that this appears on top of the split view footer. */
-  .split-view-panel & {
-    z-index: 1;
   }
 }
 
@@ -870,7 +873,7 @@ address-footer {
     inline-size: var(--icon-size-xlarge);
     block-size: var(--icon-size-xlarge);
     background-image: url("chrome://global/skin/icons/check.svg");
-    background-size: var(--icon-size-default);
+    background-size: var(--icon-size);
     background-position: center;
     background-repeat: no-repeat;
     -moz-context-properties: fill;
@@ -930,6 +933,19 @@ address-footer {
     padding-block: 0;
   }
 
+  .more-actions-header {
+    width: 0;
+    min-width: 100%;
+    box-sizing: border-box;
+    margin: 0;
+    padding-block: var(--space-xsmall) var(--space-small);
+    padding-inline: var(--space-small);
+    color: var(--text-color-deemphasized);
+    font-size: var(--font-size-small);
+    font-weight: 500;
+    text-align: center;
+  }
+
   moz-toggle {
     display: flex;
     flex-direction: column;
@@ -946,8 +962,11 @@ address-footer {
   }
 }
 
-#more-actions-manage-settings {
+#more-actions-manage-settings,
+#more-actions-turn-off {
   --button-font-weight: normal;
+  --button-content-alignment: flex-start;
+  width: auto;
 
   &::part(button) {
     gap: var(--selection-row-icon-inset);
@@ -1131,7 +1150,7 @@ address-footer {
       inset-inline-start: calc(50% - var(--selection-callout-link-hit-size) / 2);
       width: var(--selection-callout-link-hit-size);
       height: var(--selection-callout-link-hit-size);
-      border-radius: 50%;
+      border-radius: var(--border-radius-circle);
     }
 
     &:hover::before {
@@ -1185,6 +1204,7 @@ address-footer {
 .dialogStack {
   z-index: var(--browser-stack-z-index-dialog-stack);
   position: absolute;
+  overflow-x: clip;
 
   /* --browser-with-dialog set on browser[tabDialogShowing], we want to position the overlay
      only on the top of the <browser> element so it doesn't overlap the DevTools toolbox */
@@ -1252,6 +1272,7 @@ address-footer {
     box-shadow: var(--dialog-box-shadow);
     border-radius: var(--dialog-border-radius);
     background-color: var(--dialog-background-color);
+    color: var(--dialog-text-color);
   }
 
   /*

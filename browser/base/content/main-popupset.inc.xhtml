@@ -257,16 +257,16 @@
          nonnative=""
          type="arrow">
     <hbox class="panel-subview-body">
-      <html:moz-button id="ai-action-button"/>
+      <html:moz-button id="copy-action-button"
+                       hidden="true"
+                       type="icon ghost"
+                       data-l10n-id="genai-shortcut-copy-button"/>
       <!-- The search label needs the engine and the selection, so it is set
            from GenAI.initializeSelectionShortcutPanel rather than here. -->
       <html:moz-button id="search-action-button"
                        hidden="true"
                        type="icon ghost"/>
-      <html:moz-button id="copy-action-button"
-                       hidden="true"
-                       type="icon ghost"
-                       data-l10n-id="genai-shortcut-copy-button"/>
+      <html:moz-button id="ai-action-button"/>
       <html:span id="more-actions-separator"
                  class="more-actions-separator"
                  hidden="true"
@@ -302,16 +302,19 @@
          nonnative=""
          type="arrow">
     <vbox class="panel-subview-body">
-      <html:moz-toggle id="more-actions-ai-toggle"
+      <html:p id="more-actions-header"
+              class="more-actions-header"
+              data-l10n-id="genai-more-actions-header"/>
+      <html:moz-toggle id="more-actions-copy-toggle"
                        inputlayout="inline-end"
+                       data-l10n-id="genai-more-actions-copy"
                        data-l10n-attrs="label"/>
       <html:moz-toggle id="more-actions-search-toggle"
                        inputlayout="inline-end"
                        data-l10n-id="genai-more-actions-search"
                        data-l10n-attrs="label"/>
-      <html:moz-toggle id="more-actions-copy-toggle"
+      <html:moz-toggle id="more-actions-ai-toggle"
                        inputlayout="inline-end"
-                       data-l10n-id="genai-more-actions-copy"
                        data-l10n-attrs="label"/>
       <toolbarseparator/>
       <html:p id="more-actions-all-off-notice"
@@ -325,6 +328,10 @@
       <html:moz-button id="more-actions-manage-settings"
                        type="ghost"
                        data-l10n-id="genai-more-actions-manage-settings"
+                       data-l10n-attrs="label"/>
+      <html:moz-button id="more-actions-turn-off"
+                       type="ghost"
+                       data-l10n-id="genai-more-actions-turn-off"
                        data-l10n-attrs="label"/>
     </vbox>
   </panel>
@@ -616,6 +623,12 @@
               id="sidebar-synced-tabs-context-connect-another-device"/>
     <menuitem data-l10n-id="synced-tabs-context-manage-this-device"
               id="sidebar-synced-tabs-context-manage-this-device"/>
+    <menuseparator/>
+    <menuitem data-l10n-id="sidebar-syncedtabs-context-duplicate-tab-group"
+              id="sidebar-synced-tabs-context-duplicate-tab-group"/>
+    <menuitem data-l10n-id="sidebar-syncedtabs-context-copy-tab-group-links"
+              data-l10n-args='{"linkCount": 0}'
+              id="sidebar-synced-tabs-context-copy-tab-group-links"/>
   </menupopup>
 
   <menupopup id="sidebar-opentabs-menu">
@@ -837,14 +850,17 @@
         <html:div class="tab-preview-title"></html:div>
         <html:div class="tab-preview-uri"></html:div>
         <html:div class="tab-preview-container-indicator" hidden="hidden">
-          <html:span class="tab-preview-container-label"></html:span>
           <html:image class="tab-preview-container-icon"></html:image>
+          <html:span class="tab-preview-container-label"></html:span>
         </html:div>
         <html:div class="tab-preview-pid-activeness">
           <html:div class="tab-preview-pid"></html:div>
           <html:div class="tab-preview-activeness"></html:div>
         </html:div>
       </html:div>
+      <html:div class="tab-preview-sharing-indicator"
+                data-l10n-id="tab-preview-is-being-shared"
+                hidden="hidden"></html:div>
     </html:div>
   </panel>
 
@@ -881,7 +897,7 @@
   </panel>
 
   <panel id="tabgroup-preview-panel"
-         role="menu"
+         role="group"
          data-l10n-id="tab-group-preview-name"
          type="arrow"
          class="toolbar-menupopup animatable-menupopup"

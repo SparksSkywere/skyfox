@@ -6,23 +6,19 @@
 const { AgentUI } = ChromeUtils.importESModule(
   "moz-src:///browser/components/aiwindow/ui/modules/AgentUI.sys.mjs"
 );
+const { MonitorUIUtils } = ChromeUtils.importESModule(
+  "moz-src:///browser/components/aiwindow/ui/modules/MonitorUIUtils.sys.mjs"
+);
 
 const SUPPORTED_REGIONS_PREF = "browser.smartwindow.agent.supportedRegions";
 
-// Pin the home region to a supported one so the region gate doesn't depend on
-// where the test runs. The region-gate tests below override the pref.
-add_setup(async function () {
-  const originalRegion = Region.home;
-  Region._setHomeRegion(TEST_REGION, false);
-  await SpecialPowers.pushPrefEnv({
-    set: [[SUPPORTED_REGIONS_PREF, TEST_MARKETS]],
-  });
-  registerCleanupFunction(() => {
-    Region._setHomeRegion(originalRegion, false);
-  });
-});
+useFilePrefs([[SUPPORTED_REGIONS_PREF, TEST_MARKETS]]);
 
 describe("the /watch command", () => {
+  // Pin the home region to a supported one so the region gate doesn't depend on
+  // where the test runs. The region-gate tests below override the pref.
+  useHomeRegion(TEST_REGION);
+
   describe("with the agent enabled", () => {
     let prefsPushed = false;
 
@@ -40,18 +36,19 @@ describe("the /watch command", () => {
       }
     });
 
+    const sandbox = useSandbox();
+
     it("should prefill the condition with the text typed after the command", async () => {
       const { conversation, seeded, assistantMessages } =
         makeConversationStub();
       // The setup message reaches chat as resolved text, so compare it with
       // what its Fluent ID resolves to
       const setupText = new Localization(
-        ["preview/aiWindow.ftl"],
+        ["browser/aiWindow.ftl"],
         true
-      ).formatValueSync("smartwindow-agent-monitor-setup");
+      ).formatValueSync("smartwindow-tasks-chat-setup");
 
       const handled = AgentUI.tryHandleCommand({
-        command: AGENT_COMMANDS.WATCH,
         value: `${WATCH_COMMAND} the price drops below $200`,
         contextPageUrl: "https://example.com/product",
         conversation,
@@ -90,27 +87,20 @@ describe("the /watch command", () => {
     // Only http(s) pages can be watched; internal pages, empty context, and
     // invalid URLs should be rejected with a message and seed no card.
     describe("on a page that can't be watched", () => {
-      let sandbox;
       let listMonitors;
 
       beforeEach(() => {
-        sandbox = sinon.createSandbox();
         listMonitors = sandbox.spy(MonitorAgent, "listMonitors");
       });
 
       afterEach(() => {
-        sandbox?.restore();
-        sandbox = null;
         listMonitors = null;
       });
 
       it("should refuse an internal about: page with a message", async () => {
         const contextPageUrl = "about:firefoxview#history";
 
-        const { handled, l10nMessages } = tryWatchCommand(
-          AGENT_COMMANDS.WATCH,
-          contextPageUrl
-        );
+        const { handled, l10nMessages } = tryWatchCommand(contextPageUrl);
 
         Assert.ok(
           handled,
@@ -122,7 +112,7 @@ describe("the /watch command", () => {
         );
         Assert.deepEqual(
           l10nMessages,
-          ["smartwindow-agent-monitor-page-not-watchable"],
+          ["smartwindow-tasks-chat-page-not-watchable"],
           `The page-not-watchable message is shown for "${contextPageUrl}"`
         );
       });
@@ -130,10 +120,7 @@ describe("the /watch command", () => {
       it("should refuse a chrome: page with a message", async () => {
         const contextPageUrl = "chrome://browser/content/browser.xhtml";
 
-        const { handled, l10nMessages } = tryWatchCommand(
-          AGENT_COMMANDS.WATCH,
-          contextPageUrl
-        );
+        const { handled, l10nMessages } = tryWatchCommand(contextPageUrl);
 
         Assert.ok(
           handled,
@@ -145,7 +132,7 @@ describe("the /watch command", () => {
         );
         Assert.deepEqual(
           l10nMessages,
-          ["smartwindow-agent-monitor-page-not-watchable"],
+          ["smartwindow-tasks-chat-page-not-watchable"],
           `The page-not-watchable message is shown for "${contextPageUrl}"`
         );
       });
@@ -153,10 +140,7 @@ describe("the /watch command", () => {
       it("should refuse an empty page URL with a message", async () => {
         const contextPageUrl = "";
 
-        const { handled, l10nMessages } = tryWatchCommand(
-          AGENT_COMMANDS.WATCH,
-          contextPageUrl
-        );
+        const { handled, l10nMessages } = tryWatchCommand(contextPageUrl);
 
         Assert.ok(
           handled,
@@ -168,7 +152,7 @@ describe("the /watch command", () => {
         );
         Assert.deepEqual(
           l10nMessages,
-          ["smartwindow-agent-monitor-page-not-watchable"],
+          ["smartwindow-tasks-chat-page-not-watchable"],
           `The page-not-watchable message is shown for "${contextPageUrl}"`
         );
       });
@@ -176,10 +160,7 @@ describe("the /watch command", () => {
       it("should refuse an invalid URL with a message", async () => {
         const contextPageUrl = "not a url";
 
-        const { handled, l10nMessages } = tryWatchCommand(
-          AGENT_COMMANDS.WATCH,
-          contextPageUrl
-        );
+        const { handled, l10nMessages } = tryWatchCommand(contextPageUrl);
 
         Assert.ok(
           handled,
@@ -191,7 +172,7 @@ describe("the /watch command", () => {
         );
         Assert.deepEqual(
           l10nMessages,
-          ["smartwindow-agent-monitor-page-not-watchable"],
+          ["smartwindow-tasks-chat-page-not-watchable"],
           `The page-not-watchable message is shown for "${contextPageUrl}"`
         );
       });
@@ -201,7 +182,6 @@ describe("the /watch command", () => {
       const { conversation, seeded, l10nMessages } = makeConversationStub();
 
       const handled = AgentUI.tryHandleCommand({
-        command: AGENT_COMMANDS.WATCH,
         value: `${WATCH_COMMAND} the price drops`,
         contextPageUrl: "about:firefoxview#history",
         conversation,
@@ -228,44 +208,34 @@ describe("the /watch command", () => {
     });
 
     it("should refuse to create a task without a daily or weekly schedule", async () => {
-      const createMonitor = sinon.spy(MonitorAgent, "createMonitor");
+      const createMonitor = sandbox.spy(MonitorAgent, "createMonitor");
+      const { conversation } = makeConversationStub();
+      const message = {
+        content: {},
+        toolUIData: { properties: { agent: {} } },
+      };
 
-      try {
-        const { conversation } = makeConversationStub();
-        const message = {
-          content: {},
-          toolUIData: { properties: { agent: {} } },
-        };
+      const created = await AgentUI.handleCreateMonitor({
+        message,
+        updateData: {
+          condition: "new posts",
+          watchUrls: ["https://example.com/watches"],
+          schedule: { time: "09:00" },
+        },
+        conversation,
+      });
 
-        const created = await AgentUI.handleCreateMonitor({
-          message,
-          updateData: {
-            condition: "new posts",
-            watchUrls: ["https://example.com/watches"],
-            schedule: { time: "09:00" },
-          },
-          conversation,
-        });
-
-        Assert.ok(
-          !created,
-          "A task without a daily or weekly schedule is refused"
-        );
-        Assert.ok(createMonitor.notCalled, "No monitor is created");
-        Assert.equal(
-          message.content.l10nId,
-          undefined,
-          "No confirmation is set"
-        );
-      } finally {
-        createMonitor.restore();
-      }
+      Assert.ok(
+        !created,
+        "A task without a daily or weekly schedule is refused"
+      );
+      Assert.ok(createMonitor.notCalled, "No monitor is created");
+      Assert.equal(message.content.l10nId, undefined, "No confirmation is set");
     });
 
     it("should give a card created while checks are refused the check limit", async () => {
       const checkLimit = { until: Date.now() + 60000, reason: "throttle" };
-      const originalCheckLimit = MonitorAgent.checkLimit;
-      MonitorAgent.checkLimit = () => checkLimit;
+      sandbox.stub(MonitorAgent, "checkLimit").returns(checkLimit);
 
       const message = {
         id: "monitor-msg-limit",
@@ -279,31 +249,27 @@ describe("the /watch command", () => {
         resolvePendingToolConfirmation: () => false,
       };
 
-      try {
-        const handled = await AgentUI.handleUpdate(
-          {
-            messageId: message.id,
-            toolCallId: "monitor-limit",
-            updateType: "create-watch",
-            updateData: {
-              condition: "the price drops",
-              watchUrls: ["https://example.com/product"],
-              schedule: { frequency: "daily", time: "09:00", weekday: 1 },
-            },
+      const handled = await AgentUI.handleUpdate(
+        {
+          messageId: message.id,
+          toolCallId: "monitor-limit",
+          updateType: "create-watch",
+          updateData: {
+            condition: "the price drops",
+            watchUrls: ["https://example.com/product"],
+            schedule: { frequency: "daily", time: "09:00", weekday: 1 },
           },
-          conversation
-        );
+        },
+        conversation
+      );
 
-        Assert.ok(handled, "The create update is handled");
-        const { agent } = message.toolUIData.properties;
-        Assert.deepEqual(
-          agent.checkLimit,
-          checkLimit,
-          "A card created while checks are refused starts out holding the wait"
-        );
-      } finally {
-        MonitorAgent.checkLimit = originalCheckLimit;
-      }
+      Assert.ok(handled, "The create update is handled");
+      const { agent } = message.toolUIData.properties;
+      Assert.deepEqual(
+        agent.checkLimit,
+        checkLimit,
+        "A card created while checks are refused starts out holding the wait"
+      );
     });
   });
 
@@ -339,7 +305,7 @@ describe("the /watch command", () => {
       Assert.ok(dismissed, "The create card is dismissed");
       Assert.equal(
         message.content.l10nId,
-        "smartwindow-agent-monitor-canceled",
+        "smartwindow-tasks-chat-canceled",
         "The setup prompt is replaced with the cancellation message"
       );
       Assert.equal(message.content.link, null, "No tasks link is carried over");
@@ -351,25 +317,154 @@ describe("the /watch command", () => {
 
       // The message is only shown through its Fluent ID, so check that the ID
       // resolves
-      const l10n = new Localization(["preview/aiWindow.ftl"], true);
+      const l10n = new Localization(["browser/aiWindow.ftl"], true);
       Assert.ok(
-        l10n.formatValueSync("smartwindow-agent-monitor-canceled"),
+        l10n.formatValueSync("smartwindow-tasks-chat-canceled"),
         "The cancellation message has a localized string"
       );
     });
   });
 
-  describe("in a sidebar chat", () => {
-    let chat;
+  describe("when an edit is saved from its card", () => {
+    const sandbox = useSandbox();
 
     beforeEach(async () => {
-      chat = await openWatchableChat();
-      await runWatchCommand(chat, "new posts");
+      await MonitorAgent._resetForTesting();
     });
 
     afterEach(async () => {
-      await chat?.cleanup();
-      chat = null;
+      await MonitorAgent._resetForTesting();
+    });
+
+    it("should drop the draft before the card is re-rendered", async () => {
+      const id = await MonitorAgent.createMonitor({
+        prompt: "new posts",
+        watchUrls: ["https://example.com/"],
+        pageTitle: "Example",
+        schedule: { type: "daily", hour: 9, minute: 0 },
+        source: "test",
+      });
+      const message = {
+        id: "monitor-msg-1",
+        content: {},
+        toolUIDraft: { editing: true, condition: "price drops" },
+        toolUIData: {
+          toolCallId: "monitor-1",
+          uiType: "agent-monitor-item",
+          properties: { mode: "display", agent: { id } },
+        },
+      };
+      const draftsSeen = [];
+      const conversation = {
+        messages: [message],
+        emit: (_event, msg) => draftsSeen.push(msg.toolUIDraft),
+      };
+
+      sandbox
+        .stub(MonitorUIUtils, "resolveWatchUrlTitles")
+        .callsFake(async () => {
+          await TestUtils.waitForCondition(
+            () => draftsSeen.length,
+            "Waiting for the monitor observer to re-render the card"
+          );
+          return [];
+        });
+
+      AgentUI.observeMonitorChanges(conversation);
+      try {
+        await TestUtils.waitForCondition(
+          () => draftsSeen.length,
+          "Waiting for the initial sync"
+        );
+        draftsSeen.length = 0;
+
+        const handled = await AgentUI.handleUpdate(
+          {
+            messageId: "monitor-msg-1",
+            toolCallId: "monitor-1",
+            updateType: "update-watch",
+            updateData: {
+              id,
+              monitorName: "Example",
+              condition: "price drops",
+              watchUrls: ["https://example.com/"],
+              schedule: { frequency: "daily", time: "09:00" },
+            },
+          },
+          conversation
+        );
+
+        Assert.ok(handled, "The update is handled");
+        Assert.greater(
+          draftsSeen.length,
+          1,
+          "The card is re-rendered by the observer and by the save"
+        );
+        Assert.deepEqual(
+          draftsSeen,
+          draftsSeen.map(() => null),
+          "No re-render after saving carries the draft"
+        );
+      } finally {
+        AgentUI.unobserveMonitorChanges(conversation);
+      }
+    });
+
+    it("should keep the draft when saving fails", async () => {
+      const id = await MonitorAgent.createMonitor({
+        prompt: "new posts",
+        watchUrls: ["https://example.com/"],
+        pageTitle: "Example",
+        schedule: { type: "daily", hour: 9, minute: 0 },
+        source: "test",
+      });
+      const draft = { editing: true, condition: "price drops" };
+      const message = {
+        id: "monitor-msg-1",
+        content: {},
+        toolUIDraft: draft,
+        toolUIData: {
+          toolCallId: "monitor-1",
+          uiType: "agent-monitor-item",
+          properties: { mode: "display", agent: { id } },
+        },
+      };
+      const conversation = { messages: [message], emit: () => {} };
+
+      sandbox
+        .stub(MonitorAgent, "updateMonitor")
+        .rejects(new Error("Save failed"));
+
+      const handled = await AgentUI.handleUpdate(
+        {
+          messageId: "monitor-msg-1",
+          toolCallId: "monitor-1",
+          updateType: "update-watch",
+          updateData: {
+            id,
+            monitorName: "Example",
+            condition: "price drops",
+            watchUrls: ["https://example.com/"],
+            schedule: { frequency: "daily", time: "09:00" },
+          },
+        },
+        conversation
+      );
+
+      Assert.ok(!handled, "The failed update is not handled");
+      Assert.equal(
+        message.toolUIDraft,
+        draft,
+        "The draft is restored after a failed save"
+      );
+    });
+  });
+
+  describe("in a sidebar chat", () => {
+    const chat = useWatchableChat();
+
+    beforeEach(async () => {
+      await runWatchCommand(chat, "new posts");
     });
 
     it("should tell the model the watch task was cancelled", async () => {
@@ -419,10 +514,12 @@ describe("the /watch command", () => {
         const chatContent = content.document.querySelector("ai-chat-content");
         const card = chatContent.shadowRoot.querySelector("agent-monitor-item");
         // Creating a task from the card expands it, which shows the pause button
-        const pauseButton = await ContentTaskUtils.waitForCondition(
-          () => card.shadowRoot?.querySelector("#pause-button"),
-          "Waiting for the pause button"
+        await ContentTaskUtils.waitForMutationCondition(
+          card.shadowRoot,
+          { childList: true, subtree: true },
+          () => card.shadowRoot?.querySelector("#pause-button")
         );
+        const pauseButton = card.shadowRoot.querySelector("#pause-button");
         pauseButton.click();
       });
       await waitForModelText(chat, " paused");
@@ -458,11 +555,9 @@ describe("the /watch command", () => {
     });
   });
 
-  // The region gate has to stop the command before it reaches a handler, both
-  // for an explicit palette pick and for a `/watch` the user typed by hand.
+  // The region gate has to stop the command before it reaches a handler.
   describe("in an unsupported region", () => {
     let prefsPushed = false;
-    let sandbox;
     let listMonitors;
 
     beforeEach(async () => {
@@ -474,13 +569,10 @@ describe("the /watch command", () => {
       });
       prefsPushed = true;
       await MonitorAgent._resetForTesting();
-      sandbox = sinon.createSandbox();
       listMonitors = sandbox.spy(MonitorAgent, "listMonitors");
     });
 
     afterEach(async () => {
-      sandbox?.restore();
-      sandbox = null;
       listMonitors = null;
       await MonitorAgent._resetForTesting();
       if (prefsPushed) {
@@ -489,53 +581,33 @@ describe("the /watch command", () => {
       }
     });
 
-    it("should ignore a /watch picked from the palette", async () => {
+    const sandbox = useSandbox();
+
+    it("should ignore /watch", async () => {
       const { handled, assistantMessages, l10nMessages } = tryWatchCommand(
-        AGENT_COMMANDS.WATCH,
         "https://example.com/product"
       );
 
       Assert.ok(
         !handled,
-        "The /watch command is not handled in an unsupported region for a palette pick"
+        "The /watch command is not handled in an unsupported region"
       );
       Assert.ok(
         listMonitors.notCalled,
-        "No watch card is seeded in an unsupported region for a palette pick"
+        "No watch card is seeded in an unsupported region"
       );
       Assert.deepEqual(
         [...assistantMessages, ...l10nMessages],
         [],
-        "No chat message is added in an unsupported region for a palette pick"
-      );
-    });
-
-    it("should ignore a /watch typed by hand", async () => {
-      const { handled, assistantMessages, l10nMessages } = tryWatchCommand(
-        undefined,
-        "https://example.com/product"
-      );
-
-      Assert.ok(
-        !handled,
-        "The /watch command is not handled in an unsupported region for typed input"
-      );
-      Assert.ok(
-        listMonitors.notCalled,
-        "No watch card is seeded in an unsupported region for typed input"
-      );
-      Assert.deepEqual(
-        [...assistantMessages, ...l10nMessages],
-        [],
-        "No chat message is added in an unsupported region for typed input"
+        "No chat message is added in an unsupported region"
       );
     });
   });
 
   // A home region listed alongside others is still supported.
   describe("with the home region listed second", () => {
+    useHomeRegion("CA");
     let prefsPushed = false;
-    let originalRegion;
 
     beforeEach(async () => {
       await SpecialPowers.pushPrefEnv({
@@ -552,15 +624,9 @@ describe("the /watch command", () => {
       });
       prefsPushed = true;
       await MonitorAgent._resetForTesting();
-      originalRegion = Region.home;
-      Region._setHomeRegion("CA", false);
     });
 
     afterEach(async () => {
-      if (originalRegion !== undefined) {
-        Region._setHomeRegion(originalRegion, false);
-        originalRegion = undefined;
-      }
       await MonitorAgent._resetForTesting();
       if (prefsPushed) {
         await SpecialPowers.popPrefEnv();
@@ -572,7 +638,6 @@ describe("the /watch command", () => {
       const { conversation, seeded } = makeConversationStub();
 
       const handled = AgentUI.tryHandleCommand({
-        command: AGENT_COMMANDS.WATCH,
         value: `${WATCH_COMMAND} the price drops`,
         contextPageUrl: "https://example.com/product",
         conversation,
@@ -591,7 +656,6 @@ describe("the /watch command", () => {
   // The agent pref gates the command independently of the region.
   describe("with the agent disabled", () => {
     let prefsPushed = false;
-    let sandbox;
     let listMonitors;
 
     beforeEach(async () => {
@@ -603,13 +667,10 @@ describe("the /watch command", () => {
       });
       prefsPushed = true;
       await MonitorAgent._resetForTesting();
-      sandbox = sinon.createSandbox();
       listMonitors = sandbox.spy(MonitorAgent, "listMonitors");
     });
 
     afterEach(async () => {
-      sandbox?.restore();
-      sandbox = null;
       listMonitors = null;
       await MonitorAgent._resetForTesting();
       if (prefsPushed) {
@@ -618,11 +679,10 @@ describe("the /watch command", () => {
       }
     });
 
+    const sandbox = useSandbox();
+
     it("should be ignored", async () => {
-      const { handled } = tryWatchCommand(
-        AGENT_COMMANDS.WATCH,
-        "https://example.com/product"
-      );
+      const { handled } = tryWatchCommand("https://example.com/product");
 
       Assert.ok(
         !handled,
@@ -708,6 +768,266 @@ describe("the /watch command", () => {
   });
 });
 
+describe("the /research command", () => {
+  const PREF_RESEARCH_ENABLED = "browser.smartwindow.research.enabled";
+  const PRODUCT_PAGE = "https://example.com/product";
+  const { ResearchAgent, ResearchLimitError } = ChromeUtils.importESModule(
+    "moz-src:///browser/components/aiwindow/models/agents/ResearchAgent.sys.mjs"
+  );
+  const { ChatStore } = ChromeUtils.importESModule(
+    "moz-src:///browser/components/aiwindow/ui/modules/ChatStore.sys.mjs"
+  );
+  let startReport;
+  let updateConversation;
+
+  /**
+   * Stands in for the conversation the research command adds its reply and
+   * card to.
+   *
+   * @returns {{conversation: object, replies: Array<object>, cards: Array<object>}}
+   */
+  function makeResearchConversation() {
+    const replies = [];
+    const cards = [];
+    const conversation = {
+      addUserMessage: () => ({}),
+      emit: () => {},
+      addAssistantWithL10nMessage: (l10nId, l10nArgs, link) => {
+        const reply = { content: { body: "", l10nId, l10nArgs, link } };
+        replies.push(reply);
+        return reply;
+      },
+      addUIToolToCurrentMessage: (toolCallId, data) =>
+        cards.push({ toolCallId, ...data }),
+    };
+    return { conversation, replies, cards };
+  }
+
+  /**
+   * Submits /research input to AgentUI with the research pref set, and waits
+   * for its reply when it is handled.
+   *
+   * @param {object} [options]
+   * @param {boolean} [options.researchEnabled=true] - Value of the research pref
+   * @param {string} [options.value] - Smartbar input
+   * @param {?URL} [options.contextPageUrl] - The current tab, as the smartbar
+   *   gives it
+   * @param {object} [options.window] - Stand-in for the browser window
+   * @returns {Promise<object>} Whether the command was handled, the
+   *   conversation, and the replies and cards added to it
+   */
+  async function submitResearchCommand({
+    researchEnabled = true,
+    value = "/research camping gear",
+    contextPageUrl = new URL(PRODUCT_PAGE),
+    window,
+  } = {}) {
+    await SpecialPowers.pushPrefEnv({
+      set: [
+        [PREF_AGENT_ENABLED, true],
+        [PREF_RESEARCH_ENABLED, researchEnabled],
+      ],
+    });
+    try {
+      const { conversation, replies, cards } = makeResearchConversation();
+      const handled = AgentUI.tryHandleCommand({
+        value,
+        contextPageUrl,
+        conversation,
+        window,
+      });
+      if (handled) {
+        await TestUtils.waitForCondition(
+          () => updateConversation.called,
+          "Waiting for the research reply to be saved"
+        );
+      }
+      return { handled, conversation, replies, cards };
+    } finally {
+      await SpecialPowers.popPrefEnv();
+    }
+  }
+
+  /**
+   * A browser window stand-in whose selected tab shows `url`
+   *
+   * @param {string} url
+   * @param {string} label - Title of the selected tab
+   * @returns {object}
+   */
+  function windowShowing(url, label) {
+    return {
+      gBrowser: {
+        selectedTab: { label, linkedBrowser: { currentURI: { spec: url } } },
+      },
+    };
+  }
+
+  beforeEach(() => {
+    startReport = sinon
+      .stub(ResearchAgent, "startReport")
+      .resolves({ reportId: "report-1", id: "report-1" });
+    updateConversation = sinon.stub(ChatStore, "updateConversation").resolves();
+  });
+
+  afterEach(() => {
+    startReport.restore();
+    updateConversation.restore();
+  });
+
+  it("should start a report on the typed topic with the current tab", async () => {
+    const { handled, conversation } = await submitResearchCommand({
+      window: windowShowing(PRODUCT_PAGE, "Camping stove"),
+    });
+
+    Assert.ok(handled, "The /research command is handled");
+    Assert.ok(startReport.calledOnce, "startReport is called once");
+    const {
+      topic,
+      tabs,
+      conversation: startedFrom,
+    } = startReport.firstCall.args[0];
+    Assert.equal(
+      topic,
+      "camping gear",
+      "startReport receives the topic typed after /research"
+    );
+    Assert.deepEqual(
+      tabs,
+      [{ url: PRODUCT_PAGE, title: "Camping stove" }],
+      "startReport receives the current tab with its title"
+    );
+    Assert.equal(
+      startedFrom,
+      conversation,
+      "startReport receives the conversation"
+    );
+  });
+
+  it("should show the research card in its started step", async () => {
+    const { replies, cards } = await submitResearchCommand();
+
+    Assert.deepEqual(
+      replies.map(reply => reply.content.l10nId),
+      ["smartwindow-research-chat-started"],
+      "The chat confirms the report started"
+    );
+    Assert.ok(
+      replies[0].content.body.startsWith("User started a research report"),
+      "The model is told the report started"
+    );
+    Assert.equal(cards.length, 1, "A research card is added");
+    const [card] = cards;
+    Assert.equal(card.uiType, "ai-research-card", "It's a research card");
+    Assert.equal(
+      card.toolCallId,
+      "research-report-1",
+      "The card is named after the report"
+    );
+    Assert.deepEqual(
+      card.properties,
+      {
+        step: "started",
+        reportId: "report-1",
+        tabs: [{ url: PRODUCT_PAGE, title: "" }],
+      },
+      "The card shows the started step with the tab sent"
+    );
+    Assert.ok(updateConversation.called, "The conversation is saved");
+  });
+
+  it("should send no tab from a page that isn't a web page", async () => {
+    const { cards } = await submitResearchCommand({
+      contextPageUrl: new URL("about:preferences"),
+    });
+
+    Assert.deepEqual(
+      startReport.firstCall.args[0].tabs,
+      [],
+      "startReport receives no tabs"
+    );
+    Assert.deepEqual(cards[0].properties.tabs, [], "The card lists no tabs");
+  });
+
+  // The smartbar gives no current tab in full page mode, or when the user
+  // removed it from the smartbar.
+  it("should send no tab when there is no current tab", async () => {
+    const { cards } = await submitResearchCommand({ contextPageUrl: null });
+
+    Assert.deepEqual(
+      startReport.firstCall.args[0].tabs,
+      [],
+      "startReport receives no tabs"
+    );
+    Assert.deepEqual(cards[0].properties.tabs, [], "The card lists no tabs");
+  });
+
+  it("should ask for a topic when none is typed", async () => {
+    const { handled, replies, cards } = await submitResearchCommand({
+      value: "/research",
+    });
+
+    Assert.ok(handled, "The bare /research command is handled");
+    Assert.ok(startReport.notCalled, "No report is started");
+    Assert.deepEqual(
+      replies.map(reply => reply.content.l10nId),
+      ["smartwindow-research-chat-no-topic"],
+      "The chat asks for a topic"
+    );
+    Assert.deepEqual(
+      replies[0].content.l10nArgs,
+      { command: "/research" },
+      "The reply names the command"
+    );
+    Assert.equal(cards.length, 0, "No research card is added");
+  });
+
+  it("should explain when too many reports are running", async () => {
+    startReport.rejects(new ResearchLimitError(15, 15));
+
+    const { replies, cards } = await submitResearchCommand();
+
+    Assert.deepEqual(
+      replies.map(reply => reply.content.l10nId),
+      ["smartwindow-research-chat-limit-reached"],
+      "The chat says the limit is reached"
+    );
+    Assert.deepEqual(
+      replies[0].content.l10nArgs,
+      { count: 15 },
+      "The reply gives the limit"
+    );
+    Assert.equal(
+      replies[0].content.link.href,
+      "about:smartwindowtasks",
+      "The reply links to the Tasks page"
+    );
+    Assert.equal(cards.length, 0, "No research card is added");
+  });
+
+  it("should say when the report couldn't start", async () => {
+    startReport.rejects(new Error("Network down"));
+
+    const { replies, cards } = await submitResearchCommand();
+
+    Assert.deepEqual(
+      replies.map(reply => reply.content.l10nId),
+      ["smartwindow-research-chat-failed"],
+      "The chat says the report couldn't start"
+    );
+    Assert.equal(cards.length, 0, "No research card is added");
+  });
+
+  it("should be ignored when research is disabled", async () => {
+    const { handled } = await submitResearchCommand({
+      researchEnabled: false,
+    });
+
+    Assert.ok(!handled, "The /research command is not handled");
+    Assert.ok(startReport.notCalled, "startReport is not called");
+  });
+});
+
 /**
  * Stands in for the conversation AgentUI handles commands and updates for.
  *
@@ -740,17 +1060,15 @@ function makeConversationStub() {
  * can't be watched before its first await, so those messages are known on
  * return, but a card is seeded only after it awaits the stored monitors.
  *
- * @param {string} [command] - The palette pick, or undefined for typed input
  * @param {string} contextPageUrl - The page the command is run on
  * @returns {object} Whether the command was handled, and the assistant and
  *   Fluent messages added before the handler's first await
  */
-function tryWatchCommand(command, contextPageUrl) {
+function tryWatchCommand(contextPageUrl) {
   const { conversation, assistantMessages, l10nMessages } =
     makeConversationStub();
 
   const handled = AgentUI.tryHandleCommand({
-    command,
     value: `${WATCH_COMMAND} the price drops`,
     contextPageUrl,
     conversation,
@@ -776,7 +1094,7 @@ async function typeLocalizedWatchCommand(locale, keywords, value) {
     ],
   });
   await MonitorAgent._resetForTesting();
-  const restoreLocale = await useLocalizedWatchKeywords(locale, keywords);
+  const restoreLocale = await setLocalizedWatchKeywords(locale, keywords);
 
   try {
     const { conversation, seeded } = makeConversationStub();
@@ -801,7 +1119,7 @@ async function typeLocalizedWatchCommand(locale, keywords, value) {
  * Waits for the chat to hold text meant for the model, so a follow-up isn't
  * sent before the card action has been recorded.
  *
- * @param {object} chat - Result of openWatchableChat
+ * @param {object} chat - Result of useWatchableChat
  * @param {string} text - Text expected in an assistant message body
  */
 async function waitForModelText(chat, text) {
@@ -818,14 +1136,14 @@ async function waitForModelText(chat, text) {
  * Sends a follow-up message and returns the assistant turns of the history
  * the model received with it.
  *
- * @param {object} chat - Result of openWatchableChat
+ * @param {object} chat - Result of useWatchableChat
  * @returns {Promise<string>}
  */
 async function sendFollowUp(chat) {
-  const { sidebarBrowser, mockEngineManager } = chat;
+  const { sidebarBrowser, engine } = chat;
   await typeInSmartbar(sidebarBrowser, "What did I just do?");
   await submitSmartbar(sidebarBrowser);
-  const { request, respond } = await mockEngineManager.captureRequest({
+  const { request, respond } = await engine.captureRequest({
     purpose: "chat",
   });
   respond("Mock reply.");

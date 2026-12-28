@@ -88,7 +88,7 @@ fun Collection(
                         },
                     onClick = { onToggleCollectionExpanded(collection, !isExpanded) },
                 )
-                .height(48.dp),
+                .height(FirefoxTheme.layout.size.static600),
         shape = if (isExpanded) expandedCollectionShape else collapsedCollectionShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceBright),
         elevation = CardDefaults.cardElevation(defaultElevation = 5.dp),
@@ -102,8 +102,8 @@ fun Collection(
                 contentDescription = null,
                 modifier =
                     Modifier.padding(
-                        start = 16.dp,
-                        end = 8.dp, // (24.dp - 16.dp) hardcoded in ExpandableListHeader
+                        start = FirefoxTheme.layout.space.static200,
+                        end = FirefoxTheme.layout.space.static300 - FirefoxTheme.layout.space.static200,
                     ),
                 tint = collection.iconColor(),
             )

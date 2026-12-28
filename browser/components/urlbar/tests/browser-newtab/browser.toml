@@ -10,16 +10,8 @@ prefs = ["browser.urlbar.newtab.featureGate=true"]
 
 ["browser_blur.js"]
 
-["browser_bounceTelemetry.js"]
-
 ["browser_caret.js"]
 support-files = ["../browser/slow-page.sjs"]
-
-["browser_disableTelemetry.js"]
-
-["browser_engagementTelemetry.js"]
-
-["browser_engagementTelemetryGroups.js"]
 
 ["browser_engineIcon.js"]
 
@@ -39,6 +31,8 @@ support-files = ["../browser/slow-page.sjs"]
 
 ["browser_placeholder.js"]
 
+["browser_popoverMotion.js"]
+
 ["browser_recentSearches.js"]
 
 ["browser_resultIcon.js"]
@@ -51,13 +45,6 @@ support-files = ["../browser/slow-page.sjs"]
 
 ["browser_searchModeSwitcher.js"]
 
-["browser_searchTelemetry.js"]
-support-files = [
-  "../../../search/test/browser/telemetry/searchTelemetry.html",
-  "../../../search/test/browser/telemetry/searchTelemetryAd.html",
-  "../../../search/test/browser/telemetry/serp.css",
-]
-
 ["browser_selection.js"]
 
 ["browser_topLayer.js"]
@@ -65,10 +52,10 @@ support-files = [
 ["browser_trendingDismissal.js"]
 support-files = ["../../../search/test/browser/trendingSuggestionEngine.sjs"]
 
+["browser_typedURL.js"]
+
 ["browser_undo_history.js"]
 
 ["browser_variantB.js"]
 
 ["browser_viewBounds.js"]
-
-["browser_zeroPrefixTelemetry.js"]

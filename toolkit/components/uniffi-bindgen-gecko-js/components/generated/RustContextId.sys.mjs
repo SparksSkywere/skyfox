@@ -148,25 +148,21 @@ export class ContextIdComponent extends ContextIdComponentInterface {
      * If no creation timestamp is provided, the current time will be used.
      * @param {string} initContextId
      * @param {number} creationTimestampS
-     * @param {boolean} runningInTestAutomation
      * @param {ContextIdCallback} callback
      * @returns {ContextIdComponent}
      */
     static init(
         initContextId, 
         creationTimestampS, 
-        runningInTestAutomation, 
         callback) {
        
         FfiConverterString.checkType(initContextId);
         FfiConverterInt64.checkType(creationTimestampS);
-        FfiConverterBoolean.checkType(runningInTestAutomation);
         FfiConverterTypeContextIdCallback.checkType(callback);
         const result = UniFFIScaffolding.callSync(
-            168, // uniffi_context_id_fn_constructor_contextidcomponent_new
+            171, // uniffi_context_id_fn_constructor_contextidcomponent_new
             FfiConverterString.lower(initContextId),
             FfiConverterInt64.lower(creationTimestampS),
-            FfiConverterBoolean.lower(runningInTestAutomation),
             FfiConverterTypeContextIdCallback.lower(callback),
         )
         return handleRustResult(
@@ -182,7 +178,7 @@ export class ContextIdComponent extends ContextIdComponentInterface {
     async forceRotation() {
        
         const result = await UniFFIScaffolding.callAsyncWrapper(
-            169, // uniffi_context_id_fn_method_contextidcomponent_force_rotation
+            172, // uniffi_context_id_fn_method_contextidcomponent_force_rotation
             FfiConverterTypeContextIDComponent.lowerReceiver(this),
         )
         return handleRustResult(
@@ -202,7 +198,7 @@ export class ContextIdComponent extends ContextIdComponentInterface {
        
         FfiConverterUInt8.checkType(rotationDaysInS);
         const result = await UniFFIScaffolding.callAsyncWrapper(
-            170, // uniffi_context_id_fn_method_contextidcomponent_request
+            173, // uniffi_context_id_fn_method_contextidcomponent_request
             FfiConverterTypeContextIDComponent.lowerReceiver(this),
             FfiConverterUInt8.lower(rotationDaysInS),
         )
@@ -220,7 +216,7 @@ export class ContextIdComponent extends ContextIdComponentInterface {
     async unsetCallback() {
        
         const result = await UniFFIScaffolding.callAsyncWrapper(
-            171, // uniffi_context_id_fn_method_contextidcomponent_unset_callback
+            174, // uniffi_context_id_fn_method_contextidcomponent_unset_callback
             FfiConverterTypeContextIDComponent.lowerReceiver(this),
         )
         return handleRustResult(
@@ -349,5 +345,3 @@ const uniffiCallbackHandlerContextIdCallback = new UniFFICallbackHandler(
 
 // Allow the shutdown-related functionality to be tested in the unit tests
 UnitTestObjs.uniffiCallbackHandlerContextIdCallback = uniffiCallbackHandlerContextIdCallback;
-
-

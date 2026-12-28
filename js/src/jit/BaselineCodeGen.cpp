@@ -4039,10 +4039,8 @@ void BaselineCompilerCodeGen::getEnvironmentCoordinateObject(Register reg) {
   EnvironmentCoordinate ec(handler.pc());
 
   masm.loadPtr(frame.addressOfEnvironmentChain(), reg);
-  for (unsigned i = ec.hops(); i; i--) {
-    masm.unboxObject(
-        Address(reg, EnvironmentObject::offsetOfEnclosingEnvironment()), reg);
-  }
+  masm.unboxObjectChain(reg, EnvironmentObject::offsetOfEnclosingEnvironment(),
+                        ec.hops());
 }
 
 template <>
@@ -6144,11 +6142,8 @@ bool BaselineCompilerCodeGen::emit_EnvCallee() {
   Register scratch = R0.scratchReg();
 
   masm.loadPtr(frame.addressOfEnvironmentChain(), scratch);
-  for (unsigned i = 0; i < numHops; i++) {
-    Address nextAddr(scratch,
-                     EnvironmentObject::offsetOfEnclosingEnvironment());
-    masm.unboxObject(nextAddr, scratch);
-  }
+  masm.unboxObjectChain(
+      scratch, EnvironmentObject::offsetOfEnclosingEnvironment(), numHops);
 
   masm.loadValue(Address(scratch, CallObject::offsetOfCallee()), R0);
   frame.push(R0);
@@ -7573,7 +7568,7 @@ bool BaselineInterpreterGenerator::generate(JSContext* cx,
         return false;
       }
 
-      code->setHasBytecodeMap();
+      code->setHasBytecodeMapUnlocked();
     }
 
     // Patch loads now that we know the tableswitch base address.

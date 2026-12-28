@@ -27,6 +27,8 @@ const SELECTABLE_ELEMENT_SELECTOR = "[role=button], [selectable], a";
 const KEYBOARD_SELECTABLE_ELEMENT_SELECTOR =
   '[role=button]:not([keyboard-inaccessible]):not([aria-disabled="true"]), [selectable], a';
 
+const ACORN_ICON_REGEX = /^chrome:\/\/(?!activity-stream\/)/;
+
 const RESULT_MENU_COMMANDS = {
   DISMISS: "dismiss",
   HELP: "help",
@@ -398,7 +400,8 @@ export class UrlbarView {
         }
         if (
           result.source == UrlbarShared.RESULT_SOURCE.OTHER_LOCAL &&
-          result.heuristic
+          (result.heuristic ||
+            result.providerName == "UrlbarProviderSearchModeUrl")
         ) {
           return "visiturl";
         }
@@ -1295,7 +1298,7 @@ export class UrlbarView {
   #l10nCache;
   /** @type {?SelectableElement} */
   #mousedownSelectedElement;
-  /** @type {?object} */
+  /** @type {?WeakKey} */
   #openPanelInstance = null;
   #oneOffSearchButtons;
   #overflowObserver;
@@ -2065,6 +2068,13 @@ export class UrlbarView {
     noWrap.appendChild(tagsContainer);
     item._elements.set("tagsContainer", tagsContainer);
 
+    if (UrlbarPrefs.get("uiImprovements2098337.featureGate")) {
+      let subtitle = document.createElement("span");
+      subtitle.classList.add("urlbarView-subtitle", "urlbarView-overflowable");
+      noWrap.appendChild(subtitle);
+      item._elements.set("subtitle", subtitle);
+    }
+
     let titleSeparator = document.createElement("span");
     titleSeparator.className = "urlbarView-title-separator";
     noWrap.appendChild(titleSeparator);
@@ -2105,10 +2115,24 @@ export class UrlbarView {
 
     let url = document.createElement("span");
     url.className = "urlbarView-url";
-    bodyTop.appendChild(url);
     item._elements.set("url", url);
 
-    this.#createExplanation(bodyTop, item);
+    if (UrlbarPrefs.get("uiImprovements2098337.featureGate")) {
+      let secondary = document.createElement("span");
+      secondary.className = "urlbarView-row-body-top-secondary";
+      bodyTop.appendChild(secondary);
+
+      let reason = document.createElement("span");
+      reason.className = "urlbarView-reason";
+      secondary.appendChild(reason);
+      item._elements.set("reason", reason);
+
+      secondary.appendChild(url);
+      this.#createExplanation(secondary, item);
+    } else {
+      bodyTop.appendChild(url);
+      this.#createExplanation(bodyTop, item);
+    }
 
     let description = document.createElement("div");
     description.classList.add("urlbarView-row-body-description");
@@ -2163,7 +2187,7 @@ export class UrlbarView {
     item._elements.set("subtitleSeparator", subtitleSeparator);
 
     let subtitle = document.createElement("span");
-    subtitle.className = "urlbarView-subtitle";
+    subtitle.className = "urlbarView-bottom-url-subtitle";
     noWrap.appendChild(subtitle);
     item._elements.set("subtitle", subtitle);
 
@@ -2693,6 +2717,25 @@ export class UrlbarView {
       }
     }
 
+    let subtitle = item._elements.get("subtitle");
+    if (subtitle) {
+      if (result.payload.subtitleL10n) {
+        this.#l10nCache.setElementL10n(subtitle, result.payload.subtitleL10n);
+      } else {
+        this.#l10nCache.removeElementL10n(subtitle);
+        subtitle.textContent = result.payload.subtitle ?? "";
+      }
+    }
+
+    let reason = item._elements.get("reason");
+    if (reason) {
+      if (result.payload.reasonL10n) {
+        this.#l10nCache.setElementL10n(reason, result.payload.reasonL10n);
+      } else {
+        this.#l10nCache.removeElementL10n(reason);
+      }
+    }
+
     let action = item._elements.get("action");
     let actionSetter = null;
     let isVisitAction = false;
@@ -2808,7 +2851,8 @@ export class UrlbarView {
           isVisitAction = true;
         } else if (
           (result.providerName != "UrlbarProviderQuickSuggest" ||
-            result.payload.shouldShowUrl) &&
+            result.payload.shouldShowUrl ||
+            result.showUrlOnHover) &&
           !result.payload.providesSearchMode
         ) {
           setURL = true;
@@ -2843,6 +2887,8 @@ export class UrlbarView {
     }
 
     item.toggleAttribute("has-url", setURL);
+    item.toggleAttribute("show-url-on-hover", result.showUrlOnHover);
+    item.toggleAttribute("has-reason", !!result.payload.reasonL10n);
     let url = item._elements.get("url");
     if (setURL) {
       let { value: displayedUrl, highlights } =
@@ -3012,7 +3058,7 @@ export class UrlbarView {
     let icon = item._content.querySelector(":scope > .urlbarView-favicon");
     item.toggleAttribute(
       "acorn-icon",
-      !!icon?.getAttribute("src")?.startsWith("chrome://")
+      ACORN_ICON_REGEX.test(icon?.getAttribute("src") ?? "")
     );
   }
 
@@ -3292,7 +3338,7 @@ export class UrlbarView {
   #updateIconForResult(item, favicon, result, iconOverride = null) {
     let src = this.#iconForResult(result, iconOverride);
     favicon.src = src;
-    item.toggleAttribute("acorn-icon", src.startsWith("chrome://"));
+    item.toggleAttribute("acorn-icon", ACORN_ICON_REGEX.test(src));
   }
 
   /**
@@ -3342,7 +3388,13 @@ export class UrlbarView {
       return { id: "urlbar-group-shortcuts" };
     }
 
-    if (!this.#queryContext?.searchString || row.result.heuristic) {
+    if (
+      !this.#queryContext?.searchString ||
+      row.result.heuristic ||
+      // The result to visit a URL typed in search mode goes with the heuristic
+      // search for it.
+      row.result.providerName == "UrlbarProviderSearchModeUrl"
+    ) {
       return null;
     }
 

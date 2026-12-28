@@ -176,6 +176,12 @@ class SessionControlInteractorTest {
     }
 
     @Test
+    fun `WHEN onSportsWidgetFullCalendarClicked is called THEN handleSportsWidgetFullCalendarClicked is called`() {
+        interactor.onSportsWidgetFullCalendarClicked()
+        verify { sportsWidgetController.handleSportsWidgetFullCalendarClicked() }
+    }
+
+    @Test
     fun `WHEN onSportsWidgetShown is called THEN handleSportsWidgetShown is called`() {
         interactor.onSportsWidgetShown()
         verify { sportsWidgetController.handleSportsWidgetShown() }
@@ -187,6 +193,18 @@ class SessionControlInteractorTest {
         verify {
             sportsWidgetController.handleSportsWidgetRefreshClicked(LiveMatchRefreshSource.LIVE_MATCH_CARD_ERROR_BUTTON)
         }
+    }
+
+    @Test
+    fun `WHEN onSportsWidgetGetStartedClicked is called THEN handleSportsWidgetGetStartedClicked is called`() {
+        interactor.onSportsWidgetGetStartedClicked()
+        verify { sportsWidgetController.handleSportsWidgetGetStartedClicked() }
+    }
+
+    @Test
+    fun `WHEN onSportsWidgetCloseClicked is called THEN handleSportsWidgetOnboardingCloseClicked is called`() {
+        interactor.onSportsWidgetOnboardingCloseClicked()
+        verify { sportsWidgetController.handleSportsWidgetOnboardingCloseClicked() }
     }
 
     @Test
@@ -331,5 +349,12 @@ class SessionControlInteractorTest {
         interactor.onPrivacyReportTapped()
 
         verify { trackingProtectionController.handleProtectionStatusPillClicked() }
+    }
+
+    @Test
+    fun `WHEN the privacy report is removed THEN tracking protection controller handles the action`() {
+        interactor.onPrivacyReportRemoved()
+
+        verify { trackingProtectionController.handleProtectionStatusPillRemoved() }
     }
 }

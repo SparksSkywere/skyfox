@@ -1734,6 +1734,7 @@ void LIRGenerator::visitTypeOf(MTypeOf* ins) {
   if (opd->type() == MIRType::Object) {
     auto* lir = new (alloc()) LTypeOfO(useRegister(opd));
     define(lir, ins);
+    assignSafepointForLiveRegs(lir);
     return;
   }
 
@@ -1741,6 +1742,7 @@ void LIRGenerator::visitTypeOf(MTypeOf* ins) {
 
   LTypeOfV* lir = new (alloc()) LTypeOfV(useBox(opd), tempToUnbox());
   define(lir, ins);
+  assignSafepointForLiveRegs(lir);
 }
 
 void LIRGenerator::visitTypeOfName(MTypeOfName* ins) {
@@ -1764,10 +1766,12 @@ void LIRGenerator::visitTypeOfIs(MTypeOfIs* ins) {
       if (input->type() == MIRType::Object) {
         auto* lir = new (alloc()) LTypeOfIsNonPrimitiveO(useRegister(input));
         define(lir, ins);
+        assignSafepointForLiveRegs(lir);
       } else {
         auto* lir =
             new (alloc()) LTypeOfIsNonPrimitiveV(useBox(input), tempToUnbox());
         define(lir, ins);
+        assignSafepointForLiveRegs(lir);
       }
       return;
     }
@@ -2752,7 +2756,7 @@ void LIRGenerator::visitMod(MMod* ins) {
     LModD* lir = new (alloc())
         LModD(useRegister(ins->lhs()), useRegister(ins->rhs()), temp(), temp());
 
-    assignSafepoint(lir, ins);
+    assignSafepointForLiveRegs(lir);
     define(lir, ins);
     return;
   }
@@ -3293,7 +3297,7 @@ void LIRGenerator::visitStringIncludes(MStringIncludes* ins) {
       auto* lir = new (alloc()) LStringIncludesSIMD(useRegister(string), temp(),
                                                     temp(), tempDef, str);
       define(lir, ins);
-      assignSafepoint(lir, ins);
+      assignSafepointForLiveRegs(lir);
       return;
     }
   }
@@ -3323,7 +3327,7 @@ void LIRGenerator::visitStringIndexOf(MStringIndexOf* ins) {
       auto* lir = new (alloc())
           LStringIndexOfSIMD(useRegister(string), temp(), temp(), tempDef, str);
       define(lir, ins);
-      assignSafepoint(lir, ins);
+      assignSafepointForLiveRegs(lir);
       return;
     }
   }
@@ -3613,7 +3617,7 @@ void LIRGenerator::visitToFloat16(MToFloat16* convert) {
       define(lir, convert);
 
       if (!MacroAssembler::SupportsFloat64To16()) {
-        assignSafepoint(lir, convert);
+        assignSafepointForLiveRegs(lir);
       }
       break;
     }
@@ -3638,7 +3642,7 @@ void LIRGenerator::visitToFloat16(MToFloat16* convert) {
       define(lir, convert);
 
       if (!MacroAssembler::SupportsFloat32To16()) {
-        assignSafepoint(lir, convert);
+        assignSafepointForLiveRegs(lir);
       }
       break;
     }
@@ -3656,7 +3660,7 @@ void LIRGenerator::visitToFloat16(MToFloat16* convert) {
         auto* lir =
             new (alloc()) LDoubleToFloat16(useRegisterAtStart(opd), temp());
         define(lir, convert);
-        assignSafepoint(lir, convert);
+        assignSafepointForLiveRegs(lir);
       }
       break;
     }
@@ -3672,7 +3676,7 @@ void LIRGenerator::visitToFloat16(MToFloat16* convert) {
       define(lir, convert);
 
       if (!MacroAssembler::SupportsFloat32To16()) {
-        assignSafepoint(lir, convert);
+        assignSafepointForLiveRegs(lir);
       }
       break;
     }
@@ -3929,27 +3933,6 @@ void LIRGenerator::visitAdjustDataViewLength(MAdjustDataViewLength* ins) {
   auto* lir = new (alloc()) LAdjustDataViewLength(useRegisterAtStart(input));
   assignSnapshot(lir, ins->bailoutKind());
   defineReuseInput(lir, ins, 0);
-}
-
-void LIRGenerator::visitToBigInt(MToBigInt* ins) {
-  MDefinition* opd = ins->input();
-
-  switch (opd->type()) {
-    case MIRType::Value: {
-      auto* lir = new (alloc()) LValueToBigInt(useBox(opd));
-      assignSnapshot(lir, ins->bailoutKind());
-      define(lir, ins);
-      assignSafepoint(lir, ins);
-      break;
-    }
-
-    case MIRType::BigInt:
-      redefine(ins, opd);
-      break;
-
-    default:
-      MOZ_CRASH("unexpected type");
-  }
 }
 
 void LIRGenerator::visitToInt64(MToInt64* ins) {
@@ -4216,6 +4199,37 @@ void LIRGenerator::visitRegExpSearcher(MRegExpSearcher* ins) {
   defineReturn(lir, ins);
   assignSafepoint(lir, ins);
 }
+
+#ifdef NIGHTLY_BUILD
+void LIRGenerator::visitRegExpGlobalSearcher(MRegExpGlobalSearcher* ins) {
+  MOZ_ASSERT(ins->regexp()->type() == MIRType::Object);
+  MOZ_ASSERT(ins->string()->type() == MIRType::String);
+  MOZ_ASSERT(ins->lastIndex()->type() == MIRType::Int32);
+  MOZ_ASSERT(ins->useGlobalModeCache()->type() == MIRType::Boolean);
+
+  LRegExpGlobalSearcher* lir = new (alloc()) LRegExpGlobalSearcher(
+      useFixedAtStart(ins->regexp(), RegExpSearcherRegExpReg),
+      useFixedAtStart(ins->string(), RegExpSearcherStringReg),
+      useFixedAtStart(ins->lastIndex(), RegExpSearcherLastIndexReg),
+      useFixedAtStart(ins->useGlobalModeCache(), RegExpUseGlobalModeCacheReg));
+  defineReturn(lir, ins);
+  assignSafepoint(lir, ins);
+}
+
+void LIRGenerator::visitMaybeAcquireGlobalRegExpCache(
+    MMaybeAcquireGlobalRegExpCache* ins) {
+  MOZ_ASSERT(ins->flags()->type() == MIRType::Int32);
+
+  auto* lir = new (alloc())
+      LMaybeAcquireGlobalRegExpCache(useRegister(ins->flags()), temp());
+  define(lir, ins);
+}
+
+void LIRGenerator::visitRegExpReleaseGlobalCache(
+    MRegExpReleaseGlobalCache* ins) {
+  add(new (alloc()) LRegExpReleaseGlobalCache(temp()), ins);
+}
+#endif
 
 void LIRGenerator::visitRegExpSearcherLastLimit(MRegExpSearcherLastLimit* ins) {
   auto* lir = new (alloc()) LRegExpSearcherLastLimit(temp());
@@ -4515,7 +4529,7 @@ void LIRGenerator::visitPostWriteBarrier(MPostWriteBarrier* ins) {
       LPostWriteBarrierO* lir = new (alloc()) LPostWriteBarrierO(
           useRegisterOrConstant(ins->object()), useRegister(ins->value()), tmp);
       add(lir, ins);
-      assignSafepoint(lir, ins);
+      assignSafepointForLiveRegs(lir);
       break;
     }
     case MIRType::String: {
@@ -4524,7 +4538,7 @@ void LIRGenerator::visitPostWriteBarrier(MPostWriteBarrier* ins) {
       LPostWriteBarrierS* lir = new (alloc()) LPostWriteBarrierS(
           useRegisterOrConstant(ins->object()), useRegister(ins->value()), tmp);
       add(lir, ins);
-      assignSafepoint(lir, ins);
+      assignSafepointForLiveRegs(lir);
       break;
     }
     case MIRType::BigInt: {
@@ -4533,7 +4547,7 @@ void LIRGenerator::visitPostWriteBarrier(MPostWriteBarrier* ins) {
       auto* lir = new (alloc()) LPostWriteBarrierBI(
           useRegisterOrConstant(ins->object()), useRegister(ins->value()), tmp);
       add(lir, ins);
-      assignSafepoint(lir, ins);
+      assignSafepointForLiveRegs(lir);
       break;
     }
     case MIRType::Value: {
@@ -4542,7 +4556,7 @@ void LIRGenerator::visitPostWriteBarrier(MPostWriteBarrier* ins) {
       LPostWriteBarrierV* lir = new (alloc()) LPostWriteBarrierV(
           useRegisterOrConstant(ins->object()), useBox(ins->value()), tmp);
       add(lir, ins);
-      assignSafepoint(lir, ins);
+      assignSafepointForLiveRegs(lir);
       break;
     }
     default:
@@ -4566,7 +4580,7 @@ void LIRGenerator::visitPostWriteElementBarrier(MPostWriteElementBarrier* ins) {
           useRegisterOrConstant(ins->object()), useRegister(ins->value()),
           useRegister(ins->index()), tmp);
       add(lir, ins);
-      assignSafepoint(lir, ins);
+      assignSafepointForLiveRegs(lir);
       break;
     }
     case MIRType::String: {
@@ -4576,7 +4590,7 @@ void LIRGenerator::visitPostWriteElementBarrier(MPostWriteElementBarrier* ins) {
           useRegisterOrConstant(ins->object()), useRegister(ins->value()),
           useRegister(ins->index()), tmp);
       add(lir, ins);
-      assignSafepoint(lir, ins);
+      assignSafepointForLiveRegs(lir);
       break;
     }
     case MIRType::BigInt: {
@@ -4586,7 +4600,7 @@ void LIRGenerator::visitPostWriteElementBarrier(MPostWriteElementBarrier* ins) {
           useRegisterOrConstant(ins->object()), useRegister(ins->value()),
           useRegister(ins->index()), tmp);
       add(lir, ins);
-      assignSafepoint(lir, ins);
+      assignSafepointForLiveRegs(lir);
       break;
     }
     case MIRType::Value: {
@@ -4596,7 +4610,7 @@ void LIRGenerator::visitPostWriteElementBarrier(MPostWriteElementBarrier* ins) {
           useRegisterOrConstant(ins->object()), useRegister(ins->index()),
           useBox(ins->value()), tmp);
       add(lir, ins);
-      assignSafepoint(lir, ins);
+      assignSafepointForLiveRegs(lir);
       break;
     }
     default:
@@ -4646,6 +4660,7 @@ void LIRGenerator::visitGetNextEntryForIterator(MGetNextEntryForIterator* ins) {
                                                     useRegister(ins->result()),
                                                     temp(), temp(), temp());
   define(lir, ins);
+  assignSafepointForLiveRegs(lir);
 }
 
 void LIRGenerator::visitArrayBufferByteLength(MArrayBufferByteLength* ins) {
@@ -5067,7 +5082,7 @@ void LIRGenerator::visitStoreElementHole(MStoreElementHole* ins) {
           object, elements, index, useBox(ins->value()), temp());
       assignSnapshot(lir, ins->bailoutKind());
       add(lir, ins);
-      assignSafepoint(lir, ins);
+      assignSafepointForLiveRegs(lir);
       break;
     }
     default: {
@@ -5076,7 +5091,7 @@ void LIRGenerator::visitStoreElementHole(MStoreElementHole* ins) {
           LStoreElementHoleT(object, elements, index, value, temp());
       assignSnapshot(lir, ins->bailoutKind());
       add(lir, ins);
-      assignSafepoint(lir, ins);
+      assignSafepointForLiveRegs(lir);
       break;
     }
   }
@@ -5101,7 +5116,7 @@ void LIRGenerator::visitArrayPopShift(MArrayPopShift* ins) {
   defineBox(lir, ins);
 
   if (ins->mode() == MArrayPopShift::Shift) {
-    assignSafepoint(lir, ins);
+    assignSafepointForLiveRegs(lir);
   }
 }
 
@@ -5119,7 +5134,7 @@ void LIRGenerator::visitArrayPush(MArrayPush* ins) {
   // We will bailout before pushing if the length would overflow INT32_MAX.
   assignSnapshot(lir, ins->bailoutKind());
   define(lir, ins);
-  assignSafepoint(lir, ins);
+  assignSafepointForLiveRegs(lir);
 }
 
 void LIRGenerator::visitArraySlice(MArraySlice* ins) {
@@ -5286,7 +5301,7 @@ void LIRGenerator::visitLoadUnboxedScalar(MLoadUnboxedScalar* ins) {
   define(lir, ins);
 
   if (MacroAssembler::LoadRequiresCall(ins->storageType())) {
-    assignSafepoint(lir, ins);
+    assignSafepointForLiveRegs(lir);
   }
 
   if (!sync.isNone()) {
@@ -5343,7 +5358,7 @@ void LIRGenerator::visitLoadDataViewElement(MLoadDataViewElement* ins) {
   }
   define(lir, ins);
   if (MacroAssembler::LoadRequiresCall(ins->storageType())) {
-    assignSafepoint(lir, ins);
+    assignSafepointForLiveRegs(lir);
   }
 }
 
@@ -5404,7 +5419,7 @@ void LIRGenerator::visitLoadTypedArrayElementHole(
     defineBox(lir, ins);
 
     if (MacroAssembler::LoadRequiresCall(ins->arrayType())) {
-      assignSafepoint(lir, ins);
+      assignSafepointForLiveRegs(lir);
     }
   } else {
 #ifdef JS_CODEGEN_X86
@@ -5485,7 +5500,7 @@ void LIRGenerator::visitStoreUnboxedScalar(MStoreUnboxedScalar* ins) {
   add(lir, ins);
 
   if (MacroAssembler::StoreRequiresCall(ins->writeType())) {
-    assignSafepoint(lir, ins);
+    assignSafepointForLiveRegs(lir);
   }
 
   if (!sync.isNone()) {
@@ -5549,7 +5564,7 @@ void LIRGenerator::visitStoreDataViewElement(MStoreDataViewElement* ins) {
   add(lir, ins);
 
   if (MacroAssembler::StoreRequiresCall(ins->writeType())) {
-    assignSafepoint(lir, ins);
+    assignSafepointForLiveRegs(lir);
   }
 }
 
@@ -5605,7 +5620,7 @@ void LIRGenerator::visitStoreTypedArrayElementHole(
   add(lir, ins);
 
   if (MacroAssembler::StoreRequiresCall(ins->arrayType())) {
-    assignSafepoint(lir, ins);
+    assignSafepointForLiveRegs(lir);
   }
 }
 
@@ -5659,6 +5674,16 @@ void LIRGenerator::visitLoadFixedSlotFromOffset(MLoadFixedSlotFromOffset* ins) {
   defineBox(lir, ins);
 }
 
+// Loading a number needs a register for the boxed Value, except where the tag
+// can be tested in memory.
+static bool LoadAndUnboxNeedsTemp(MIRType type) {
+#ifdef JS_CODEGEN_X64
+  return false;
+#else
+  return type == MIRType::Double;
+#endif
+}
+
 void LIRGenerator::visitLoadFixedSlotAndUnbox(MLoadFixedSlotAndUnbox* ins) {
   MDefinition* obj = ins->object();
   MOZ_ASSERT(obj->type() == MIRType::Object);
@@ -5672,7 +5697,7 @@ void LIRGenerator::visitLoadFixedSlotAndUnbox(MLoadFixedSlotAndUnbox* ins) {
     define(lir, ins);
     assignSafepoint(lir, ins);
   } else {
-    LInt64Definition temp0 = ins->type() == MIRType::Double
+    LInt64Definition temp0 = LoadAndUnboxNeedsTemp(ins->type())
                                  ? tempInt64()
                                  : LInt64Definition::BogusTemp();
 
@@ -5698,7 +5723,7 @@ void LIRGenerator::visitLoadDynamicSlotAndUnbox(MLoadDynamicSlotAndUnbox* ins) {
     define(lir, ins);
     assignSafepoint(lir, ins);
   } else {
-    LInt64Definition temp0 = ins->type() == MIRType::Double
+    LInt64Definition temp0 = LoadAndUnboxNeedsTemp(ins->type())
                                  ? tempInt64()
                                  : LInt64Definition::BogusTemp();
     auto* lir = new (alloc())
@@ -5716,7 +5741,7 @@ void LIRGenerator::visitLoadElementAndUnbox(MLoadElementAndUnbox* ins) {
   MOZ_ASSERT(elements->type() == MIRType::Elements);
   MOZ_ASSERT(index->type() == MIRType::Int32);
 
-  LInt64Definition temp0 = ins->type() == MIRType::Double
+  LInt64Definition temp0 = LoadAndUnboxNeedsTemp(ins->type())
                                ? tempInt64()
                                : LInt64Definition::BogusTemp();
 
@@ -5735,7 +5760,7 @@ void LIRGenerator::visitAddAndStoreSlot(MAddAndStoreSlot* ins) {
     auto* lir = new (alloc()) LAddAndStoreSlotPreserveWrapper(
         useRegister(ins->object()), useBox(ins->value()), temp(), temp());
     add(lir, ins);
-    assignSafepoint(lir, ins);
+    assignSafepointForLiveRegs(lir);
   } else {
     LDefinition maybeTemp = LDefinition::BogusTemp();
     if (ins->kind() != MAddAndStoreSlot::Kind::FixedSlot) {
@@ -5904,7 +5929,7 @@ void LIRGenerator::visitGuardSpecificAtom(MGuardSpecificAtom* ins) {
   assignSnapshot(guard, ins->bailoutKind());
   add(guard, ins);
   redefine(ins, ins->str());
-  assignSafepoint(guard, ins);
+  assignSafepointForLiveRegs(guard);
 }
 
 void LIRGenerator::visitGuardSpecificSymbol(MGuardSpecificSymbol* ins) {
@@ -5926,7 +5951,7 @@ void LIRGenerator::visitGuardStringToIndex(MGuardStringToIndex* ins) {
   auto* guard = new (alloc()) LGuardStringToIndex(useRegister(ins->string()));
   assignSnapshot(guard, ins->bailoutKind());
   define(guard, ins);
-  assignSafepoint(guard, ins);
+  assignSafepointForLiveRegs(guard);
 }
 
 void LIRGenerator::visitGuardStringToInt32(MGuardStringToInt32* ins) {
@@ -5935,7 +5960,7 @@ void LIRGenerator::visitGuardStringToInt32(MGuardStringToInt32* ins) {
       new (alloc()) LGuardStringToInt32(useRegister(ins->string()), temp());
   assignSnapshot(guard, ins->bailoutKind());
   define(guard, ins);
-  assignSafepoint(guard, ins);
+  assignSafepointForLiveRegs(guard);
 }
 
 void LIRGenerator::visitGuardStringToDouble(MGuardStringToDouble* ins) {
@@ -5944,7 +5969,7 @@ void LIRGenerator::visitGuardStringToDouble(MGuardStringToDouble* ins) {
       LGuardStringToDouble(useRegister(ins->string()), temp(), temp());
   assignSnapshot(guard, ins->bailoutKind());
   define(guard, ins);
-  assignSafepoint(guard, ins);
+  assignSafepointForLiveRegs(guard);
 }
 
 void LIRGenerator::visitGuardNoDenseElements(MGuardNoDenseElements* ins) {
@@ -6489,6 +6514,7 @@ void LIRGenerator::visitStoreSlotByIteratorIndex(
       useRegister(ins->object()), useRegister(ins->iterator()),
       useBox(ins->value()), temp(), temp());
   add(lir, ins);
+  assignSafepointForLiveRegs(lir);
 }
 
 void LIRGenerator::visitLoadSlotByIteratorIndexIndexed(
@@ -6505,6 +6531,7 @@ void LIRGenerator::visitStoreSlotByIteratorIndexIndexed(
       useRegister(ins->object()), useRegister(ins->iterator()),
       useRegister(ins->index()), useBox(ins->value()), temp(), temp());
   add(lir, ins);
+  assignSafepointForLiveRegs(lir);
 }
 
 void LIRGenerator::visitIteratorHasIndices(MIteratorHasIndices* ins) {
@@ -6822,17 +6849,23 @@ void LIRGenerator::visitIsCallable(MIsCallable* ins) {
   MOZ_ASSERT(ins->type() == MIRType::Boolean);
 
   if (ins->object()->type() == MIRType::Object) {
-    define(new (alloc()) LIsCallableO(useRegister(ins->object())), ins);
+    auto* lir = new (alloc()) LIsCallableO(useRegister(ins->object()));
+    define(lir, ins);
+    assignSafepointForLiveRegs(lir);
   } else {
     MOZ_ASSERT(ins->object()->type() == MIRType::Value);
-    define(new (alloc()) LIsCallableV(useBox(ins->object()), temp()), ins);
+    auto* lir = new (alloc()) LIsCallableV(useBox(ins->object()), temp());
+    define(lir, ins);
+    assignSafepointForLiveRegs(lir);
   }
 }
 
 void LIRGenerator::visitIsConstructor(MIsConstructor* ins) {
   MOZ_ASSERT(ins->object()->type() == MIRType::Object);
   MOZ_ASSERT(ins->type() == MIRType::Boolean);
-  define(new (alloc()) LIsConstructor(useRegister(ins->object())), ins);
+  auto* lir = new (alloc()) LIsConstructor(useRegister(ins->object()));
+  define(lir, ins);
+  assignSafepointForLiveRegs(lir);
 }
 
 void LIRGenerator::visitIsCrossRealmArrayConstructor(
@@ -7621,8 +7654,7 @@ void LIRGenerator::visitWasmResumeBarrier(MWasmResumeBarrier* ins) {
 }
 
 void LIRGenerator::visitWasmPrepareResume(MWasmPrepareResume* ins) {
-  auto* lir = new (alloc())
-      LWasmPrepareResume(useRegister(ins->cont()), temp(), temp());
+  auto* lir = new (alloc()) LWasmPrepareResume(useRegister(ins->cont()));
   define(lir, ins);
 }
 
@@ -7637,6 +7669,12 @@ void LIRGenerator::visitWasmResume(MWasmResume* ins) {
 
   add(lir, ins);
   assignWasmSafepoint(lir);
+}
+
+void LIRGenerator::visitWasmFinishContBind(MWasmFinishContBind* ins) {
+  auto* lir = new (alloc()) LWasmFinishContBind(
+      useRegister(ins->inputCont()), useRegister(ins->outputCont()), temp());
+  add(lir, ins);
 }
 #endif  // ENABLE_WASM_JSPI
 
@@ -8512,7 +8550,7 @@ void LIRGenerator::visitDateFillLocalTimeSlots(MDateFillLocalTimeSlots* ins) {
   auto* lir =
       new (alloc()) LDateFillLocalTimeSlots(useRegister(ins->date()), temp());
   add(lir, ins);
-  assignSafepoint(lir, ins);
+  assignSafepointForLiveRegs(lir);
 }
 
 void LIRGenerator::visitDateHoursFromSecondsIntoYear(
@@ -8554,7 +8592,7 @@ void LIRGenerator::visitTimeClip(MTimeClip* ins) {
   } else {
     auto* lir = new (alloc()) LTimeClipCall(useRegister(ins->input()), temp());
     define(lir, ins);
-    assignSafepoint(lir, ins);
+    assignSafepointForLiveRegs(lir);
   }
 }
 

@@ -41,8 +41,8 @@ import mozilla.components.compose.base.textfield.TextField
 import mozilla.components.compose.base.textfield.rememberSyncedTextFieldState
 import mozilla.components.compose.base.theme.PreviewThemeProvider
 import mozilla.components.compose.base.theme.Theme
-import mozilla.components.support.ktx.util.URLStringUtils.isHttpOrHttps
-import mozilla.components.support.ktx.util.URLStringUtils.isValidHost
+import mozilla.components.support.ktx.util.UrlStringUtils.isHttpOrHttps
+import mozilla.components.support.ktx.util.UrlStringUtils.isValidHost
 import mozilla.components.ui.icons.R as iconsR
 import org.mozilla.fenix.R
 import org.mozilla.fenix.theme.FirefoxTheme
@@ -64,9 +64,9 @@ internal fun AddLoginScreen(store: LoginsStore) {
         ) {
             Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static200))
             AddLoginHost(store = store)
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static100))
             AddLoginUsername(store = store)
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static100))
             AddLoginPassword(store = store)
         }
     }
@@ -166,7 +166,7 @@ private fun AddLoginHost(store: LoginsStore) {
     )
 
     if ((host.isEmpty() || isValidHost(host)) && !isHttpOrHttps(host)) {
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static50))
 
         Text(
             text = stringResource(R.string.add_login_hostname_invalid_text_3),

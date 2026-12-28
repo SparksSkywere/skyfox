@@ -750,7 +750,10 @@ class Editor extends PureComponent {
     let mode;
     if (selectedSource.isStyleSheet) {
       mode = SourceEditor.modes.css;
-    } else if (selectedSource.isHTML) {
+    } else if (
+      selectedSource.isHTML ||
+      selectedSource.isNonFrameTargetInlineSource
+    ) {
       mode = SourceEditor.modes.html;
     } else if (isVueSingleFileComponent(selectedSourceTextContent.value)) {
       mode = SourceEditor.modes.vue;
@@ -762,8 +765,12 @@ class Editor extends PureComponent {
       mode,
     });
     const isReadOnly =
+      // Non-stylesheet sources are always readonly, as we don't support editing them yet.
       !selectedSource.isStyleSheet ||
-      (selectedSource.isOriginal && !selectedSource.isPrettyPrinted);
+      // Sourcemapped original stylesheets are read-only
+      (selectedSource.isOriginal && !selectedSource.isPrettyPrinted) ||
+      // User agent stylesheets are read-only.
+      selectedSource.isSystem;
     await editor.setReadOnly(isReadOnly);
   }
 

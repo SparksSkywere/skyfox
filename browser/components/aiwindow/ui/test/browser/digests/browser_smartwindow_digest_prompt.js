@@ -6,9 +6,10 @@
 const { DigestManager } = ChromeUtils.importESModule(
   "moz-src:///browser/components/aiwindow/models/memories/digests/DigestManager.sys.mjs"
 );
-const { DIGEST_HIGHLIGHT_CLEARED, DigestActivity } = ChromeUtils.importESModule(
-  "moz-src:///browser/components/aiwindow/ui/modules/DigestActivity.sys.mjs"
-);
+const { DIGEST_DISMISSED, DIGEST_HIGHLIGHT_CLEARED, DigestActivity } =
+  ChromeUtils.importESModule(
+    "moz-src:///browser/components/aiwindow/ui/modules/DigestActivity.sys.mjs"
+  );
 const { DIGEST_STATUS, DIGEST_SCHEDULE_TYPE } = ChromeUtils.importESModule(
   "moz-src:///browser/components/aiwindow/models/memories/digests/DigestConstants.sys.mjs"
 );
@@ -21,10 +22,7 @@ const PROMPTS_PAGE =
  * @returns {Promise<{tab: MozTabbrowserTab, el: HTMLElement}>}
  */
 async function openPromptsPage(prompts) {
-  const tab = await BrowserTestUtils.openNewForegroundTab(
-    gBrowser,
-    PROMPTS_PAGE
-  );
+  const tab = await gTabs.open(PROMPTS_PAGE);
   const doc = tab.linkedBrowser.contentDocument;
   await tab.linkedBrowser.contentWindow.customElements.whenDefined(
     "smartwindow-prompts"
@@ -44,6 +42,8 @@ function isHighlighted(digestEl) {
     .querySelector(".sw-prompt-button")
     .classList.contains("sw-digest-highlighted");
 }
+
+const gTabs = useTabs();
 
 // A cleared highlight lasts the session, so each test gets its own digest id.
 let gDigestId;
@@ -89,18 +89,95 @@ async function clickDismissButton(tab, digestEl) {
   EventUtils.synthesizeMouseAtCenter(dismiss, {}, win);
 }
 
+/**
+ * Saves a digest, for tests where the pill reads it back from DigestManager.
+ *
+ * @param {object} [options]
+ * @param {boolean} [options.enabled] - Save it enabled, not suggested.
+ * @returns {Promise<object>} The saved digest.
+ */
+function storeDigest({ enabled = false } = {}) {
+  return DigestManager.createDigest(
+    {
+      memory_id: "mem.test",
+      title: "Morning News",
+      description: "News from this morning.",
+      schedule: { type: DIGEST_SCHEDULE_TYPE.ON_DEMAND },
+    },
+    { enableNow: enabled }
+  );
+}
+
+/**
+ * Right-clicks a digest pill and waits for its menu.
+ *
+ * @param {MozTabbrowserTab} tab
+ * @param {HTMLElement} digestEl
+ * @param {object} [eventOptions] - Extra options for the contextmenu event.
+ * @returns {Promise<HTMLElement[]>} The menu's items.
+ */
+async function openMenu(tab, digestEl, eventOptions = {}) {
+  const shown = BrowserTestUtils.waitForEvent(
+    digestEl,
+    "shown",
+    false,
+    e => e.target.localName == "smartwindow-panel-list"
+  );
+  EventUtils.synthesizeMouseAtCenter(
+    digestEl.querySelector(".sw-prompt-button"),
+    { type: "contextmenu", ...eventOptions },
+    tab.linkedBrowser.contentWindow
+  );
+  await shown;
+  return [
+    ...digestEl
+      .querySelector("smartwindow-panel-list")
+      .shadowRoot.querySelectorAll("panel-item"),
+  ];
+}
+
+/**
+ * Opens a digest pill's menu and clicks one of its items.
+ *
+ * @param {MozTabbrowserTab} tab
+ * @param {HTMLElement} digestEl
+ * @param {string} id - The item's ID, such as "edit".
+ */
+async function chooseMenuItem(tab, digestEl, id) {
+  const item = (await openMenu(tab, digestEl)).find(i => i.itemId === id);
+  EventUtils.synthesizeMouseAtCenter(item, {}, tab.linkedBrowser.contentWindow);
+}
+
+// The delete modal holds its dialog in a smartwindow-confirmation-modal.
+function dialogOf(modal) {
+  return modal.shadowRoot.querySelector("dialog") ?? modal.modal?.dialog;
+}
+
+/**
+ * Waits for a modal to be added to the page and open.
+ *
+ * @param {MozTabbrowserTab} tab
+ * @param {string} localName - The modal's element name.
+ * @returns {Promise<HTMLElement>} The modal.
+ */
+async function openedModal(tab, localName) {
+  const doc = tab.linkedBrowser.contentDocument;
+  const modal = await TestUtils.waitForCondition(
+    () => doc.querySelector(localName),
+    `${localName} is added to the page`
+  );
+  await TestUtils.waitForCondition(
+    () => dialogOf(modal)?.open,
+    `${localName} opens`
+  );
+  return modal;
+}
+
 describe("smartwindow-digest-prompt", () => {
   let tab, el, digestEl;
 
   beforeEach(() => {
     gDigestId = `catch-up-${Services.uuid.generateUUID()}`;
-  });
-
-  afterEach(() => {
-    if (tab) {
-      BrowserTestUtils.removeTab(tab);
-    }
-    tab = el = digestEl = null;
   });
 
   it("should render as a prompt button in the row", async () => {
@@ -128,7 +205,7 @@ describe("smartwindow-digest-prompt", () => {
     }));
     const win = tab.linkedBrowser.contentWindow;
     const button = digestEl.querySelector(".sw-prompt-button");
-    const label = button.shadowRoot.querySelector("label");
+    const title = digestEl.querySelector(".sw-digest-prompt-title");
 
     Assert.equal(
       win.getComputedStyle(button).whiteSpace,
@@ -136,7 +213,7 @@ describe("smartwindow-digest-prompt", () => {
       "The title should stay on one line"
     );
     Assert.equal(
-      win.getComputedStyle(label).textOverflow,
+      win.getComputedStyle(title).textOverflow,
       "ellipsis",
       "An overflowing title should end in an ellipsis"
     );
@@ -171,6 +248,63 @@ describe("smartwindow-digest-prompt", () => {
     );
   });
 
+  describe("delete button", () => {
+    beforeEach(async () => {
+      await deleteAllDigests();
+    });
+
+    afterEach(async () => {
+      await deleteAllDigests();
+    });
+
+    it("should show the delete icon on an enabled digest and open the confirmation modal with the delete card", async () => {
+      const digest = await storeDigest({ enabled: true });
+      ({ tab, el, digestEl } = await renderDigestPrompt(digest));
+      const button = digestEl.querySelector(".sw-prompt-dismiss");
+
+      Assert.equal(
+        button.querySelector(".sw-prompt-dismiss-icon").getAttribute("src"),
+        "chrome://global/skin/icons/delete.svg",
+        "An enabled digest shows the delete icon"
+      );
+      Assert.equal(
+        button.getAttribute("data-l10n-id"),
+        "aiwindow-digest-delete",
+        "An enabled digest's button is named Delete"
+      );
+
+      await clickDismissButton(tab, digestEl);
+      const modal = await openedModal(tab, "smartwindow-digest-delete-modal");
+      Assert.ok(
+        modal.shadowRoot.querySelector("smartwindow-confirmation-card"),
+        "The confirmation modal shows the delete card"
+      );
+      Assert.equal(
+        (await DigestManager.getDigestById(digest.id)).status,
+        DIGEST_STATUS.ENABLED,
+        "The digest stays on until the delete is confirmed"
+      );
+    });
+
+    it("should show the close icon on a suggested digest", async () => {
+      ({ tab, el, digestEl } = await renderDigestPrompt({
+        status: DIGEST_STATUS.SUGGESTED,
+      }));
+      const button = digestEl.querySelector(".sw-prompt-dismiss");
+
+      Assert.equal(
+        button.querySelector(".sw-prompt-dismiss-icon").getAttribute("src"),
+        "chrome://global/skin/icons/close.svg",
+        "A suggested digest shows the close icon"
+      );
+      Assert.equal(
+        button.getAttribute("data-l10n-id"),
+        "aiwindow-digest-dismiss",
+        "A suggested digest's button is named Dismiss"
+      );
+    });
+  });
+
   describe("highlight", () => {
     it("should be highlighted before its expiry", async () => {
       ({ tab, el, digestEl } = await renderDigestPrompt({
@@ -197,9 +331,15 @@ describe("smartwindow-digest-prompt", () => {
       el.prompts = [digestPrompt({ highlightExpiresAt: Date.now() + 100 })];
       await el.updateComplete;
       digestEl = el.shadowRoot.querySelector("smartwindow-digest-prompt");
-      await TestUtils.waitForCondition(
-        () => !isHighlighted(digestEl),
-        "The highlight should end once its expiry passes"
+      await BrowserTestUtils.waitForMutationCondition(
+        digestEl,
+        {
+          attributes: true,
+          attributeFilter: ["class"],
+          childList: true,
+          subtree: true,
+        },
+        () => !isHighlighted(digestEl)
       );
     });
   });
@@ -217,8 +357,7 @@ describe("smartwindow-digest-prompt", () => {
         tab.linkedBrowser.contentWindow,
         "unload"
       );
-      BrowserTestUtils.removeTab(tab);
-      tab = null;
+      BrowserTestUtils.removeTab(tab, { skipSessionStore: true });
       await unloaded;
       Assert.equal(
         observerCount(),
@@ -274,59 +413,61 @@ describe("smartwindow-digest-prompt", () => {
         highlightExpiresAt: Date.now() + 60_000,
       });
       await BrowserTestUtils.switchTab(gBrowser, tab);
-      try {
-        Assert.ok(
-          isHighlighted(other.digestEl),
-          "The other tab's pill should start highlighted"
-        );
+      Assert.ok(
+        isHighlighted(other.digestEl),
+        "The other tab's pill should start highlighted"
+      );
 
-        EventUtils.synthesizeMouseAtCenter(
-          digestEl.querySelector(".sw-prompt-button"),
-          {},
-          tab.linkedBrowser.contentWindow
-        );
-        await TestUtils.waitForCondition(
-          () => !isHighlighted(other.digestEl),
-          "Clicking should end the highlight in the other tab"
-        );
-      } finally {
-        BrowserTestUtils.removeTab(other.tab);
-      }
+      EventUtils.synthesizeMouseAtCenter(
+        digestEl.querySelector(".sw-prompt-button"),
+        {},
+        tab.linkedBrowser.contentWindow
+      );
+      await BrowserTestUtils.waitForMutationCondition(
+        other.digestEl,
+        {
+          attributes: true,
+          attributeFilter: ["class"],
+          childList: true,
+          subtree: true,
+        },
+        () => !isHighlighted(other.digestEl)
+      );
     });
   });
 
   describe("DigestActivity", () => {
-    it("should highlight a digest created this session for 20 minutes", () => {
-      const created_at = Date.now();
+    it("should highlight a digest for 20 minutes after it is enabled", () => {
+      const before = Date.now();
+      DigestActivity.markEnabled("enabled");
+      const expiresAt = DigestActivity.getHighlightExpiresAt({ id: "enabled" });
 
-      Assert.equal(
-        DigestActivity.getHighlightExpiresAt({ id: "new", created_at }),
-        created_at + 20 * 60 * 1000,
-        "A new digest's highlight should end 20 minutes after creation"
+      Assert.greaterOrEqual(
+        expiresAt,
+        before + 20 * 60 * 1000,
+        "The highlight lasts 20 minutes from when the digest was enabled"
+      );
+      Assert.lessOrEqual(
+        expiresAt,
+        Date.now() + 20 * 60 * 1000,
+        "The highlight starts when the digest is enabled"
       );
     });
 
-    it("should not highlight a digest created before this session", () => {
-      const sessionStart = Services.startup.getStartupInfo().process.getTime();
-
+    it("should not highlight a digest that was not enabled this session", () => {
       Assert.equal(
-        DigestActivity.getHighlightExpiresAt({
-          id: "old",
-          created_at: sessionStart - 1,
-        }),
+        DigestActivity.getHighlightExpiresAt({ id: "not-enabled" }),
         0,
-        "A digest from a previous session should not be highlighted"
+        "A suggested digest, or one enabled before a restart, is not highlighted"
       );
     });
 
     it("should not highlight a digest once cleared", () => {
+      DigestActivity.markEnabled("cleared");
       DigestActivity.clearHighlight("cleared");
 
       Assert.equal(
-        DigestActivity.getHighlightExpiresAt({
-          id: "cleared",
-          created_at: Date.now(),
-        }),
+        DigestActivity.getHighlightExpiresAt({ id: "cleared" }),
         0,
         "A cleared digest should not be highlighted"
       );
@@ -384,9 +525,155 @@ describe("smartwindow-digest-prompt", () => {
     });
   });
 
-  describe("when dismissed in a Smart Window", () => {
-    let windows = [];
+  describe("context menu", () => {
+    beforeEach(async () => {
+      await deleteAllDigests();
+    });
 
+    afterEach(async () => {
+      await deleteAllDigests();
+    });
+
+    it("should offer only Dismiss for a suggested digest", async () => {
+      const digest = await storeDigest();
+      ({ tab, el, digestEl } = await renderDigestPrompt(digest));
+      Assert.deepEqual(
+        (await openMenu(tab, digestEl)).map(item => item.itemId),
+        ["dismiss"],
+        "A suggestion can only be dismissed"
+      );
+    });
+
+    it("should offer Edit and Delete for an enabled digest", async () => {
+      const digest = await storeDigest({ enabled: true });
+      ({ tab, el, digestEl } = await renderDigestPrompt(digest));
+      Assert.deepEqual(
+        (await openMenu(tab, digestEl)).map(item => item.itemId),
+        ["edit", "delete"],
+        "An enabled digest can be edited or deleted"
+      );
+    });
+
+    it("should focus the menu when opened with the keyboard", async () => {
+      const digest = await storeDigest({ enabled: true });
+      ({ tab, el, digestEl } = await renderDigestPrompt(digest));
+      const button = digestEl.querySelector(".sw-prompt-button");
+      const [firstItem] = await openMenu(tab, digestEl, {
+        inputSource: MouseEvent.MOZ_SOURCE_KEYBOARD,
+      });
+
+      await TestUtils.waitForCondition(
+        () => firstItem.matches(":focus"),
+        "Focus moves to the first item"
+      );
+      Assert.greater(
+        firstItem.getBoundingClientRect().top,
+        button.getBoundingClientRect().top,
+        "The menu opens below the prompt, not at the event's position"
+      );
+
+      EventUtils.synthesizeKey(
+        "KEY_Escape",
+        {},
+        tab.linkedBrowser.contentWindow
+      );
+      await TestUtils.waitForCondition(
+        () => button.matches(":focus"),
+        "Focus returns to the prompt when the menu closes"
+      );
+    });
+
+    it("should open the form to edit an enabled digest", async () => {
+      const digest = await storeDigest({ enabled: true });
+      ({ tab, el, digestEl } = await renderDigestPrompt(digest));
+      await chooseMenuItem(tab, digestEl, "edit");
+
+      const modal = await openedModal(tab, "smartwindow-digest-modal");
+      const form = modal.shadowRoot.querySelector("smartwindow-digest-form");
+      Assert.equal(form.digest.id, digest.id, "The form is for this digest");
+      Assert.equal(form.mode, "edit", "The form edits the digest");
+    });
+
+    it("should dismiss a suggested digest without confirming", async () => {
+      const digest = await storeDigest();
+      ({ tab, el, digestEl } = await renderDigestPrompt(digest));
+      const dismissed = BrowserTestUtils.waitForEvent(
+        el,
+        "SmartWindowPrompt:prompt-dismissed"
+      );
+      await chooseMenuItem(tab, digestEl, "dismiss");
+      await dismissed;
+
+      await TestUtils.waitForCondition(
+        async () =>
+          (await DigestManager.getDigestById(digest.id)).status ===
+          DIGEST_STATUS.DISABLED,
+        "Dismiss disables the digest"
+      );
+      Assert.ok(
+        !tab.linkedBrowser.contentDocument.querySelector(
+          "smartwindow-digest-delete-modal"
+        ),
+        "No confirmation is asked for"
+      );
+    });
+
+    it("should delete an enabled digest once confirmed", async () => {
+      const digest = await storeDigest({ enabled: true });
+      ({ tab, el, digestEl } = await renderDigestPrompt(digest));
+      await chooseMenuItem(tab, digestEl, "delete");
+
+      const modal = await openedModal(tab, "smartwindow-digest-delete-modal");
+      const confirm = modal.shadowRoot
+        .querySelector("smartwindow-confirmation-card")
+        .shadowRoot.querySelector(".confirm-button");
+      const pillRemoved = TestUtils.topicObserved(
+        DIGEST_DISMISSED,
+        (_subject, id) => id === digest.id
+      );
+      await TestUtils.waitForCondition(
+        () => confirm.getBoundingClientRect().width,
+        "The confirm button has rendered"
+      );
+      EventUtils.synthesizeMouseAtCenter(
+        confirm,
+        {},
+        tab.linkedBrowser.contentWindow
+      );
+      await pillRemoved;
+
+      Assert.equal(
+        (await DigestManager.getDigestById(digest.id)).status,
+        DIGEST_STATUS.DISABLED,
+        "The digest is turned off"
+      );
+    });
+
+    it("should keep an enabled digest when the delete is cancelled", async () => {
+      const digest = await storeDigest({ enabled: true });
+      ({ tab, el, digestEl } = await renderDigestPrompt(digest));
+      await chooseMenuItem(tab, digestEl, "delete");
+
+      const modal = await openedModal(tab, "smartwindow-digest-delete-modal");
+      EventUtils.synthesizeKey(
+        "KEY_Escape",
+        {},
+        tab.linkedBrowser.contentWindow
+      );
+      await TestUtils.waitForCondition(
+        () => !dialogOf(modal).open,
+        "Escape closes the confirmation"
+      );
+
+      Assert.equal(
+        (await DigestManager.getDigestById(digest.id)).status,
+        DIGEST_STATUS.ENABLED,
+        "The digest stays on"
+      );
+    });
+  });
+
+  describe("when dismissed in a Smart Window", () => {
     /**
      * Opens a Smart Window with a digest pill first in its starter row.
      *
@@ -395,13 +682,13 @@ describe("smartwindow-digest-prompt", () => {
      */
     async function openWindowWithDigestPill(id) {
       const win = await openAIWindow();
-      windows.push(win);
+      onTestFinished(() => BrowserTestUtils.closeWindow(win));
       const aiWindow =
         win.gBrowser.selectedBrowser.contentDocument.querySelector("ai-window");
       const promptsEl = await TestUtils.waitForCondition(
         () =>
           aiWindow.startersResolved &&
-          aiWindow.shadowRoot.querySelector("smartwindow-prompts"),
+          aiWindow.shadowRoot?.querySelector("smartwindow-prompts"),
         "Wait for the starter row"
       );
 
@@ -440,20 +727,14 @@ describe("smartwindow-digest-prompt", () => {
       EventUtils.synthesizeMouseAtCenter(dismiss, {}, winContent);
     }
 
-    afterEach(async () => {
-      for (const win of windows) {
-        await BrowserTestUtils.closeWindow(win);
-      }
-      windows = [];
-    });
-
     it("should remove the pill from the row", async () => {
       const { win, promptsEl } =
         await openWindowWithDigestPill("dismiss-in-window");
 
       await dismissDigestPill(win, promptsEl);
 
-      await TestUtils.waitForCondition(
+      await waitForChange(
+        promptsEl.shadowRoot,
         () => !promptsEl.shadowRoot.querySelector("smartwindow-digest-prompt"),
         "Dismissing should remove the digest pill from the row"
       );
@@ -470,7 +751,8 @@ describe("smartwindow-digest-prompt", () => {
 
       await dismissDigestPill(first.win, first.promptsEl);
 
-      await TestUtils.waitForCondition(
+      await waitForChange(
+        second.promptsEl.shadowRoot,
         () =>
           !second.promptsEl.shadowRoot.querySelector(
             "smartwindow-digest-prompt"

@@ -291,7 +291,35 @@ export class UrlbarInputBaseTestUtils {
         )
       );
     }
+    await this.promiseViewSettled(win);
     return context;
+  }
+
+  /**
+   * Waits for the view to finish any transition it is running, so what it
+   * paints and what it will accept a click on are its settled geometry. The
+   * reveal transitions a clip, which takes hit testing with it, so a row is
+   * laid out but not yet clickable part-way through, and a test that clicks
+   * the moment a query finishes loses it to the clipped-away area.
+   *
+   * @param {ChromeWindow} win The window containing the urlbar
+   */
+  async promiseViewSettled(win) {
+    let panel = this.#urlbar(win).view.panel;
+    // Only the view's own transitions, which is the clip-path reveal. A CSS
+    // animation can be set to run forever and would hang every caller of
+    // this; a transition always has an end. finished rejects on one that is
+    // cancelled, which is what the view interrupting its own run does, so
+    // settle rather than throw.
+    await Promise.allSettled(
+      panel
+        .getAnimations()
+        .filter(
+          animation =>
+            /** @type {CSSTransition} */ (animation).transitionProperty
+        )
+        .map(animation => animation.finished)
+    );
   }
 
   /**
@@ -1056,6 +1084,10 @@ export class UrlbarInputBaseTestUtils {
     }
     this.info("Waiting for the view to close");
     await closePromise;
+    // The view keeps the top layer, and the input keeps its open geometry,
+    // until the collapse finishes, so a caller reading either straight after
+    // this would read the state the view is on its way out of.
+    await this.promiseViewSettled(win);
     this.info("Urlbar view closed");
   }
 
@@ -1414,9 +1446,9 @@ export class UrlbarInputBaseTestUtils {
     );
 
     // If this is an engine search mode, check that all results are either
-    // search results with the same engine or have the same host as the engine.
-    // Search mode preview can show other results since it is not supposed to
-    // start a query.
+    // search results with the same engine or have the same host as the engine,
+    // except the result to visit a typed URL. Search mode preview can show
+    // other results since it is not supposed to start a query.
     if (
       expectedSearchMode.engineName &&
       !expectedSearchMode.isPreview &&
@@ -1441,7 +1473,11 @@ export class UrlbarInputBaseTestUtils {
               "Search mode result matches engine name."
             );
           }
-        } else if (!historyInSearchMode && inParentProcess) {
+        } else if (
+          !historyInSearchMode &&
+          inParentProcess &&
+          result.result.providerName != "UrlbarProviderSearchModeUrl"
+        ) {
           // The search service is only available in the main process.
           // Skip the check in child processes.
           let engine = lazy.SearchService.getEngineByName(
@@ -2022,15 +2058,6 @@ export class UrlbarInputBaseTestUtils {
 
     let promisePanelOpen = this.#waitForEvent(popup, "shown");
     let rebuildPromise = this.#waitForEvent(popup, "rebuild");
-    // In XUL windows the panel-list is wrapped in a XUL panel, which it opens
-    // asynchronously, so its "shown" event can fire before the panel is open
-    // and its contents are interactive. Bug 2063011 will fix this in
-    // panel-list itself, and remove this wait.
-    let xulPanel = popup.parentElement;
-    let promisePopupShown =
-      xulPanel.localName == "panel"
-        ? lazy.BrowserTestUtils.waitForPopupEvent(xulPanel, "shown")
-        : null;
     if (openFn) {
       await openFn();
     } else {
@@ -2040,7 +2067,11 @@ export class UrlbarInputBaseTestUtils {
       );
       button.click();
     }
-    await Promise.all([promisePanelOpen, rebuildPromise, promisePopupShown]);
+    await Promise.all([promisePanelOpen, rebuildPromise]);
+    // Opening the switcher closes the view, which collapses rather than
+    // vanishing, so a caller looking at the view straight after this would
+    // find it still painted.
+    await this.promiseViewSettled(win);
 
     return popup;
   }

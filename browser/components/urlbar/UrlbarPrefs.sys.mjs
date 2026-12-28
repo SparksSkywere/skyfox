@@ -554,6 +554,11 @@ const PREF_URLBAR_DEFAULTS = /** @type {PreferenceDefinition[]} */ ([
   // for sports suggestions.
   ["sports.showLessFrequentlyCount", 0],
 
+  // Whether a page load keeps the value the user is editing in the address
+  // bar, showing the page's address in a footer instead, until the address bar
+  // loses focus.
+  ["stickyEdit.featureGate", false],
+
   // If `browser.urlbar.addons.featureGate` is true, this controls whether
   // addon suggestions are turned on.
   ["suggest.addons", true],
@@ -652,6 +657,9 @@ const PREF_URLBAR_DEFAULTS = /** @type {PreferenceDefinition[]} */ ([
   // If `browser.urlbar.yelpRealtime.featureGate` is true, this controls whether
   // Yelp realtime suggestions are turned on.
   ["suggest.yelpRealtime", true],
+
+  // Temporary feature gate pref for urlbar UI changes in bug 2098337.
+  ["uiImprovements2098337.featureGate", false],
 
   // Whether history results with the same title and URL excluding the ref
   // will be deduplicated.

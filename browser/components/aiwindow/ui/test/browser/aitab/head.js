@@ -3,9 +3,9 @@
 
 "use strict";
 
-/* import-globals-from ../head.js */
+/* import-globals-from ../head-common.js */
 Services.scriptloader.loadSubScript(
-  "chrome://mochitests/content/browser/browser/components/aiwindow/ui/test/browser/head.js",
+  new URL("head-common.js", getRootDirectory(gTestPath)).href,
   this
 );
 
@@ -101,82 +101,57 @@ async function selectTabs(win, tabs) {
 }
 
 /**
- * Open an AI Window for AITab tests, with AITab enabled, sign-in skipped and
- * the model engine mocked. Call the returned cleanup function to undo all of
- * it, including closing the window.
+ * Shares one Smart Window among the tests of the enclosing `describe`, as
+ * `useSharedAIWindow()` does, with AITab and its menus enabled before it opens.
  *
- * @returns {Promise<{win: Window, mockEngineManager: MockEngineManager, cleanup: Function}>}
+ * @param {object} [options] - As for `useSharedAIWindow()`.
+ * @returns {AIWindowTestPage}
  */
-async function openAITabTestWindow() {
-  const { MockEngineManager } = ChromeUtils.importESModule(
-    "resource://testing-common/AIWindowTestUtils.sys.mjs"
-  );
-  await SpecialPowers.pushPrefEnv({
-    set: [
-      ["browser.smartwindow.aitab.enabled", true],
-      ["browser.smartwindow.aitab.menus", true],
-      ["ui.prefersReducedMotion", 1],
-    ],
+function useSharedAITabWindow(options) {
+  useFilePrefs([
+    ["browser.smartwindow.aitab.enabled", true],
+    ["browser.smartwindow.aitab.menus", true],
+  ]);
+  // The prompts head-common.js mocks lack the ones generateAITab loads.
+  add_setup(() => {
+    _setRemoteClientForTesting({
+      get: async () => [...MOCK_RS_RECORDS, ...AITAB_GENERATION_RECORDS],
+    });
+    registerCleanupFunction(() =>
+      _setRemoteClientForTesting({ get: async () => MOCK_RS_RECORDS })
+    );
   });
-  const restoreSignIn = skipSignIn();
-  const mockEngineManager = new MockEngineManager();
-
-  let win;
-  try {
-    win = await AIWindowTestUtils.openReadyAIWindow();
-  } catch (error) {
-    await mockEngineManager.cleanupMocks();
-    restoreSignIn();
-    await SpecialPowers.popPrefEnv();
-    throw error;
-  }
-
-  return {
-    win,
-    mockEngineManager,
-    async cleanup() {
-      await BrowserTestUtils.closeWindow(win);
-      await mockEngineManager.cleanupMocks();
-      restoreSignIn();
-      await SpecialPowers.popPrefEnv();
-    },
-  };
+  return useSharedAIWindow(options);
 }
 
 async function waitForAITabReadyCard(browser, title) {
   const chatBrowser = await getAichatBrowser(browser);
-  return TestUtils.waitForCondition(async () => {
-    return SpecialPowers.spawn(chatBrowser, [title], async expectedTitle => {
-      const chatContent = content.document.querySelector("ai-chat-content");
-      const card = Array.from(
-        chatContent?.shadowRoot.querySelectorAll("aitab-tool-ui") ?? []
-      ).at(-1);
-      if (!card) {
-        return null;
-      }
+  // A debug build can take over 5 seconds to generate the page.
+  return SpecialPowers.spawn(chatBrowser, [title], expectedTitle =>
+    ContentTaskUtils.waitForCondition(
+      async () => {
+        const chatContent = content.document.querySelector("ai-chat-content");
+        const card = Array.from(
+          chatContent?.shadowRoot?.querySelectorAll("aitab-tool-ui") ?? []
+        ).at(-1);
+        if (!card) {
+          return null;
+        }
 
-      await card.wrappedJSObject.updateComplete;
-      if (
-        card.wrappedJSObject.state !== "choose" ||
-        card.wrappedJSObject.title !== expectedTitle
-      ) {
-        return null;
-      }
-      return card.wrappedJSObject.viewerURL;
-    });
-  }, `The generated page card shows "${title}"`);
-}
-
-async function waitForAITabPromptComplete(browser) {
-  await SpecialPowers.spawn(browser, [], async () => {
-    const aiWindow = content.document.querySelector("ai-window");
-    const smartbar = aiWindow.shadowRoot.querySelector("#ai-window-smartbar");
-    const inputCta = smartbar.querySelector("input-cta");
-    await ContentTaskUtils.waitForCondition(
-      () => inputCta.getAttribute("action") !== "stop",
-      "The smartbar finishes processing the prompt"
-    );
-  });
+        await card.wrappedJSObject.updateComplete;
+        if (
+          card.wrappedJSObject.state !== "choose" ||
+          card.wrappedJSObject.title !== expectedTitle
+        ) {
+          return null;
+        }
+        return card.wrappedJSObject.viewerURL;
+      },
+      `The generated page card shows "${expectedTitle}"`,
+      100,
+      300
+    )
+  );
 }
 
 async function selectAITabTestTab(tab) {
@@ -189,113 +164,84 @@ async function selectAITabTestTab(tab) {
 }
 
 /**
- * Returns the conversation associated with the tab's ai-window element,
- * or undefined if unavailable.
+ * Returns the tab's Smart Page creation infobar with the given value.
  *
- * @param {MozTabbrowserTab} tab - Tab hosting the chat.
- * @returns {ChatConversation|undefined} The tab's conversation, if available.
+ * @param {MozTabbrowserTab} tab
+ * @param {"aitab-creating"|"aitab-ready"|"aitab-failed"} value
+ * @returns {?Element}
  */
-function getTabConversation(tab) {
-  return tab.linkedBrowser.contentDocument?.querySelector("ai-window")
-    ?.conversation;
+function getAITabNotification(tab, value) {
+  return tab.documentGlobal.gBrowser
+    .getNotificationBox(tab.linkedBrowser)
+    .getNotificationWithValue(value);
 }
 
 /**
- * Activates the trigger and resolves with the tab it opened once that tab's
- * chat carries the user turn.
+ * Activates a Create Smart Page trigger and resolves once the selected tab
+ * shows the creating infobar.
  *
  * @param {Window} win - Browser window containing the trigger.
  * @param {() => (void|Promise<void>)} activate - Activates the UI trigger.
- * @param {object} [options] - Assertions for the existing chat.
- * @param {boolean} [options.expectCurrentChatUntouched=true] - Whether to
- *   assert that the current chat has no messages.
- * @returns {Promise<MozTabbrowserTab>} The new background chat tab.
+ * @returns {Promise<MozTabbrowserTab>} The tab showing the infobar.
  */
-async function activateAndWaitForAITab(
-  win,
-  activate,
-  { expectCurrentChatUntouched = true } = {}
-) {
-  const selectedTab = win.gBrowser.selectedTab;
-  const tabOpened = BrowserTestUtils.waitForEvent(
-    win.gBrowser.tabContainer,
-    "TabOpen"
-  );
+async function activateAndWaitForAITabCreation(win, activate) {
+  const tab = win.gBrowser.selectedTab;
+  const tabCount = win.gBrowser.tabs.length;
   await activate();
-  const tab = (await tabOpened).target;
-
-  let conversation;
-  try {
-    // Building the engine and system prompt comes before the user turn, which
-    // can outlast the default timeout on a slow run.
-    await TestUtils.waitForCondition(
-      () => {
-        conversation = getTabConversation(tab);
-        return conversation?.messages.some(m => m.role === MESSAGE_ROLE.USER);
-      },
-      "Wait for the new tab's chat to submit its conversation",
-      100,
-      150
-    );
-  } catch (e) {
-    throw new Error(
-      `${e.message ?? e} | url=${tab.linkedBrowser.currentURI.spec}` +
-        ` conversation=${conversation?.id} messages=${conversation?.messageCount}`
-    );
-  }
-
-  Assert.equal(
-    tab.linkedBrowser.currentURI.spec,
-    AIWINDOW_URL,
-    "The new tab is a full page chat"
+  await TestUtils.waitForCondition(
+    () => getAITabNotification(tab, "aitab-creating"),
+    "Wait for the selected tab to show the creating infobar"
   );
-  Assert.equal(
-    win.gBrowser.selectedTab,
-    selectedTab,
-    "The new tab opened in the background"
+  Assert.equal(win.gBrowser.tabs.length, tabCount, "No tab opens");
+  Assert.equal(win.gBrowser.selectedTab, tab, "The tab stays selected");
+  Assert.ok(
+    !AIWindow.getActiveConversation(win)?.messageCount,
+    "The tab's chat is left alone"
   );
-  if (expectCurrentChatUntouched) {
-    Assert.ok(
-      !AIWindow.getActiveConversation(win)?.messageCount,
-      "The current tab's chat is left alone"
-    );
-  }
   return tab;
 }
 
 /**
- * Checks that the user message contains the localized AITab creation prompt
- * followed by the expected URLs in the given order, then answers the pending
- * model request so nothing is left dangling.
+ * Answers the generation a Create Smart Page trigger started, then checks the
+ * page was built from the expected URLs in order and the tab offers to open it.
  *
- * @param {MozTabbrowserTab} tab - Tab hosting the submitted conversation.
- * @param {string[]} urls - Expected context URLs, in prompt order.
- * @param {MockEngineManager} mockEngineManager - Mock handling the chat request.
+ * @param {MozTabbrowserTab} tab - Tab showing the creating infobar.
+ * @param {string[]} urls - Expected source URLs, in order.
+ * @param {MockEngineManager} engine - Mock handling the request.
  * @returns {Promise<void>}
  */
-async function assertAITabCreationPrompt(tab, urls, mockEngineManager) {
-  const l10n = new Localization(["preview/aiWindow.ftl"]);
-  const userMessages = getTabConversation(tab).messages.filter(
-    m => m.role === MESSAGE_ROLE.USER
-  );
-  Assert.equal(userMessages.length, 1, "The conversation has one user turn");
-  const prompt = await l10n.formatValue("ai-tab-create-page-prompt", {
-    tabCount: urls.length,
-  });
-  Assert.equal(
-    userMessages[0].content.body,
-    [prompt, ...urls].join("\n"),
-    "The user turn is the localized prompt followed by the tab URLs"
-  );
-  Assert.ok(
-    !userMessages[0].content.contextPageUrl,
-    "The user turn carries no page context besides the listed URLs"
-  );
-  const { request, respond } = await mockEngineManager.captureRequest({
-    purpose: "chat",
-  });
-  Assert.ok(request, "The submitted conversation requested a model response");
-  respond("Mock AI Tab reply.");
+async function assertAITabCreatedFrom(tab, urls, engine) {
+  const create = sinon.spy(AITabStore, "create");
+  try {
+    const title = "Page from tabs";
+    await engine.respondTo({
+      purpose: "aitab",
+      response: JSON.stringify(makeAITabSurface(title)),
+    });
+    // A debug build can take over 5 seconds to generate the page.
+    const ready = await TestUtils.waitForCondition(
+      () => getAITabNotification(tab, "aitab-ready"),
+      "Wait for the tab to show the ready infobar",
+      100,
+      300
+    );
+    Assert.ok(
+      !getAITabNotification(tab, "aitab-creating"),
+      "The creating infobar is gone"
+    );
+    Assert.deepEqual(
+      ready.messageL10nArgs,
+      { title },
+      "The ready infobar names the page"
+    );
+    Assert.deepEqual(
+      create.lastCall.args[0].context.urlsUsed.map(source => source.url),
+      urls,
+      "The page is built from the expected URLs, in order"
+    );
+  } finally {
+    create.restore();
+  }
 }
 
 /**
@@ -341,4 +287,65 @@ async function hidePopupAndWait(menu) {
   const hidden = BrowserTestUtils.waitForPopupEvent(menu, "hidden");
   menu.hidePopup();
   await hidden;
+}
+
+/**
+ * Waits for the delete confirmation to open in the tab of `browser`.
+ *
+ * @param {MozBrowser} browser - Browser showing the page.
+ * @returns {Promise<Window>} The dialog's window, once it is ready.
+ */
+async function waitForDeleteDialog(browser) {
+  const manager = browser.documentGlobal.gBrowser
+    .getTabDialogBox(browser)
+    .getContentDialogManager();
+  await TestUtils.waitForCondition(
+    () => manager._dialogs.length == 1,
+    "The delete confirmation opens"
+  );
+  const dialog = manager._dialogs[0];
+  await dialog._dialogReady;
+  const dialogWindow = dialog._frame.contentWindow;
+  await TestUtils.waitForCondition(
+    () => !dialogWindow.windowUtils.paintingSuppressed,
+    "The delete confirmation can be clicked"
+  );
+  return dialogWindow;
+}
+
+/**
+ * Answers the delete confirmation in the tab of `browser` and waits for it to
+ * close.
+ *
+ * @param {MozBrowser} browser - Browser showing the page.
+ * @param {object} options
+ * @param {boolean} options.confirm - Whether to click Delete or Cancel.
+ */
+async function answerDeleteDialog(browser, { confirm }) {
+  const dialogWindow = await waitForDeleteDialog(browser);
+  const button = dialogWindow.document.querySelector(
+    confirm ? ".aitab-delete-confirm" : ".aitab-delete-cancel"
+  );
+  EventUtils.synthesizeMouseAtCenter(button, {}, dialogWindow);
+  const manager = browser.documentGlobal.gBrowser
+    .getTabDialogBox(browser)
+    .getContentDialogManager();
+  await TestUtils.waitForCondition(
+    () => !manager._dialogs.length,
+    "The delete confirmation closes"
+  );
+}
+
+/**
+ * Asks the page's parent actor to delete the page.
+ *
+ * @param {MozBrowser} browser - Browser showing the page.
+ * @param {object} [data] - Message payload.
+ * @returns {Promise<object>} The actor's response.
+ */
+async function deletePageThroughActor(browser, data) {
+  const actor = browser.browsingContext.currentWindowGlobal.getActor("AITab");
+  const deleting = actor.receiveMessage({ name: "AITab:DeletePage", data });
+  await answerDeleteDialog(browser, { confirm: true });
+  return deleting;
 }

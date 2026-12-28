@@ -31,7 +31,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.PreviewParameter
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import mozilla.components.compose.base.LinkText
@@ -67,14 +66,14 @@ fun ManagePrivacyPreferencesDialog(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
             shape = MaterialTheme.shapes.small,
         ) {
-            Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.padding(FirefoxTheme.layout.space.static200).verticalScroll(rememberScrollState())) {
                 Title()
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static200))
 
                 UsageDataPreference(store, state.usageDataEnabled, onUsageDataLinkClick)
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static300))
 
                 CrashReportingPreference(
                     store,
@@ -82,7 +81,7 @@ fun ManagePrivacyPreferencesDialog(
                     onCrashReportingLinkClick,
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static200))
 
                 PositiveButton(onDismissRequest)
             }
@@ -114,14 +113,14 @@ private fun CrashReportingPreference(
         labelStyle = FirefoxTheme.typography.body2,
     )
 
-    Spacer(modifier = Modifier.height(8.dp))
+    Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static100))
 
     Text(
         text = stringResource(R.string.onboarding_preferences_dialog_crash_reporting_description),
         style = FirefoxTheme.typography.caption,
     )
 
-    Spacer(modifier = Modifier.height(16.dp))
+    Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static200))
 
     LinkText(
         text = stringResource(R.string.onboarding_preferences_dialog_crash_reporting_learn_more_2),
@@ -153,14 +152,14 @@ private fun UsageDataPreference(
         labelStyle = FirefoxTheme.typography.body2,
     )
 
-    Spacer(modifier = Modifier.height(8.dp))
+    Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static100))
 
     Text(
         text = stringResource(R.string.onboarding_preferences_dialog_usage_data_description_2),
         style = FirefoxTheme.typography.caption,
     )
 
-    Spacer(modifier = Modifier.height(16.dp))
+    Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static200))
 
     LinkText(
         text = stringResource(R.string.onboarding_preferences_dialog_usage_data_learn_more_2),
@@ -210,13 +209,13 @@ private fun SwitchWithLabel(
                     onValueChange = onCheckedChangeWithHaptic,
                 )
                 .then(modifier),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(FirefoxTheme.layout.space.static200),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = label,
-                modifier = Modifier.defaultMinSize(minHeight = 24.dp).wrapContentHeight(),
+                modifier = Modifier.defaultMinSize(minHeight = FirefoxTheme.layout.size.static300).wrapContentHeight(),
                 color =
                     if (enabled) {
                         MaterialTheme.colorScheme.onSurface
@@ -229,7 +228,8 @@ private fun SwitchWithLabel(
             description?.let {
                 Text(
                     text = description,
-                    modifier = Modifier.defaultMinSize(minHeight = 20.dp).wrapContentHeight(),
+                    modifier =
+                        Modifier.defaultMinSize(minHeight = FirefoxTheme.layout.size.static250).wrapContentHeight(),
                     color =
                         if (enabled) {
                             MaterialTheme.colorScheme.onSurfaceVariant

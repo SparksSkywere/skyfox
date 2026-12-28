@@ -696,9 +696,7 @@ class Talos(TestingMixin, MercurialScript, TooltoolMixin, CodeCoverageMixin):
                 )
 
         # if running webkit tests locally, need to copy webkit source into talos/tests
-        if self.config.get("run_local") and (
-            "stylebench" in self.suite or "motionmark" in self.suite
-        ):
+        if self.config.get("run_local") and "motionmark" in self.suite:
             self.get_webkit_source()
 
     def get_webkit_source(self):
@@ -761,7 +759,7 @@ class Talos(TestingMixin, MercurialScript, TooltoolMixin, CodeCoverageMixin):
                     Path(
                         _virtualenv_path,
                         "lib",
-                        os.path.basename(_python_interp),
+                        Path(_python_interp).name,
                         "site-packages",
                     )
                 )
@@ -848,7 +846,7 @@ class Talos(TestingMixin, MercurialScript, TooltoolMixin, CodeCoverageMixin):
             env["MOZBUILD_PATH"] = self.config.get("mozbuild_path")
         env["MINIDUMP_SAVE_PATH"] = self.query_abs_dirs()["abs_blob_upload_dir"]
         env["RUST_BACKTRACE"] = "full"
-        if not os.path.isdir(env["MOZ_UPLOAD_DIR"]):
+        if not Path(env["MOZ_UPLOAD_DIR"]).is_dir():
             self.mkdir_p(env["MOZ_UPLOAD_DIR"])
         env = self.query_env(partial_env=env, log_level=INFO)
         # adjust PYTHONPATH to be able to use talos as a python package

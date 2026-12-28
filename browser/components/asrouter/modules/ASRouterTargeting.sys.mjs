@@ -103,7 +103,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   TaskbarTabs: "moz-src:///browser/components/taskbartabs/TaskbarTabs.sys.mjs",
   TelemetryEnvironment: "resource://gre/modules/TelemetryEnvironment.sys.mjs",
   TelemetrySession: "resource://gre/modules/TelemetrySession.sys.mjs",
-  LaunchOnLogin: "resource://gre/modules/LaunchOnLogin.sys.mjs",
+  LaunchOnLogin:
+    "moz-src:///toolkit/modules/launchonlogin/LaunchOnLogin.sys.mjs",
 });
 
 ChromeUtils.defineLazyGetter(lazy, "fxAccounts", () => {
@@ -789,13 +790,10 @@ function getSelectedTabURI() {
 
 const TargetingGetters = {
   get locale() {
-    return Services.locale.appLocaleAsBCP47;
+    return Services.locale.appLocale;
   },
   get localeLanguageCode() {
-    return (
-      Services.locale.appLocaleAsBCP47 &&
-      Services.locale.appLocaleAsBCP47.substr(0, 2)
-    );
+    return Services.locale.appLocale && Services.locale.appLocale.substr(0, 2);
   },
   get browserSettings() {
     const { settings } = lazy.TelemetryEnvironment.currentEnvironment;
@@ -830,6 +828,9 @@ const TargetingGetters = {
   },
   get profileAgeReset() {
     return lazy.ProfileAge().then(times => times.reset);
+  },
+  get profileSource() {
+    return lazy.ProfileAge().then(times => times.source);
   },
   get profileLastUse() {
     // The lock file records when the profile was last used, but it can be

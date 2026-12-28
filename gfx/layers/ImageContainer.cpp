@@ -85,11 +85,6 @@ static void CopyPlane(uint8_t* aDst, const uint8_t* aSrc,
                       const gfx::IntSize& aSize, int32_t aStride, int32_t aSkip,
                       int32_t aBytesPerElement);
 
-RefPtr<PlanarYCbCrImage> ImageFactory::CreatePlanarYCbCrImage(
-    const gfx::IntSize& aScaleHint, BufferRecycleBin* aRecycleBin) {
-  return MakeRefPtr<RecyclingPlanarYCbCrImage>(aRecycleBin);
-}
-
 BufferRecycleBin::BufferRecycleBin()
     : mLock("mozilla.layers.BufferRecycleBin.mLock")
       // This member is only valid when the bin is not empty and will be
@@ -161,8 +156,8 @@ void ImageContainerListener::DropImageClient() {
 }
 
 already_AddRefed<ImageClient> ImageContainer::GetImageClient() {
-  RecursiveMutexAutoLock mon(mRecursiveMutex);
   EnsureImageClient();
+  RecursiveMutexAutoLock mon(mRecursiveMutex);
   RefPtr<ImageClient> imageClient = mImageClient;
   return imageClient.forget();
 }
@@ -182,9 +177,11 @@ void ImageContainer::EnsureImageClient() {
   if (!mIsAsync) {
     return;
   }
-  if (mImageClient &&
-      mImageClient->GetForwarder()->GetLayersIPCActor()->IPCOpen()) {
-    return;
+  {
+    RecursiveMutexAutoLock lock(mRecursiveMutex);
+    if (HasOpenImageClient()) {
+      return;
+    }
   }
 
   RefPtr<ImageBridgeChild> imageBridge = ImageBridgeChild::GetSingleton();
@@ -192,7 +189,18 @@ void ImageContainer::EnsureImageClient() {
     return;
   }
 
-  mImageClient = imageBridge->CreateImageClient(CompositableType::IMAGE, this);
+  // This waits for the ImageBridgeChild thread, which may itself be waiting for
+  // mRecursiveMutex, so we must not hold it here.
+  RefPtr<ImageClient> imageClient =
+      imageBridge->CreateImageClient(CompositableType::IMAGE, this);
+
+  RecursiveMutexAutoLock lock(mRecursiveMutex);
+  if (HasOpenImageClient()) {
+    // Another thread beat us to it, and its handle may already be in use.
+    return;
+  }
+
+  mImageClient = std::move(imageClient);
   if (mImageClient) {
     mAsyncContainerHandle = mImageClient->GetAsyncHandle();
   } else {
@@ -202,6 +210,11 @@ void ImageContainer::EnsureImageClient() {
   }
 }
 
+bool ImageContainer::HasOpenImageClient() const {
+  return mImageClient &&
+         mImageClient->GetForwarder()->GetLayersIPCActor()->IPCOpen();
+}
+
 ImageContainer::ImageContainer(ImageUsageType aUsageType, Mode aFlag)
     : mUsageType(aUsageType),
       mIsAsync(aFlag == ASYNCHRONOUS),
@@ -209,7 +222,6 @@ ImageContainer::ImageContainer(ImageUsageType aUsageType, Mode aFlag)
       mGenerationCounter(++sGenerationCounter),
       mPaintCount(0),
       mDroppedImageCount(0),
-      mImageFactory(new ImageFactory()),
       mRotation(VideoRotation::kDegree_0),
       mRecycleBin(MakeRefPtr<BufferRecycleBin>()),
       mCurrentProducerID(-1) {
@@ -358,20 +370,20 @@ ImageContainer::GetImageContainerListener() const {
 }
 
 RefPtr<PlanarYCbCrImage> ImageContainer::CreatePlanarYCbCrImage() {
-  RecursiveMutexAutoLock lock(mRecursiveMutex);
   EnsureImageClient();
+  RecursiveMutexAutoLock lock(mRecursiveMutex);
   if (mImageClient && mImageClient->AsImageClientSingle()) {
     return MakeRefPtr<SharedPlanarYCbCrImage>(mImageClient);
   }
   if (mRecycleAllocator) {
     return MakeRefPtr<SharedPlanarYCbCrImage>(mRecycleAllocator);
   }
-  return mImageFactory->CreatePlanarYCbCrImage(mScaleHint, mRecycleBin);
+  return MakeRefPtr<RecyclingPlanarYCbCrImage>(mRecycleBin);
 }
 
 RefPtr<SharedRGBImage> ImageContainer::CreateSharedRGBImage() {
-  RecursiveMutexAutoLock lock(mRecursiveMutex);
   EnsureImageClient();
+  RecursiveMutexAutoLock lock(mRecursiveMutex);
   if (mImageClient && mImageClient->AsImageClientSingle()) {
     return MakeRefPtr<SharedRGBImage>(mImageClient);
   }
@@ -519,9 +531,9 @@ bool ImageContainer::IsAsync() const { return mIsAsync; }
 CompositableHandle ImageContainer::GetAsyncContainerHandle() {
   NS_ASSERTION(IsAsync(),
                "Shared image ID is only relevant to async ImageContainers");
+  EnsureImageClient();
   RecursiveMutexAutoLock mon(mRecursiveMutex);
   NS_ASSERTION(mAsyncContainerHandle, "Should have a shared image ID");
-  EnsureImageClient();
   return mAsyncContainerHandle;
 }
 
@@ -603,40 +615,6 @@ void ImageContainer::EnsureRecycleAllocatorForRDD(
 }
 
 #ifdef XP_WIN
-already_AddRefed<D3D11RecycleAllocator>
-ImageContainer::GetD3D11RecycleAllocator(KnowsCompositor* aKnowsCompositor,
-                                         gfx::SurfaceFormat aPreferredFormat) {
-  MOZ_ASSERT(aKnowsCompositor);
-
-  if (!aKnowsCompositor->SupportsD3D11()) {
-    return nullptr;
-  }
-
-  RefPtr<ID3D11Device> device = gfx::DeviceManagerDx::Get()->GetImageDevice();
-  if (!device) {
-    return nullptr;
-  }
-
-  RecursiveMutexAutoLock lock(mRecursiveMutex);
-  if (mD3D11RecycleAllocator && mD3D11RecycleAllocator->mDevice == device &&
-      mD3D11RecycleAllocator->GetKnowsCompositor() == aKnowsCompositor) {
-    return do_AddRef(mD3D11RecycleAllocator);
-  }
-
-  mD3D11RecycleAllocator = MakeRefPtr<D3D11RecycleAllocator>(
-      aKnowsCompositor, device, aPreferredFormat);
-
-  if (device != DeviceManagerDx::Get()->GetCompositorDevice()) {
-    RefPtr<SyncObjectClient> syncObject =
-        SyncObjectClient::CreateSyncObjectClient(
-            aKnowsCompositor->GetTextureFactoryIdentifier().mSyncHandle,
-            device);
-    mD3D11RecycleAllocator->SetSyncObject(syncObject);
-  }
-
-  return do_AddRef(mD3D11RecycleAllocator);
-}
-
 already_AddRefed<D3D11YCbCrRecycleAllocator>
 ImageContainer::GetD3D11YCbCrRecycleAllocator(
     KnowsCompositor* aKnowsCompositor) {
@@ -829,7 +807,7 @@ std::ostream& operator<<(std::ostream& aOut, const PlanarYCbCrData& aData) {
 }
 
 PlanarYCbCrImage::PlanarYCbCrImage()
-    : Image(nullptr, ImageFormat::PLANAR_YCBCR),
+    : Image(ImageFormat::PLANAR_YCBCR),
       mOffscreenFormat(SurfaceFormat::UNKNOWN),
       mBufferSize(0) {}
 
@@ -942,14 +920,9 @@ size_t RecyclingPlanarYCbCrImage::SizeOfExcludingThis(
   // - mData - just wraps mBuffer
   // - Surfaces should be reported under gfx-surfaces-*:
   //   - mSourceSurface
-  // - Base class:
-  //   - mImplData is not used
   // Not owned:
   // - mRecycleBin
   size_t size = aMallocSizeOf(mBuffer.get());
-
-  // Could add in the future:
-  // - mBackendData (from base class)
 
   return size;
 }
@@ -1131,7 +1104,7 @@ already_AddRefed<gfx::SourceSurface> PlanarYCbCrImage::GetAsSourceSurface() {
 
 PlanarYCbCrImage::~PlanarYCbCrImage() = default;
 
-NVImage::NVImage() : Image(nullptr, ImageFormat::NV_IMAGE), mBufferSize(0) {}
+NVImage::NVImage() : Image(ImageFormat::NV_IMAGE), mBufferSize(0) {}
 
 NVImage::~NVImage() = default;
 
@@ -1363,13 +1336,13 @@ UniquePtr<uint8_t[]> NVImage::AllocateBuffer(uint32_t aSize) {
 
 SourceSurfaceImage::SourceSurfaceImage(const gfx::IntSize& aSize,
                                        gfx::SourceSurface* aSourceSurface)
-    : Image(nullptr, ImageFormat::MOZ2D_SURFACE),
+    : Image(ImageFormat::MOZ2D_SURFACE),
       mSize(aSize),
       mSourceSurface(aSourceSurface),
       mTextureFlags(TextureFlags::DEFAULT) {}
 
 SourceSurfaceImage::SourceSurfaceImage(gfx::SourceSurface* aSourceSurface)
-    : Image(nullptr, ImageFormat::MOZ2D_SURFACE),
+    : Image(ImageFormat::MOZ2D_SURFACE),
       mSize(aSourceSurface->GetSize()),
       mSourceSurface(aSourceSurface),
       mTextureFlags(TextureFlags::DEFAULT) {}

@@ -406,6 +406,7 @@ static constexpr Register RegExpExecTestStringReg = CallTempReg1;
 static constexpr Register RegExpSearcherRegExpReg = CallTempReg0;
 static constexpr Register RegExpSearcherStringReg = CallTempReg1;
 static constexpr Register RegExpSearcherLastIndexReg = CallTempReg2;
+static constexpr Register RegExpUseGlobalModeCacheReg = CallTempReg4;
 
 // Register used by the bailout tail and bailout stubs during stack
 // reconstruction.
@@ -543,7 +544,6 @@ class Assembler : public vixl::Assembler {
   }
 
   static bool SupportsFloatingPoint() { return true; }
-  static bool SupportsUnalignedAccesses() { return true; }
   static bool SupportsFastUnalignedFPAccesses() { return true; }
   static bool SupportsWasmSimd() { return true; }
   static bool SupportsFloat64To16() { return true; }

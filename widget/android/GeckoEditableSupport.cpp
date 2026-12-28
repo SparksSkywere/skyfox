@@ -46,6 +46,9 @@ static mozilla::LazyLogModule sGeckoEditableSupportLog("IMEHandler");
 namespace mozilla {
 namespace widget {
 
+using TextChangeReason =
+    IMENotification::TextChangeData::CompositionState::Change;
+
 static uint32_t ConvertAndroidKeyCodeToDOMKeyCode(int32_t androidKeyCode) {
   // Special-case alphanumeric keycodes because they are most common.
   if (androidKeyCode >= AKEYCODE_A && androidKeyCode <= AKEYCODE_Z) {
@@ -593,7 +596,7 @@ void GeckoEditableSupport::SendIMEDummyKeyEvent(nsIWidget* aWidget,
 }
 
 void GeckoEditableSupport::AddIMETextChange(
-    const IMENotification::TextChangeDataBase& aChange) {
+    const IMENotification::TextChangeData& aChange) {
   mIMEPendingTextChange.MergeWith(aChange);
 
   // We may not be in the middle of flushing,
@@ -646,8 +649,9 @@ void GeckoEditableSupport::FlushIMEChanges(FlushChangesFlag aFlags) {
   };
   TextRecord textTransaction;
 
-  bool causedOnlyByComposition = mIMEPendingTextChange.IsValid() &&
-                                 mIMEPendingTextChange.mCausedOnlyByComposition;
+  bool causedOnlyByComposition =
+      mIMEPendingTextChange.IsValid() &&
+      mIMEPendingTextChange.mComposition.mCausedOnlyByComposition;
   mIMETextChangedDuringFlush = false;
 
   auto shouldAbort = [=, this](bool aForce) -> bool {
@@ -794,10 +798,11 @@ void GeckoEditableSupport::FlushIMEText(FlushChangesFlag aFlags) {
   // Use 'INT32_MAX / 2' here because subsequent text changes might combine
   // with this text change, and overflow might occur if we just use
   // INT32_MAX.
-  IMENotification notification(NOTIFY_IME_OF_TEXT_CHANGE);
-  notification.mTextChangeData.mStartOffset = 0;
-  notification.mTextChangeData.mRemovedEndOffset = INT32_MAX / 2;
-  notification.mTextChangeData.mAddedEndOffset = INT32_MAX / 2;
+  constexpr uint32_t kEnoughLargeEndOffset = INT32_MAX / 2;
+  IMENotification notification(NOTIFY_IME_OF_CONTENT_CHANGE);
+  notification.mTextChangeData.emplace(0, kEnoughLargeEndOffset,
+                                       kEnoughLargeEndOffset,
+                                       TextChangeReason::WithoutComposition);
   NotifyIME(mDispatcher, notification);
 
   FlushIMEChanges(aFlags);
@@ -990,8 +995,8 @@ bool GeckoEditableSupport::DoReplaceText(int32_t aStart, int32_t aEnd,
     // one, so we manually generate a notification.
     //
     // Also, since this is IME change, we have to set mCausedOnlyByComposition.
-    IMENotification::TextChangeData dummyChange(aStart, aEnd, aEnd, true,
-                                                false);
+    IMENotification::TextChangeData dummyChange(
+        aStart, aEnd, aEnd, TextChangeReason::CausedByComposition);
     PostFlushIMEChanges();
     mIMESelectionChanged = true;
     AddIMETextChange(dummyChange);
@@ -1384,32 +1389,33 @@ nsresult GeckoEditableSupport::NotifyIME(
       break;
     }
 
-    case NOTIFY_IME_OF_SELECTION_CHANGE: {
-      ALOGIME("IME: NOTIFY_IME_OF_SELECTION_CHANGE: SelectionChangeData=%s",
-              ToString(aNotification.mSelectionChangeData).c_str());
+    case NOTIFY_IME_OF_CONTENT_CHANGE: {
+      ALOGIME(
+          "IME: NOTIFY_IME_OF_CONTENT_CHANGE: TextChangeData=%s, "
+          "SelectionChangeData=%s, LayoutChanged=%s",
+          ToString(aNotification.mTextChangeData).c_str(),
+          ToString(aNotification.mSelectionChangeData).c_str(),
+          TrueOrFalse(aNotification.mLayoutChanged));
 
-      if (aNotification.mSelectionChangeData.HasRange()) {
-        mCachedSelection.mStartOffset = static_cast<int32_t>(
-            aNotification.mSelectionChangeData.AnchorOffset());
-        mCachedSelection.mEndOffset = static_cast<int32_t>(
-            aNotification.mSelectionChangeData.FocusOffset());
-      } else {
-        mCachedSelection.Reset();
+      if (aNotification.mTextChangeData.isSome()) {
+        /* Make sure Java's selection is up-to-date */
+        PostFlushIMEChanges();
+        mIMESelectionChanged = true;
+        AddIMETextChange(aNotification.mTextChangeData.ref());
       }
-
-      PostFlushIMEChanges();
-      mIMESelectionChanged = true;
-      break;
-    }
-
-    case NOTIFY_IME_OF_TEXT_CHANGE: {
-      ALOGIME("IME: NOTIFY_IME_OF_TEXT_CHANGE: TextChangeData=%s",
-              ToString(aNotification.mTextChangeData).c_str());
-
-      /* Make sure Java's selection is up-to-date */
-      PostFlushIMEChanges();
-      mIMESelectionChanged = true;
-      AddIMETextChange(aNotification.mTextChangeData);
+      if (aNotification.mSelectionChangeData.isSome()) {
+        if (aNotification.mSelectionChangeData->HasRange()) {
+          mCachedSelection.mStartOffset = static_cast<int32_t>(
+              aNotification.mSelectionChangeData->AnchorOffset());
+          mCachedSelection.mEndOffset = static_cast<int32_t>(
+              aNotification.mSelectionChangeData->FocusOffset());
+        } else {
+          mCachedSelection.Reset();
+        }
+        // If we have already posted a flush request, no-op.
+        PostFlushIMEChanges();
+        mIMESelectionChanged = true;
+      }
       break;
     }
 

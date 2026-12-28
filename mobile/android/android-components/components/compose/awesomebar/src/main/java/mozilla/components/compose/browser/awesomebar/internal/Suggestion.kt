@@ -40,7 +40,7 @@ import mozilla.components.compose.browser.awesomebar.AwesomeBarOrientation
 import mozilla.components.compose.browser.awesomebar.AwesomeBarTestTags
 import mozilla.components.compose.browser.awesomebar.R
 import mozilla.components.concept.awesomebar.AwesomeBar
-import mozilla.components.support.ktx.util.URLStringUtils
+import mozilla.components.support.ktx.util.UrlStringUtils
 import mozilla.components.ui.icons.R as iconsR
 
 // We only show one row of text, covering at max screen width.
@@ -108,13 +108,13 @@ private val AwesomeBar.Suggestion.hasBrowserOwnedUrl
 internal fun AwesomeBar.Suggestion.displayTitle(): String? {
     if (title.isNullOrEmpty() || !hasBrowserOwnedUrl) return title
     val prefix = URL_TITLE_PREFIXES.firstOrNull { description?.startsWith(it + title) == true } ?: return title
-    return URLStringUtils.toLosslessDisplayUrl(prefix + title).removePrefix(prefix)
+    return UrlStringUtils.toLosslessDisplayUrl(prefix + title).removePrefix(prefix)
 }
 
 /** The description to show, with the URL of a bookmark or history entry made readable. */
 internal fun AwesomeBar.Suggestion.displayDescription(): String? =
     if (hasBrowserOwnedUrl) {
-        description?.let(URLStringUtils::toLosslessDisplayUrl)
+        description?.let(UrlStringUtils::toLosslessDisplayUrl)
     } else {
         description
     }
@@ -138,7 +138,7 @@ private fun SuggestionTitleAndDescription(
             fontSize = 15.sp,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(IntrinsicSize.Max).padding(start = 2.dp, end = 8.dp),
+            modifier = Modifier.width(IntrinsicSize.Max).padding(start = 2.dp, end = AcornTheme.layout.space.static100),
         )
         if (description?.isNotEmpty() == true) {
             Text(
@@ -147,7 +147,8 @@ private fun SuggestionTitleAndDescription(
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.width(IntrinsicSize.Max).padding(start = 2.dp, end = 8.dp),
+                modifier =
+                    Modifier.width(IntrinsicSize.Max).padding(start = 2.dp, end = AcornTheme.layout.space.static100),
             )
         }
     }
@@ -163,14 +164,21 @@ private fun SuggestionIcon(
         Image(
             icon.asImageBitmap(),
             contentDescription = null,
-            modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(2.dp)).width(24.dp).height(24.dp),
+            modifier =
+                Modifier.padding(top = AcornTheme.layout.space.static100)
+                    .clip(RoundedCornerShape(2.dp))
+                    .width(AcornTheme.layout.size.static300)
+                    .height(AcornTheme.layout.size.static300),
             contentScale = ContentScale.Crop,
         )
         if (indicator != null) {
             Image(
                 indicator.toBitmap().asImageBitmap(),
                 contentDescription = null,
-                modifier = Modifier.padding(top = 22.dp, start = 14.dp).width(16.dp).height(16.dp),
+                modifier =
+                    Modifier.padding(top = 22.dp, start = 14.dp)
+                        .width(AcornTheme.layout.size.static200)
+                        .height(AcornTheme.layout.size.static200),
             )
         }
     }
@@ -190,7 +198,7 @@ private fun AutocompleteButton(
         contentDescription = stringResource(R.string.mozac_browser_awesomebar_edit_suggestion),
         modifier =
             modifier
-                .size(48.dp)
+                .size(AcornTheme.layout.size.static600)
                 .rotate(
                     if (orientation == AwesomeBarOrientation.BOTTOM) {
                         270f
@@ -199,7 +207,7 @@ private fun AutocompleteButton(
                     }
                 )
                 .clickable { onAutoComplete() }
-                .padding(12.dp),
+                .padding(AcornTheme.layout.space.static150),
     )
 }
 
@@ -213,6 +221,10 @@ private fun RemoveButton(
         painterResource(iconsR.drawable.mozac_ic_cross_24),
         colorFilter = ColorFilter.tint(colors.autocompleteIcon),
         contentDescription = stringResource(R.string.mozac_browser_awesomebar_remove_suggestion),
-        modifier = modifier.size(48.dp).clickable { onRemoveClicked() }.padding(12.dp),
+        modifier =
+            modifier
+                .size(AcornTheme.layout.size.static600)
+                .clickable { onRemoveClicked() }
+                .padding(AcornTheme.layout.space.static150),
     )
 }

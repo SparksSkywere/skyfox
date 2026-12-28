@@ -387,6 +387,8 @@ funcPrefixes = [
   "nsHtml5TreeBuilder::createElement(int, nsAtom*, nsHtml5HtmlAttributes*, void*, nsHtml5ContentCreatorFunction)",
   "nsHtml5TreeBuilder::createElement",
   "nsHtml5TreeOperation::DoneCreatingElement",
+  "`anonymous namespace'::Parser::SetAttributes", # https://share.firefox.dev/4k4ebDi
+  "(anonymous namespace)::Parser::SetAttributes",
   "blink::`anonymous namespace'::HTMLFastPathParser<unsigned char>::ParseAttributes",
   "blink::(anonymous namespace)::HTMLFastPathParser<unsigned char>::ParseAttributes",
   "blink::`anonymous namespace'::HTMLFastPathParser<char16_t>::ParseAttributes",
@@ -600,6 +602,7 @@ funcPrefixes = [
 name = "Asynchronous Canvas work"
 funcPrefixes = [
   "mozilla::layers::CanvasChild::OnTextureForwarded",
+  "mozilla::layers::PCanvasChild::OnMessageReceived", # https://share.firefox.dev/3Vj8KHq
   "mozilla::gfx::DrawTargetWebgl::GetFrontBuffer",
   "blink::Canvas2DLayerBridge::FlushRecording",
   "blink::CanvasRenderingContext2D::FinalizeFrame",

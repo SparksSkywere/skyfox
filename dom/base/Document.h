@@ -63,6 +63,7 @@
 #include "nsCOMArray.h"
 #include "nsCOMPtr.h"
 #include "nsClassHashtable.h"
+#include "nsColor.h"
 #include "nsCompatibility.h"
 #include "nsContentListDeclarations.h"
 #include "nsCycleCollectionParticipant.h"
@@ -369,7 +370,7 @@ class ResizeObserver;
 class ResizeObserverController;
 class PostMessageEvent;
 
-#define DEPRECATED_OPERATION(_op) e##_op,
+#define DEPRECATED_OPERATION(_op, ...) e##_op,
 enum class DeprecatedOperations : uint16_t {
 #include "nsDeprecatedOperationList.inc"
   eDeprecatedOperationCount
@@ -1606,6 +1607,7 @@ class Document : public nsINode,
    */
   void ChangeContentEditableCount(Element*, int32_t aChange);
   MOZ_CAN_RUN_SCRIPT void DeferredContentEditableCountChange(Element*);
+  void MaybeEditingStateChanged();
 
   enum class EditingState : int8_t {
     eTearingDown = -2,
@@ -1771,8 +1773,6 @@ class Document : public nsINode,
 
   // TODO: Convert this to MOZ_CAN_RUN_SCRIPT
   MOZ_CAN_RUN_SCRIPT_BOUNDARY nsresult EditingStateChanged();
-
-  void MaybeEditingStateChanged();
 
  public:
   // Get the root <html> element, or return null if there isn't one (e.g.
@@ -2164,9 +2164,10 @@ class Document : public nsINode,
 
   /**
    * Process any active CloseWatchers in the document, such
-   * as fullscreen elements, popovers, dialogs.
+   * as fullscreen elements, popovers, dialogs. Returns whether a close
+   * watcher handled the request.
    */
-  MOZ_CAN_RUN_SCRIPT void ProcessCloseRequest();
+  MOZ_CAN_RUN_SCRIPT bool ProcessCloseRequest();
 
   /**
    * When pointer events on the document occur, close the top-most
@@ -2364,7 +2365,7 @@ class Document : public nsINode,
   // to document observers
   void RuleChanged(StyleSheet&, css::Rule*, const StyleRuleChange&);
   void RuleAdded(StyleSheet&, css::Rule&);
-  void RuleRemoved(StyleSheet&, css::Rule&);
+  void RuleWillBeRemoved(StyleSheet&, css::Rule&);
   void SheetCloned(StyleSheet&) {}
   void ImportRuleLoaded(StyleSheet&);
 
@@ -2469,6 +2470,11 @@ class Document : public nsINode,
   void RecomputeColorScheme();
   void AddColorSchemeMeta(HTMLMetaElement&);
   void RemoveColorSchemeMeta(HTMLMetaElement&);
+
+  void AddThemeColorMeta(HTMLMetaElement&);
+  void RemoveThemeColorMeta(HTMLMetaElement&);
+  void RecomputeThemeColor();
+  Maybe<nscolor> GetThemeColor() const;
 
   /**
    * Returns true if this is what HTML 5 calls an "HTML document" (for example
@@ -2952,6 +2958,9 @@ class Document : public nsINode,
       nsIURI* aURI, nsIReferrerInfo* aReferrerInfo, nsINode* aRequestingNode,
       ExternalResourceLoad** aPendingLoad);
 
+  // Returns whether we can load a particular external resource.
+  bool CanLoadExternalResource(nsIURI* aURI) const;
+
   /**
    * Enumerate the external resource documents associated with this document.
    * The enumerator callback should return CallState::Continue to continue
@@ -3038,10 +3047,9 @@ class Document : public nsINode,
    * Returns whether this document should perform image loads.
    */
   bool ShouldLoadImages() const {
-    // We check IsBeingUsedAsImage() so that SVG documents loaded as
+    // We check IsResourceDoc() so that SVG documents loaded as resources or
     // images can themselves have data: URL image references.
-    return IsCurrentActiveDocument() || IsBeingUsedAsImage() ||
-           IsStaticDocument();
+    return IsCurrentActiveDocument() || IsResourceDoc() || IsStaticDocument();
   }
 
   void SetHasPrintCallbacks() {
@@ -3470,6 +3478,7 @@ class Document : public nsINode,
   // Makes the images on this document capable of having their animation
   // active or suspended. An Image will animate as long as at least one of its
   // owning Documents needs it to animate; otherwise it can suspend.
+  bool ImageAnimationState() const { return mAnimatingImages; }
   void SetImageAnimationState(bool);
   void PropagateMediaFeatureChangeToTrackedImages(const MediaFeatureChange&);
 
@@ -3523,8 +3532,8 @@ class Document : public nsINode,
   void SynchronouslyUpdateRemoteBrowserDimensions(
       bool aIncludeInactive = false);
 
-  // Notifies any responsive content added by AddResponsiveContent upon media
-  // features values changing.
+  // Recomputes the theme color and notifies responsive content added by
+  // AddResponsiveContent when media feature values change.
   void NotifyMediaFeatureValuesChanged();
 
   // Returns cached value of dom.image.sizes_auto.enabled, so that
@@ -3705,6 +3714,9 @@ class Document : public nsINode,
   already_AddRefed<Element> CreateXULElement(
       const nsAString& aTagName, const ElementCreationOptionsOrString& aOptions,
       ErrorResult& aRv);
+  nsINode* CreateElementAndAppendChildAt(
+      nsINode& aParentNode, const nsAString& aTagName,
+      const ElementCreationOptionsOrString& aOptions, ErrorResult& aRv);
   already_AddRefed<DocumentFragment> CreateDocumentFragment() const;
   already_AddRefed<nsTextNode> CreateTextNode(const nsAString& aData) const;
   already_AddRefed<nsTextNode> CreateEmptyTextNode() const;
@@ -3845,6 +3857,8 @@ class Document : public nsINode,
   void MozSetImageElement(const nsAString& aImageElementId, Element* aElement);
   nsIURI* GetDocumentURIObject() const;
   // Not const because all the fullscreen goop is not const
+  // Returns the Fluent message identifier, in FluentResourceFile::DOM, of the
+  // reason why fullscreen is not allowed, or nullptr.
   const char* GetFullscreenError(CallerType);
   bool FullscreenEnabled(CallerType aCallerType) {
     return !GetFullscreenError(aCallerType);
@@ -4319,10 +4333,6 @@ class Document : public nsINode,
   // determine whether some code is being called from a tracking script.
   void NoteScriptTrackingStatus(const nsACString& aURL,
                                 net::ClassificationFlags& aFlags);
-  // The JSContext passed to this method represents the context that we want to
-  // determine if it belongs to a tracker.
-  bool IsScriptTracking(JSContext* aCx) const;
-
   // Acquires the script tracking flags for the currently executing script. If
   // the currently executing script is not a tracker, it will return the
   // classification flags of the document.
@@ -5512,12 +5522,6 @@ class Document : public nsINode,
   // allowed?
   bool mTooDeepWriteRecursion : 1;
 
-  /**
-   * Temporary flag that is set in EndUpdate() to ignore
-   * MaybeEditingStateChanged() script runners from a nested scope.
-   */
-  bool mPendingMaybeEditingStateChanged : 1;
-
   // mHasBeenEditable is set to true when mEditingState is firstly set to
   // eDesignMode or eContentEditable.
   bool mHasBeenEditable : 1;
@@ -6019,6 +6023,11 @@ class Document : public nsINode,
   // processing model to color-scheme. We could store all in-document meta tags
   // here to get sane and fast <meta> element processing.
   TreeOrderedArray<HTMLMetaElement*> mColorSchemeMetaTags;
+
+  // The theme-color meta tags and their computed color, created for top-level
+  // content documents when the first such tag is inserted.
+  struct ThemeColorData;
+  UniquePtr<ThemeColorData> mThemeColor;
 
   // These member variables cache information about the viewport so we don't
   // have to recalculate it each time.

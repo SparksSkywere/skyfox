@@ -1890,12 +1890,7 @@ export class nsContextMenu {
   }
 
   copyCanvasImage() {
-    this.actor
-      .canvasToBlob(this.targetIdentifier)
-      .then(blob => blob.arrayBuffer())
-      .then(arrayBuffer => {
-        lazy.BrowserUtils.copyImageToClipboard(arrayBuffer);
-      }, console.error);
+    this.actor.copyCanvasImage(this.targetIdentifier).catch(console.error);
   }
 
   // Change current window to the URL of the image, video, or audio.
@@ -2637,7 +2632,7 @@ export class nsContextMenu {
 
     var locale = "-";
     try {
-      locale = Services.locale.acceptLanguages;
+      locale = Services.locale.acceptLanguages[0];
     } catch (e) {}
 
     var version = "-";

@@ -8,7 +8,6 @@ package mozilla.components.support.ktx.kotlin
 
 import android.graphics.Bitmap
 import android.net.InetAddresses
-import android.net.Uri
 import android.os.Build
 import android.util.Base64
 import android.util.Patterns
@@ -30,10 +29,9 @@ import kotlin.text.RegexOption.IGNORE_CASE
 import mozilla.components.lib.publicsuffixlist.PublicSuffixList
 import mozilla.components.support.base.utils.MAX_URI_LENGTH
 import mozilla.components.support.ktx.android.graphics.toSampledBitmap
-import mozilla.components.support.ktx.android.net.commonPrefixes
 import mozilla.components.support.ktx.android.net.hostWithoutCommonPrefixes
 import mozilla.components.support.ktx.util.RegistrableDomainSpan
-import mozilla.components.support.ktx.util.URLStringUtils
+import mozilla.components.support.ktx.util.UrlStringUtils
 import mozilla.components.support.ktx.util.applyRegistrableDomainSpan
 
 /** A collection of regular expressions used in the `is*` methods below. */
@@ -79,7 +77,7 @@ fun String.toShortUrl(publicSuffixList: PublicSuffixList): String {
             inputString.startsWith(FILE_PREFIX) ||
             uri.port !in -1..MAX_VALID_PORT
     ) {
-        return URLStringUtils.toLosslessDisplayUrl(inputString)
+        return UrlStringUtils.toLosslessDisplayUrl(inputString)
     }
 
     if (
@@ -120,7 +118,6 @@ internal fun String.isIpv6(): Boolean {
  * Returns true if the string represents a valid Ipv4 or Ipv6 IP address. Note: does not validate a dual format Ipv6 (
  * "y:y:y:y:y:y:x.x.x.x" format).
  */
-@Suppress("TooManyFunctions")
 fun String.isIpv4OrIpv6(): Boolean {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         InetAddresses.isNumericAddress(this)
@@ -130,7 +127,7 @@ fun String.isIpv4OrIpv6(): Boolean {
 }
 
 /** Checks if this String is a URL. */
-fun String.isUrl() = URLStringUtils.isURLLike(this)
+fun String.isUrl() = UrlStringUtils.isURLLike(this)
 
 /** Checks if this String is a URL of a content resource. */
 fun String.isContentUrl() = this.startsWith("content://")
@@ -153,9 +150,9 @@ fun String.toNormalizedUrl(): String {
     // Most commonly we'll encounter http or https schemes.
     // For these, avoid running through toNormalizedURL as an optimization.
     return if (!s.startsWith("http://") && !s.startsWith("https://")) {
-        URLStringUtils.toNormalizedURL(s)
+        UrlStringUtils.toNormalizedURL(s)
     } else {
-        URLStringUtils.encodeSpacesAfterAuthority(s)
+        UrlStringUtils.encodeSpacesAfterAuthority(s)
     }
 }
 
@@ -195,17 +192,7 @@ fun String.toDate(format: String, locale: Locale = Locale.ROOT): Date {
 }
 
 /** Calculates a SHA1 hash for this string. */
-@Suppress("MagicNumber")
-fun String.sha1(): String {
-    val characters = "0123456789abcdef"
-    val digest = MessageDigest.getInstance("SHA-1").digest(toByteArray())
-    return digest.joinToString(
-        separator = "",
-        transform = { byte ->
-            String(charArrayOf(characters[byte.toInt() shr 4 and 0x0f], characters[byte.toInt() and 0x0f]))
-        },
-    )
-}
+fun String.sha1(): String = MessageDigest.getInstance("SHA-1").digest(toByteArray()).toHexString()
 
 /**
  * Tries to convert a [String] to a [Date] using a list of [possibleFormats].
@@ -260,19 +247,7 @@ fun String.urlContainsQueryParameters(searchParameters: String): Boolean =
  * Compares 2 URLs and returns true if they have the same origin, which means: same protocol, same host, same port. It
  * will return false if either this or [other] is not a valid URL.
  */
-fun String.isSameOriginAs(other: String): Boolean {
-    fun canonicalizeOrigin(urlStr: String): String {
-        val url = URL(urlStr)
-        val port = if (url.port == -1) url.defaultPort else url.port
-        val canonicalized = URL(url.protocol, url.host, port, "")
-        return canonicalized.toString()
-    }
-    return try {
-        canonicalizeOrigin(this) == canonicalizeOrigin(other)
-    } catch (e: MalformedURLException) {
-        false
-    }
-}
+fun String.isSameOriginAs(other: String): Boolean = getOrigin()?.let { it == other.getOrigin() } ?: false
 
 /** Returns an origin (protocol, host and port) from an URL string. */
 fun String.getOrigin(): String? {
@@ -358,29 +333,11 @@ fun String.urlEncode(): String {
 }
 
 /**
- * Decodes '%'-escaped octets in the given string using the UTF-8 scheme. Replaces invalid octets with the unicode
- * replacement character ("\\uFFFD").
- *
- * @see [Uri.decode]
- */
-fun String.decode(): String = Uri.decode(this)
-
-/**
  * Returns the string if it's length is not higher than @param[maximumLength] or a @param[replacement] string if String
  * length is higher than @param[maximumLength]
  */
 fun String.takeOrReplace(maximumLength: Int, replacement: String): String {
     return if (this.length > maximumLength) replacement else this
-}
-
-/**
- * Returns the extension (without ".") declared in the mime type of this data url. In the event that this data url does
- * not contain a mime type or image extension could be read for any reason [defaultExtension] will be returned
- *
- * @param defaultExtension default extension if one could not be read from the mime type. Default is "jpg".
- */
-fun String.getDataUrlImageExtension(defaultExtension: String = "jpg"): String {
-    return ("data:image\\/([a-zA-Z0-9-.+]+).*").toRegex().find(this)?.groups?.get(1)?.value ?: defaultExtension
 }
 
 /**
@@ -428,13 +385,11 @@ fun String.getRepresentativeCharacter(): String {
     return "?"
 }
 
-/** Strips common mobile subdomains from a [String]. */
-fun String.stripCommonSubdomains(): String {
-    for (prefix in commonPrefixes) {
-        if (this.startsWith(prefix)) return this.substring(prefix.length)
-    }
-    return this
-}
+private val commonSubdomainPrefixes = listOf("www.", "mobile.", "m.")
+
+/** Strips common subdomain prefixes from a [String]. */
+fun String.stripCommonSubdomains(): String =
+    commonSubdomainPrefixes.firstOrNull { startsWith(it) }?.let { drop(it.length) } ?: this
 
 /** Returns the last 4 digits from a formatted credit card number string. */
 fun String.last4Digits(): String {
@@ -462,7 +417,7 @@ fun String.base64ToBitmap(
     @Px targetWidth: Int,
     @Px targetHeight: Int,
 ): Bitmap? {
-    val rawString = extractBase6RawString() ?: return null
+    val rawString = extractBase64RawString() ?: return null
     val bytes =
         try {
             Base64.decode(rawString, Base64.DEFAULT)
@@ -475,7 +430,7 @@ fun String.base64ToBitmap(
 }
 
 @VisibleForTesting
-internal fun String.extractBase6RawString(): String? {
+internal fun String.extractBase64RawString(): String? {
     // Regex that identifies if the strings starts with:
     // "(data:image/[ANY_FORMAT];base64,"
     // For example, "data:image/png;base64,"

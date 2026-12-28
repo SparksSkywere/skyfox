@@ -2,8 +2,11 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+@file:OptIn(UnstableApi::class)
+
 package mozilla.components.feature.listentopage.playback
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.NotificationManager
@@ -31,6 +34,7 @@ import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import mozilla.components.feature.listentopage.ListenAction
 import mozilla.components.support.test.mock
 import mozilla.components.support.test.robolectric.testContext
 import mozilla.components.support.test.whenever
@@ -58,6 +62,7 @@ class ListenMediaSessionServiceTest {
 
     @After
     fun tearDown() {
+        ListenMediaSessionService.onAction = null
         services.forEach {
             try {
                 it.destroy()
@@ -76,7 +81,6 @@ class ListenMediaSessionServiceTest {
     }
 
     //  Test to cover scenario where Listen to page is opened from a shortcut - bug 2086312
-    @OptIn(UnstableApi::class)
     @Test
     fun `test that removing a task excluded from recents leaves the reading playing`() {
         val service = startReading()
@@ -155,6 +159,22 @@ class ListenMediaSessionServiceTest {
         assertTrue(shadowOf(service).isStoppedBySelf)
     }
 
+    /**
+     * A stale notification or a headset play key starts the service as a foreground service. Android crashes the app
+     * unless the service then calls `startForeground`, even when it has nothing to play.
+     */
+    @Test
+    fun `test that a play intent reaching a service with nothing to play takes the foreground and ends`() {
+        val service = startService()
+
+        service.onStartCommand(mediaButton(KeyEvent.KEYCODE_MEDIA_PLAY), 0, 1)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        // Robolectric forgets the foreground notification once it is removed, so this checks for its removal.
+        assertTrue(shadowOf(service).isForegroundStopped)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+    }
+
     @Test
     fun `test that dismissing the notification ends the service`() {
         val service = startService()
@@ -166,13 +186,16 @@ class ListenMediaSessionServiceTest {
     }
 
     // Bug 2084728
-    @OptIn(UnstableApi::class)
     @Test
     fun `test that the notification is not granted the stop command`() {
         val session = startSession()
 
         val result =
-            ListenSessionCallback(session.player as SessionPlayer, ownPackage = testContext.packageName)
+            ListenSessionCallback(
+                    sessionPlayer = session.player as SessionPlayer,
+                    ownPackage = testContext.packageName,
+                    onAction = {},
+                )
                 .onConnect(session, notificationController())
 
         assertFalse(result.availablePlayerCommands.contains(Player.COMMAND_STOP))
@@ -180,13 +203,12 @@ class ListenMediaSessionServiceTest {
     }
 
     // Bug 2084728
-    @OptIn(UnstableApi::class)
     @Test
     fun `test that a controller other than the notification is still granted the stop command`() {
         val session = startSession()
 
         val result =
-            ListenSessionCallback(session.player as SessionPlayer, ownPackage = testContext.packageName)
+            ListenSessionCallback(session.player as SessionPlayer, ownPackage = testContext.packageName, onAction = {})
                 .onConnect(session, controllerFrom(testContext.packageName))
 
         assertTrue(result.availablePlayerCommands.contains(Player.COMMAND_STOP))
@@ -194,18 +216,19 @@ class ListenMediaSessionServiceTest {
 
     @Test
     fun `test that a notification control leaves the service running`() {
-        val service = startService()
+        val service = startReading()
 
         service.onStartCommand(mediaButton(), 0, 1)
 
         assertFalse(shadowOf(service).isStoppedBySelf)
     }
 
-    @OptIn(UnstableApi::class)
     @Test
+    // Posts a notification directly to stand in for the one the service must take away.
+    @SuppressLint("NotifyUsage")
     fun `test that a notification update landing after the playback ended takes the notification away`() {
         val service = startService()
-        val session = checkNotNull(service.onGetSession(mock()))
+        val session = checkNotNull(service.onGetSession(controllerFrom(testContext.packageName)))
         val notificationManager = testContext.getSystemService(NotificationManager::class.java)
         service.onTaskRemoved(null)
 
@@ -219,13 +242,12 @@ class ListenMediaSessionServiceTest {
         assertTrue(shadowOf(notificationManager).allNotifications.isEmpty())
     }
 
-    @OptIn(UnstableApi::class)
     @Test
     fun `test that the notification takes the user to the tab being read`() {
         val session = startSession()
         val openTab = openTabPendingIntent()
 
-        ListenSessionCallback(session.player as SessionPlayer, ownPackage = testContext.packageName)
+        ListenSessionCallback(session.player as SessionPlayer, ownPackage = testContext.packageName, onAction = {})
             .onCustomCommand(
                 session,
                 controllerFrom(testContext.packageName),
@@ -263,7 +285,6 @@ class ListenMediaSessionServiceTest {
         assertEquals(CommandButton.ICON_SKIP_FORWARD_30, controls[1].icon)
     }
 
-    @OptIn(UnstableApi::class)
     @Test
     fun `test that the speed control sits right of the forward control`() {
         val speed = notificationControls(testContext.resources, PlaybackSpeed.Default).last()
@@ -315,7 +336,6 @@ class ListenMediaSessionServiceTest {
         assertEquals(PlaybackSpeed.entries.size, said.toSet().size)
     }
 
-    @OptIn(UnstableApi::class)
     @Test
     fun `test that the speed control shows a speed set from outside the notification`() {
         val session = startSession()
@@ -338,20 +358,71 @@ class ListenMediaSessionServiceTest {
         assertEquals(PlaybackSpeed.X0_25, playerAt(2f).nextSpeed())
     }
 
+    @Test
+    fun `test that the speed control of the notification hands the next speed to the app`() {
+        val actions = mutableListOf<ListenAction>()
+        ListenMediaSessionService.onAction = { actions.add(it) }
+        val session = startSession()
+
+        pressSpeedControl(session)
+
+        assertEquals(listOf(speedSelectedFromNotification(PlaybackSpeed.Default.next())), actions)
+    }
+
+    @Test
+    fun `test that a service started before the app is ready hands over what is asked of it once the app is`() {
+        val session = startSession()
+        val actions = mutableListOf<ListenAction>()
+        ListenMediaSessionService.onAction = { actions.add(it) }
+
+        pressSpeedControl(session)
+
+        assertEquals(listOf(speedSelectedFromNotification(PlaybackSpeed.Default.next())), actions)
+    }
+
+    @Test
+    fun `test that the speed control does nothing for an app that is not ready`() {
+        val session = startSession()
+
+        pressSpeedControl(session)
+
+        assertEquals(1f, session.player.playbackParameters.speed)
+    }
+
+    private fun pressSpeedControl(session: MediaSession) {
+        val connecting = MediaController.Builder(testContext, session.token).buildAsync()
+        idleMainLooper()
+        val notification = connecting.get()
+
+        notification.sendCustomCommand(SessionCommand(ACTION_CYCLE_SPEED, Bundle.EMPTY), Bundle.EMPTY)
+        idleMainLooper()
+
+        notification.release()
+        idleMainLooper()
+    }
+
+    // Media3 hands each message over on the main looper, and some of them post further ones.
+    private fun idleMainLooper() {
+        repeat(MAX_IDLES) { shadowOf(Looper.getMainLooper()).idle() }
+    }
+
+    private fun speedSelectedFromNotification(speed: PlaybackSpeed) =
+        ListenAction.User.Controls.PlaybackSpeedSelected(speed, ListenAction.UiSource.Notification)
+
     private fun startService(): ListenMediaSessionService =
         Robolectric.buildService(ListenMediaSessionService::class.java).create().also { services.add(it) }.get()
 
-    private fun startSession(): MediaSession = checkNotNull(startService().onGetSession(mock()))
+    private fun startSession(): MediaSession =
+        checkNotNull(startService().onGetSession(controllerFrom(testContext.packageName)))
 
     /**
      * A service that media3 has put in the foreground because its session is reading. The session is added the way a
      * controller binding to the service adds it, and the player is held buffering a seek so that it counts as playing
      * without any audio to load.
      */
-    @OptIn(UnstableApi::class)
     private fun startReading(): ListenMediaSessionService {
         val service = startService()
-        val session = checkNotNull(service.onGetSession(mock()))
+        val session = checkNotNull(service.onGetSession(controllerFrom(testContext.packageName)))
         service.addSession(session)
         val player = session.player as SessionPlayer
 
@@ -406,9 +477,8 @@ class ListenMediaSessionServiceTest {
         whenever(this.playbackParameters).thenReturn(PlaybackParameters(speed))
     }
 
-    private fun mediaButton() =
-        Intent(Intent.ACTION_MEDIA_BUTTON)
-            .putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_STOP))
+    private fun mediaButton(keyCode: Int = KeyEvent.KEYCODE_MEDIA_STOP) =
+        Intent(Intent.ACTION_MEDIA_BUTTON).putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
 
     // Media3 rejects a session activity that does not start one, so this stands in for whatever the app opens a tab
     // with.
@@ -420,7 +490,6 @@ class ListenMediaSessionServiceTest {
             PendingIntent.FLAG_IMMUTABLE,
         )
 
-    @OptIn(UnstableApi::class)
     private fun controllerFrom(
         packageName: String,
         connectionHints: Bundle = Bundle.EMPTY,
@@ -437,10 +506,12 @@ class ListenMediaSessionServiceTest {
         )
 
     // The controller media3 connects to the session to drive the media notification with.
-    @OptIn(UnstableApi::class)
     private fun notificationController(): MediaSession.ControllerInfo =
         controllerFrom(
             testContext.packageName,
             Bundle().apply { putBoolean(MediaController.KEY_MEDIA_NOTIFICATION_CONTROLLER_FLAG, true) },
         )
 }
+
+// Enough idling for media3 to deliver a command and everything it posts in turn.
+private const val MAX_IDLES = 20

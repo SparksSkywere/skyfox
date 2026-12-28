@@ -25,13 +25,17 @@ import org.mozilla.fenix.theme.FirefoxTheme
  * This dialog is used to prompt the user to confirm if they want to sign out of its account. It provides options to
  * confirm or cancel the logout.
  *
+ * @param isSigningOut Whether a sign-out is already in progress.
  * @param onConfirmSignOut Callback invoked when the user confirms the logout.
  * @param onCancel Callback invoked when the user cancels the deletion.
+ * @param isPerDeviceSyncCopyEnabled Whether the button uses the per-device Sync copy.
  */
 @Composable
 internal fun SignOutDialog(
+    isSigningOut: Boolean,
     onConfirmSignOut: () -> Unit,
     onCancel: () -> Unit,
+    isPerDeviceSyncCopyEnabled: Boolean = false,
 ) {
     AlertDialog(
         onDismissRequest = onCancel,
@@ -45,7 +49,12 @@ internal fun SignOutDialog(
         },
         text = {
             Text(
-                text = stringResource(R.string.sign_out_dialog_message),
+                text =
+                    if (isPerDeviceSyncCopyEnabled) {
+                        stringResource(R.string.sign_out_dialog_message_2, stringResource(R.string.app_name))
+                    } else {
+                        stringResource(R.string.sign_out_dialog_message)
+                    },
                 style = FirefoxTheme.typography.body2,
             )
         },
@@ -53,6 +62,7 @@ internal fun SignOutDialog(
             TextButton(
                 text = stringResource(R.string.sign_out_dialog_confirm_button),
                 onClick = onConfirmSignOut,
+                enabled = !isSigningOut,
                 modifier = Modifier.testTag(tag = AccountSettingsTestTag.SIGN_OUT_DIALOG_CONFIRM_BUTTON),
             )
         },
@@ -72,8 +82,39 @@ private fun SignOutDialogPreview(@PreviewParameter(PreviewThemeProvider::class) 
     FirefoxTheme(theme) {
         Surface {
             SignOutDialog(
+                isSigningOut = false,
                 onConfirmSignOut = {},
                 onCancel = {},
+            )
+        }
+    }
+}
+
+@FlexibleWindowPreview
+@Composable
+private fun SignOutDialogSigningOutPreview(@PreviewParameter(PreviewThemeProvider::class) theme: Theme) {
+    FirefoxTheme(theme) {
+        Surface {
+            SignOutDialog(
+                isSigningOut = true,
+                onConfirmSignOut = {},
+                onCancel = {},
+                isPerDeviceSyncCopyEnabled = false,
+            )
+        }
+    }
+}
+
+@FlexibleWindowPreview
+@Composable
+private fun SignOutDialogPerDeviceSyncCopyPreview(@PreviewParameter(PreviewThemeProvider::class) theme: Theme) {
+    FirefoxTheme(theme) {
+        Surface {
+            SignOutDialog(
+                isSigningOut = false,
+                onConfirmSignOut = {},
+                onCancel = {},
+                isPerDeviceSyncCopyEnabled = true,
             )
         }
     }

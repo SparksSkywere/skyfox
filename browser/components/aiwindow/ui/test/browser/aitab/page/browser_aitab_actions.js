@@ -9,26 +9,17 @@
 // test_AITabDelete.js cover the SQL; this covers the wiring between the
 // component, the actor pair and the two stores.
 //
-// Everything runs in a real Smart Window, shared through openSharedAIWindow()
-// from head.js. Setting browser.smartwindow.enabled on an ordinary window is
+// Everything runs in a real Smart Window, shared through useSharedAIWindow()
+// from head-common.js. Setting browser.smartwindow.enabled on an ordinary window is
 // not enough: the tab reconciliation swaps the tab out from under a running
 // content task, and the home page load hands off to about:newtab.
 
-const { AITabStore } = ChromeUtils.importESModule(
-  "moz-src:///browser/components/aiwindow/ui/modules/AITabStore.sys.mjs"
+const { AIStorage } = ChromeUtils.importESModule(
+  "moz-src:///toolkit/components/ai/AIStorage.sys.mjs"
 );
 const { ConversationStore } = ChromeUtils.importESModule(
   "moz-src:///browser/components/aiwindow/ui/modules/ConversationStore.sys.mjs"
 );
-const { Conversation } = ChromeUtils.importESModule(
-  "moz-src:///browser/components/aiwindow/models/Conversation.sys.mjs"
-);
-const { MockEngineManager } = ChromeUtils.importESModule(
-  "resource://testing-common/AIWindowTestUtils.sys.mjs"
-);
-
-// AIWINDOW_URL, openAIWindow, openSharedAIWindow and openOnlyAIWindowTab come
-// from head.js.
 
 const AITAB_PREF = "browser.smartwindow.aitab.enabled";
 const CONV_ID = "conv-delete-flow";
@@ -36,17 +27,13 @@ const SLUG = "delete_flow";
 const PAGE_URL = `about:smartpage?page=${SLUG}`;
 const BYSTANDER_SLUG = "bystander_page";
 
-let gMockEngineManager;
-let win;
+useFilePrefs([[AITAB_PREF, true]]);
 
-add_setup(async function () {
-  gMockEngineManager = new MockEngineManager();
-  registerCleanupFunction(() => gMockEngineManager.cleanupMocks());
-  await SpecialPowers.pushPrefEnv({ set: [[AITAB_PREF, true]] });
-  win = await openSharedAIWindow();
-});
+const tabs = useTabs();
 
 describe("AI Tab page actions", () => {
+  useMockEngine();
+
   beforeEach(seedPage);
 
   afterEach(async () => {
@@ -56,35 +43,47 @@ describe("AI Tab page actions", () => {
   });
 
   describe("in a page tab of the shared window", () => {
+    const page = useSharedAIWindow();
     let browser;
 
     beforeEach(async () => {
       browser = null;
-      await openOnlyAIWindowTab(win);
-      browser = await openSeededPage(win);
+      browser = await openSeededPage(page.win);
     });
 
     describe("from the delete dialog", () => {
-      beforeEach(() => openDeleteDialog(browser));
+      let dialogWindow;
+
+      beforeEach(async () => {
+        dialogWindow = null;
+        await pressDeleteButton(browser);
+        dialogWindow = await waitForDeleteDialog(browser);
+      });
+
+      afterEach(() => {
+        page.win.gBrowser.getTabDialogBox(browser).abortAllDialogs();
+      });
 
       it("keeps the page and its conversation when cancelled", async () => {
-        await SpecialPowers.spawn(browser, [], async () => {
-          const actions = content.document
-            .querySelector("aitab-page")
-            .shadowRoot.querySelector("aitab-header")
-            .shadowRoot.querySelector("aitab-page-actions");
-
-          const cancelButton = actions.shadowRoot.querySelector(
-            ".aitab-delete-cancel"
+        const replied = SpecialPowers.spawn(browser, [], async () => {
+          const aitabPage = content.document.querySelector("aitab-page");
+          const { detail } = await ContentTaskUtils.waitForEvent(
+            aitabPage,
+            "AITab:DeletePage:Response"
           );
-          Assert.ok(cancelButton, "The dialog offers a way out");
-
-          EventUtils.synthesizeMouseAtCenter(cancelButton, {}, content);
-          await ContentTaskUtils.waitForCondition(
-            () => !actions.shadowRoot.querySelector("dialog[open]"),
-            "The dialog closes"
+          Assert.ok(
+            detail.cancelled,
+            "The page hears the delete was cancelled"
+          );
+          Assert.equal(
+            aitabPage.wrappedJSObject.status,
+            "ready",
+            "Cancelling leaves the page showing"
           );
         });
+
+        await answerDeleteDialog(browser, { confirm: false });
+        await replied;
 
         Assert.ok(
           await AITabStore.getBySlug(SLUG),
@@ -116,21 +115,7 @@ describe("AI Tab page actions", () => {
           AIWINDOW_URL
         );
 
-        await SpecialPowers.spawn(browser, [], async () => {
-          const actions = content.document
-            .querySelector("aitab-page")
-            .shadowRoot.querySelector("aitab-header")
-            .shadowRoot.querySelector("aitab-page-actions");
-
-          const confirmButton = actions.shadowRoot.querySelector(
-            ".aitab-delete-confirm"
-          );
-          Assert.ok(
-            confirmButton,
-            "The dialog offers a destructive confirm button"
-          );
-          EventUtils.synthesizeMouseAtCenter(confirmButton, {}, content);
-        });
+        await answerDeleteDialog(browser, { confirm: true });
 
         await TestUtils.waitForCondition(
           async () => !(await AITabStore.getBySlug(SLUG)),
@@ -149,14 +134,147 @@ describe("AI Tab page actions", () => {
           "The tab is sent back to the Smart Window home page"
         );
       });
+
+      it("is not scaled by the page's zoom", async () => {
+        const chromeScale = page.win.devicePixelRatio;
+        page.win.ZoomManager.setZoomForBrowser(browser, 2);
+        onTestFinished(() =>
+          page.win.ZoomManager.setZoomForBrowser(browser, 1)
+        );
+
+        await SpecialPowers.spawn(browser, [chromeScale], async scale => {
+          await ContentTaskUtils.waitForCondition(
+            () => content.devicePixelRatio > scale,
+            "The page is zoomed in"
+          );
+        });
+        Assert.equal(
+          dialogWindow.devicePixelRatio,
+          chromeScale,
+          "The dialog keeps the browser's own scale"
+        );
+      });
+
+      it("focuses Cancel and offers Delete as the destructive action", () => {
+        const { document } = dialogWindow;
+        Assert.equal(
+          document.activeElement,
+          document.querySelector(".aitab-delete-cancel"),
+          "Cancel has focus, so Enter keeps the page"
+        );
+        Assert.equal(
+          document.querySelector(".aitab-delete-confirm").type,
+          "destructive",
+          "Delete is styled as a destructive action"
+        );
+      });
+
+      it("tells screen readers what it is asking", async () => {
+        const { document } = dialogWindow;
+        const accService = Cc["@mozilla.org/accessibilityService;1"].getService(
+          Ci.nsIAccessibilityService
+        );
+        let accessible;
+        await TestUtils.waitForCondition(() => {
+          accessible = accService.getAccessibleFor(document);
+          return accessible?.name && accessible.description;
+        }, "The dialog has an accessible name and description");
+
+        Assert.equal(
+          accessible.role,
+          Ci.nsIAccessibleRole.ROLE_DIALOG,
+          "It is exposed as a dialog"
+        );
+        Assert.equal(
+          accessible.name,
+          document.querySelector("h2").textContent,
+          "Its name is the question"
+        );
+        Assert.equal(
+          accessible.description.trim(),
+          document.querySelector("p").textContent,
+          "Its description says what deleting removes"
+        );
+      });
+
+      it("shows no focus ring on Cancel when asked with the mouse", () => {
+        const cancelButton = dialogWindow.document.querySelector(
+          ".aitab-delete-cancel"
+        );
+
+        Assert.ok(
+          !cancelButton.buttonEl.matches(":focus-visible"),
+          "A mouse user sees no focus ring"
+        );
+      });
+    });
+
+    it("shows a focus ring on Cancel when asked from the keyboard", async () => {
+      await pressDeleteButton(browser, { keyboard: true });
+      onTestFinished(() =>
+        page.win.gBrowser.getTabDialogBox(browser).abortAllDialogs()
+      );
+
+      const dialogWindow = await waitForDeleteDialog(browser);
+
+      const cancelButton = dialogWindow.document.querySelector(
+        ".aitab-delete-cancel"
+      );
+      Assert.ok(
+        cancelButton.buttonEl.matches(":focus-visible"),
+        "A keyboard user sees where focus landed"
+      );
+    });
+
+    describe("when the trash button is pressed twice", () => {
+      const sandbox = useSandbox();
+
+      it("still shows a failed delete", async () => {
+        sandbox
+          .stub(AITabStore, "deleteBySlug")
+          .rejects(new Error("simulated store failure"));
+        await pressDeleteButton(browser, { keyboard: true, times: 2 });
+
+        await answerDeleteDialog(browser, { confirm: true });
+
+        await SpecialPowers.spawn(browser, [], async () => {
+          const aitabPage = content.document.querySelector("aitab-page");
+          await ContentTaskUtils.waitForCondition(
+            () => aitabPage.wrappedJSObject.status == "error",
+            "The failed delete shows the error state"
+          );
+        });
+      });
     });
 
     describe("when new tabs do not focus the smartbar", () => {
+      usePrefs([["browser.smartwindow.newtab.focusSmartbar", false]]);
+
+      it("focuses the smartbar once a delete sends the tab home", async () => {
+        const navigated = BrowserTestUtils.browserLoaded(
+          browser,
+          false,
+          AIWINDOW_URL
+        );
+        await deletePageThroughActor(browser);
+        await navigated;
+
+        await SpecialPowers.spawn(browser, [], async () => {
+          await ContentTaskUtils.waitForCondition(
+            () =>
+              content.document.querySelector("ai-window")?.smartbar?.focused,
+            "Smartbar receives focus when returning home after deleting a page"
+          );
+        });
+      });
+    });
+
+    describe("with the ai: scheme enabled", () => {
       let prefsPushed = false;
 
       beforeEach(async () => {
         await SpecialPowers.pushPrefEnv({
-          set: [["browser.smartwindow.newtab.focusSmartbar", false]],
+          set: [["network.ai-scheme.enabled", true]],
         });
         prefsPushed = true;
       });
@@ -168,27 +286,27 @@ describe("AI Tab page actions", () => {
         }
       });
 
-      it("focuses the smartbar once a delete sends the tab home", async () => {
-        const navigated = BrowserTestUtils.browserLoaded(
-          browser,
-          false,
-          AIWINDOW_URL
+      it("clears the ai: origin of the deleted page", async () => {
+        await AIStorage.put(
+          SLUG,
+          "/index.aitab",
+          "{}",
+          "application/vnd.mozilla.aitab+json"
         );
-        const actor =
-          browser.browsingContext.currentWindowGlobal.getActor("AITab");
+        const result = await deletePageThroughActor(browser);
+        Assert.ok(result.success, "The delete reports success");
 
-        await actor.receiveMessage({ name: "AITab:DeletePage" });
-        await navigated;
-
-        await SpecialPowers.spawn(browser, [], async () => {
-          await ContentTaskUtils.waitForCondition(
-            () =>
-              content.document
-                .querySelector("ai-window")
-                ?.shadowRoot?.querySelector("#ai-window-smartbar")?.focused,
-            "Smartbar receives focus when returning home after deleting a page"
-          );
+        const channel = NetUtil.newChannel({
+          uri: `ai://${SLUG}/`,
+          loadUsingSystemPrincipal: true,
         });
+        const status = await new Promise(resolve =>
+          NetUtil.asyncFetch(channel, (stream, aStatus) => resolve(aStatus))
+        );
+        Assert.ok(
+          !Components.isSuccessCode(status),
+          "The ai: origin of the deleted page is empty"
+        );
       });
     });
 
@@ -204,12 +322,7 @@ describe("AI Tab page actions", () => {
       it("removes only the deleted page from history", async () => {
         const bystanderURL = `about:smartpage?page=${BYSTANDER_SLUG}`;
         await PlacesTestUtils.addVisits([PAGE_URL, bystanderURL]);
-        const actor =
-          browser.browsingContext.currentWindowGlobal.getActor("AITab");
-
-        const result = await actor.receiveMessage({
-          name: "AITab:DeletePage",
-        });
+        const result = await deletePageThroughActor(browser);
 
         Assert.ok(result.success, "The delete reports success");
         Assert.ok(
@@ -232,12 +345,8 @@ describe("AI Tab page actions", () => {
         slug: BYSTANDER_SLUG,
         title: "Not the open page",
       });
-      const actor =
-        browser.browsingContext.currentWindowGlobal.getActor("AITab");
-
-      const result = await actor.receiveMessage({
-        name: "AITab:DeletePage",
-        data: { pageName: BYSTANDER_SLUG },
+      const result = await deletePageThroughActor(browser, {
+        pageName: BYSTANDER_SLUG,
       });
 
       Assert.ok(result.success, "The delete reports success");
@@ -254,13 +363,6 @@ describe("AI Tab page actions", () => {
 
     describe("opening a link", () => {
       const ALLOWED = "https://example.com/allowed";
-
-      afterEach(() => {
-        const tab = findTabShowing(ALLOWED);
-        if (tab) {
-          BrowserTestUtils.removeTab(tab, { skipSessionStore: true });
-        }
-      });
 
       // A link's href comes from the model, so this check is what keeps model
       // output from becoming a document: without it, data: renders
@@ -287,14 +389,11 @@ describe("AI Tab page actions", () => {
   // Closing the window is the scenario under test, so it cannot be the shared
   // one.
   describe("when the page's window closes midway through a delete", () => {
+    const sandbox = useSandbox();
     let pageWin;
-    let sandbox;
     let releaseDelete;
 
     beforeEach(async () => {
-      pageWin = null;
-      sandbox = null;
-      releaseDelete = null;
       await PlacesUtils.history.clear();
     });
 
@@ -303,13 +402,13 @@ describe("AI Tab page actions", () => {
         await BrowserTestUtils.closeWindow(pageWin);
       }
       releaseDelete?.();
-      sandbox?.restore();
+      pageWin = null;
+      releaseDelete = null;
       await PlacesUtils.history.clear();
     });
 
     it("still removes the page from history", async () => {
       await PlacesTestUtils.addVisits([PAGE_URL]);
-      sandbox = sinon.createSandbox();
       const { promise: stalled, resolve } = Promise.withResolvers();
       releaseDelete = resolve;
       const conversationDelete = sandbox
@@ -317,10 +416,7 @@ describe("AI Tab page actions", () => {
         .returns(stalled);
       pageWin = await openAIWindow();
       const browser = await openSeededPage(pageWin);
-      const actor =
-        browser.browsingContext.currentWindowGlobal.getActor("AITab");
-
-      const deleting = actor.receiveMessage({ name: "AITab:DeletePage" });
+      const deleting = deletePageThroughActor(browser);
       await TestUtils.waitForCondition(
         () => conversationDelete.called,
         "The delete reaches the conversation store"
@@ -377,58 +473,67 @@ async function openSeededPage(targetWin) {
 }
 
 /**
- * Renders the page config and clicks the trash button, leaving the
- * confirmation dialog open.
+ * Renders the page config and presses the trash button.
  *
  * @param {MozBrowser} browser
+ * @param {object} [options]
+ * @param {boolean} [options.keyboard] - Whether to press Enter on the focused
+ *   button rather than click it.
+ * @param {number} [options.times] - How many times to press it, all before the
+ *   parent can answer the first.
  */
-function openDeleteDialog(browser) {
-  return SpecialPowers.spawn(browser, [PAGE_CONFIG], async config => {
-    await content.customElements.whenDefined("aitab-page");
-    const page = content.document.querySelector("aitab-page");
+function pressDeleteButton(browser, { keyboard = false, times = 1 } = {}) {
+  return SpecialPowers.spawn(
+    browser,
+    [PAGE_CONFIG, keyboard, times],
+    async (config, useKeyboard, presses) => {
+      await content.customElements.whenDefined("aitab-page");
+      const page = content.document.querySelector("aitab-page");
 
-    await ContentTaskUtils.waitForCondition(
-      () => page.wrappedJSObject.status != "loading",
-      "The page finishes its lookup"
-    );
+      await ContentTaskUtils.waitForCondition(
+        () => page.wrappedJSObject.status != "loading",
+        "The page finishes its lookup"
+      );
 
-    page.wrappedJSObject.page = Cu.cloneInto(config, content);
-    page.wrappedJSObject.status = "ready";
-    await page.updateComplete;
+      page.wrappedJSObject.page = Cu.cloneInto(config, content);
+      page.wrappedJSObject.status = "ready";
+      await page.updateComplete;
 
-    const header = page.shadowRoot.querySelector("aitab-header");
-    Assert.ok(header, "The header renders");
-    await header.updateComplete;
+      const header = page.shadowRoot.querySelector("aitab-header");
+      Assert.ok(header, "The header renders");
+      await header.updateComplete;
 
-    const actions = header.shadowRoot.querySelector("aitab-page-actions");
-    Assert.ok(actions, "The actions render inside the header");
-    await actions.updateComplete;
+      const actions = header.shadowRoot.querySelector("aitab-page-actions");
+      Assert.ok(actions, "The actions render inside the header");
+      await actions.updateComplete;
 
-    const deleteButton = actions.shadowRoot.querySelector(
-      ".aitab-action-delete"
-    );
-    Assert.ok(deleteButton, "The delete button is present");
-    Assert.ok(
-      !actions.shadowRoot.querySelector("dialog[open]"),
-      "No dialog is showing before the button is clicked"
-    );
+      const deleteButton = actions.shadowRoot.querySelector(
+        ".aitab-action-delete"
+      );
+      Assert.ok(deleteButton, "The delete button is present");
 
-    // Each moz-button schedules its own first render, so awaiting the
-    // parent's updateComplete is not enough: without this the button is still
-    // 0x0 and a synthesized click lands on nothing.
-    await deleteButton.wrappedJSObject.updateComplete;
-    Assert.greater(
-      deleteButton.getBoundingClientRect().width,
-      0,
-      "The delete button has a hit area, so a real click can reach it"
-    );
+      // Each moz-button schedules its own first render, so awaiting the
+      // parent's updateComplete is not enough: without this the button is still
+      // 0x0 and a synthesized click lands on nothing.
+      await deleteButton.wrappedJSObject.updateComplete;
+      Assert.greater(
+        deleteButton.getBoundingClientRect().width,
+        0,
+        "The delete button has a hit area, so a real click can reach it"
+      );
 
-    EventUtils.synthesizeMouseAtCenter(deleteButton, {}, content);
-    await ContentTaskUtils.waitForCondition(
-      () => actions.shadowRoot?.querySelector("dialog[open]"),
-      "The confirmation dialog opens"
-    );
-  });
+      if (useKeyboard) {
+        deleteButton.focus();
+      }
+      for (let i = 0; i < presses; i++) {
+        if (useKeyboard) {
+          EventUtils.synthesizeKey("KEY_Enter", {}, content);
+        } else {
+          EventUtils.synthesizeMouseAtCenter(deleteButton, {}, content);
+        }
+      }
+    }
+  );
 }
 
 /**
@@ -458,9 +563,11 @@ async function assertLinkRefused(browser, refusedURL, allowedURL) {
     }
   });
 
-  await TestUtils.waitForCondition(
-    () => findTabShowing(allowedURL),
-    "The allowed link opens a tab"
+  tabs.track(
+    await TestUtils.waitForCondition(
+      () => findTabShowing(allowedURL),
+      "The allowed link opens a tab"
+    )
   );
   Assert.equal(
     countTabs(),

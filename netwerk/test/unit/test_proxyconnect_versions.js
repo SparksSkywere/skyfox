@@ -139,12 +139,21 @@ function createUpgradeHandlers() {
   const handler = {
     _resolve: null,
     _read: "",
+    _socketIn: null,
+    _socketOut: null,
     transportAvailable: false,
 
     waitForData() {
       return new Promise(resolve => {
         this._resolve = resolve;
       });
+    },
+
+    // The streams are pipe ends feeding a copier on the socket thread. Closing
+    // them lets the copier finish; otherwise it spins once the tunnel closes.
+    close() {
+      this._socketIn.close();
+      this._socketOut.close();
     },
 
     onInputStreamReady(input) {
@@ -180,6 +189,8 @@ function createUpgradeHandlers() {
         "transport and streams present"
       );
       handler.transportAvailable = true;
+      handler._socketIn = socketIn;
+      handler._socketOut = socketOut;
       socketIn.asyncWait(handler, 0, 0, Services.tm.mainThread);
       socketOut.asyncWait(handler, 0, 0, Services.tm.mainThread);
     },
@@ -230,6 +241,7 @@ async function connectOnlyThroughProxy(aVersion, aHeTunnel, aWarmProxy) {
       `${aVersion} tunnel intact`
   );
 
+  connectHandler.close();
   await echo.stop();
 }
 
@@ -294,8 +306,7 @@ function h3ProxyUnavailable() {
     mozinfo.os == "android" ||
     (mozinfo.os == "mac" &&
       mozinfo.os_version == "10.15" &&
-      mozinfo.processor == "x86_64") ||
-    (mozinfo.os == "win" && mozinfo.msix) // Bug 1808049
+      mozinfo.processor == "x86_64")
   );
 }
 

@@ -62,6 +62,7 @@ const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   Async: "resource://services-common/async.sys.mjs",
   Log: "resource://gre/modules/Log.sys.mjs",
+  PlacesDBUtils: "resource://gre/modules/PlacesDBUtils.sys.mjs",
   PlacesSyncUtils: "resource://gre/modules/PlacesSyncUtils.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
 });
@@ -586,6 +587,7 @@ export class SyncedBookmarksMirror {
           // main connection changes Places between the time we finish merging,
           // and the time we notify observers.
           await observersToNotify.notifyAll();
+          lazy.PlacesDBUtils.scheduleOptimize(observersToNotify.addedCount);
         } catch (ex) {
           // Places relies on observer notifications to update internal caches.
           // If notifying observers failed, these caches may be inconsistent,
@@ -728,12 +730,18 @@ export class SyncedBookmarksMirror {
           }
         },
       };
-      op = this.merger.merge(localTimeSeconds, remoteTimeSeconds, callback);
+      // Don't dispatch for an already aborted signal: the merge could finish
+      // on the storage thread before `op.cancel()` reaches it.
       if (signal.aborted) {
-        op.cancel();
-      } else {
-        signal.addEventListener("abort", onAbort);
+        reject(
+          new SyncedBookmarksMirror.InterruptedError(
+            "Interrupted before merging"
+          )
+        );
+        return;
       }
+      op = this.merger.merge(localTimeSeconds, remoteTimeSeconds, callback);
+      signal.addEventListener("abort", onAbort);
     });
   }
 
@@ -2098,6 +2106,7 @@ class BookmarkObserverRecorder {
     this.signal = signal;
     this.placesEvents = [];
     this.shouldInvalidateKeywords = false;
+    this.addedCount = 0;
   }
 
   /**
@@ -2377,6 +2386,7 @@ class BookmarkObserverRecorder {
   }
 
   noteItemAdded(info) {
+    this.addedCount++;
     this.placesEvents.push(
       new PlacesBookmarkAddition({
         id: info.id,

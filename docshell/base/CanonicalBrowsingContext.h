@@ -159,6 +159,12 @@ class CanonicalBrowsingContext final : public BrowsingContext {
   MOZ_CAN_RUN_SCRIPT void ReleaseClonedPrint(
       const MaybeDiscardedBrowsingContext& aClonedStaticBrowsingContext);
 
+  // This function will make the top window context reset its
+  // "SHEntryHasUserInteraction" cache that prevents documents from repeatedly
+  // setting user interaction on SH entries. Should be called anytime SH
+  // entries are added or replaced.
+  void ResetSHEntryHasUserInteractionCache();
+
   enum class TopDescendantKind {
     // All top descendants are included, even those inside a nested top
     // browser.
@@ -339,6 +345,9 @@ class CanonicalBrowsingContext final : public BrowsingContext {
   nsISecureBrowserUI* GetSecureBrowserUI();
 
   BrowsingContextWebProgress* GetWebProgress() { return mWebProgress; }
+  bool HasPlannedNavigationForWebDriver() const {
+    return mHasPlannedNavigationForWebDriver;
+  }
 
   // Called when the current URI changes (from an
   // nsIWebProgressListener::OnLocationChange event, so that we
@@ -625,6 +634,15 @@ class CanonicalBrowsingContext final : public BrowsingContext {
     ~RestoreState() = default;
   };
 
+  // Called while attaching. aCreationURI is not trusted, see
+  // `BrowsingContext::IPCInitializer::mCreationURI`.
+  void InitHasPlannedNavigationForWebDriver(nsIURI* aCreationURI);
+
+  // Returns the child entry at this context's index in its parent's active
+  // session history entry. Sets aParentEntry.
+  already_AddRefed<SessionHistoryEntry> GetChildSHEntry(
+      SessionHistoryEntry** aParentEntry);
+
   friend class net::DocumentLoadListener;
   // Called when a DocumentLoadListener is created to start a load for
   // this browsing context. Returns false if a higher priority load is
@@ -701,12 +719,6 @@ class CanonicalBrowsingContext final : public BrowsingContext {
   // is actively being torn down.
   uint64_t mCrossGroupEmbedderWindowId = 0;
 
-  // This function will make the top window context reset its
-  // "SHEntryHasUserInteraction" cache that prevents documents from repeatedly
-  // setting user interaction on SH entries. Should be called anytime SH
-  // entries are added or replaced.
-  void ResetSHEntryHasUserInteractionCache();
-
   RefPtr<BrowserParent> mCurrentBrowserParent;
 
   nsTArray<UnloadingHost> mUnloadingHosts;
@@ -738,6 +750,7 @@ class CanonicalBrowsingContext final : public BrowsingContext {
 
   RefPtr<nsSecureBrowserUI> mSecureBrowserUI;
   RefPtr<BrowsingContextWebProgress> mWebProgress;
+  bool mHasPlannedNavigationForWebDriver = false;
 
   // ScopedPrefs is set on all top-level browsing contexts and is shared
   // across navigation, therefore lifetime of tab.

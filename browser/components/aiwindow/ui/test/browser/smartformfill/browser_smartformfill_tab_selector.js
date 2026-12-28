@@ -6,14 +6,23 @@
 const { MAX_SELECTED_TABS } = ChromeUtils.importESModule(
   "chrome://browser/content/aiwindow/modules/SmartFormFillConstants.mjs"
 );
+const { formAutofillStorage } = ChromeUtils.importESModule(
+  "resource://autofill/FormAutofillStorage.sys.mjs"
+);
 
 const OTHER_SOURCE_URL = "https://example.net/";
 
 async function getSmartFormFillRow(popup) {
-  let item;
-  await TestUtils.waitForCondition(
-    () => (item = popup.querySelector('[originaltype="smartFormFill"]')),
-    "Waiting for the Smart Form Fill autocomplete row"
+  const item = await BrowserTestUtils.waitForMutationCondition(
+    popup.richlistbox,
+    {
+      attributes: true,
+      attributeFilter: ["originaltype"],
+      childList: true,
+      subtree: true,
+    },
+    () => popup.querySelector('[originaltype="smartFormFill"]'),
+    { msg: "Waiting for the Smart Form Fill autocomplete row" }
   );
 
   const row = item.querySelector("autocomplete-row-item");
@@ -22,9 +31,6 @@ async function getSmartFormFillRow(popup) {
 }
 
 async function openTabSelector(win, browser, row) {
-  const dialogManager = win.gBrowser
-    .getTabDialogBox(browser)
-    .getTabDialogManager();
   const editButton = row.renderRoot.querySelector(
     "moz-button.secondary-action"
   );
@@ -35,12 +41,28 @@ async function openTabSelector(win, browser, row) {
   Assert.ok(item, "The Smart Form Fill autocomplete item should be available");
 
   EventUtils.synthesizeMouseAtCenter(row, { type: "mousemove" }, win);
-  await TestUtils.waitForCondition(
+  await waitForAttribute(
+    item,
+    "selected",
     () => item.hasAttribute("selected"),
     "Waiting for the Smart Form Fill row to be pointer-selected"
   );
   EventUtils.synthesizeMouseAtCenter(editButton.buttonEl, {}, win);
 
+  return waitForTabSelector(win, browser);
+}
+
+/**
+ * Waits for the source editor to open and finish rendering.
+ *
+ * @param {Window} win AI Window containing the form.
+ * @param {MozBrowser} browser Browser containing the form.
+ * @returns {Promise<object>} The dialog manager, window, and tab selector.
+ */
+async function waitForTabSelector(win, browser) {
+  const dialogManager = win.gBrowser
+    .getTabDialogBox(browser)
+    .getTabDialogManager();
   await TestUtils.waitForCondition(
     () => dialogManager._dialogs.length === 1,
     "Waiting for the tab-selector dialog"
@@ -60,29 +82,44 @@ async function openTabSelector(win, browser, row) {
   return { dialogManager, dialogWindow, tabSelector };
 }
 
-function getDialogTab(tabSelector, url) {
-  const groups = tabSelector.renderRoot.querySelectorAll("moz-box-group");
-  const tabLists = [tabSelector.suggestedTabs, tabSelector.otherTabs];
-
-  for (let listIndex = 0; listIndex < tabLists.length; listIndex++) {
-    const tabIndex = tabLists[listIndex].findIndex(tab => tab.url === url);
-    if (tabIndex !== -1) {
-      return {
-        tab: tabLists[listIndex][tabIndex],
-        toggle: groups[listIndex].querySelectorAll("moz-toggle")[tabIndex],
-      };
-    }
+/**
+ * @param {HTMLElement} tabSelector The source selector.
+ * @param {string} url The URL displayed by the tab row.
+ * @returns {HTMLElement} The tab row's toggle.
+ */
+function getTabToggleByUrl(tabSelector, url) {
+  const row = [...tabSelector.renderRoot.querySelectorAll("moz-box-item")].find(
+    item => item.description === url
+  );
+  const toggle = row?.querySelector("moz-toggle");
+  if (!toggle) {
+    throw new Error(`Could not find dialog tab toggle for ${url}`);
   }
+  return toggle;
+}
 
-  throw new Error(`Could not find dialog tab for ${url}`);
+/**
+ * @param {HTMLElement} address The default address row.
+ */
+function assertDefaultAddressShown(address) {
+  Assert.equal(address.label, "Ana Souza", "Shows the saved full name");
+  Assert.equal(
+    address.description,
+    "1234 Address Way",
+    "Shows the saved street address"
+  );
+  Assert.equal(
+    address.iconSrc,
+    "chrome://browser/skin/fxa/avatar-empty.svg",
+    "Uses the Form Autofill profile icon"
+  );
 }
 
 async function toggleTab(tabSelector, url) {
-  const { tab, toggle } = getDialogTab(tabSelector, url);
-  const previousPressed = tab.pressed;
-
+  const toggle = getTabToggleByUrl(tabSelector, url);
   await toggle.updateComplete;
   Assert.ok(!toggle.disabled, `The toggle for ${url} should be enabled`);
+  const previousPressed = toggle.pressed;
 
   const toggled = BrowserTestUtils.waitForEvent(toggle, "toggle");
   toggle.buttonEl.click();
@@ -90,7 +127,7 @@ async function toggleTab(tabSelector, url) {
   await tabSelector.updateComplete;
 
   Assert.notEqual(
-    getDialogTab(tabSelector, url).tab.pressed,
+    getTabToggleByUrl(tabSelector, url).pressed,
     previousPressed,
     `The pressed state for ${url} should change`
   );
@@ -150,15 +187,14 @@ async function openForm(win) {
 }
 
 describe("Smart Form Fill tab selector", () => {
-  let context;
-  let mockEngineManager;
+  const context = useSmartFormFillAutocompleteTest();
+  let engine;
   let otherTab;
   let sourceTab;
   let win;
 
   beforeEach(async () => {
-    context = await setupSmartFormFillAutocompleteTest();
-    ({ win, mockEngineManager } = context);
+    ({ win, engine } = context);
 
     const sourceTabUpdated = waitForTabChange("TabAttrModified");
     sourceTab = await BrowserTestUtils.openNewForegroundTab(
@@ -175,21 +211,13 @@ describe("Smart Form Fill tab selector", () => {
     await otherTabUpdated;
   });
 
-  afterEach(async () => {
-    await cleanupSmartFormFillAutocompleteTest(context);
-
-    context = null;
-    mockEngineManager = null;
-    win = null;
-  });
-
   it("renders the initial tab selection", async () => {
     await openForm(win);
 
     const { browser, popup, row } = await openAutocomplete(
       win,
       "#email",
-      mockEngineManager,
+      engine,
       { selectedSourceUrl: SOURCE_URL }
     );
     const { dialogManager, dialogWindow, tabSelector } = await openTabSelector(
@@ -204,7 +232,7 @@ describe("Smart Form Fill tab selector", () => {
       "The relevant source should be shown as suggested"
     );
     Assert.ok(
-      getDialogTab(tabSelector, SOURCE_URL).toggle.pressed,
+      getTabToggleByUrl(tabSelector, SOURCE_URL).pressed,
       "The suggested tab should initially be selected"
     );
     Assert.ok(
@@ -212,7 +240,7 @@ describe("Smart Form Fill tab selector", () => {
       "The other open tab should be shown"
     );
     Assert.ok(
-      !getDialogTab(tabSelector, OTHER_SOURCE_URL).toggle.pressed,
+      !getTabToggleByUrl(tabSelector, OTHER_SOURCE_URL).pressed,
       "The other tab should initially be unselected"
     );
     Assert.ok(
@@ -232,13 +260,147 @@ describe("Smart Form Fill tab selector", () => {
     await closeAutocomplete(browser);
   });
 
+  describe("with saved addresses", () => {
+    const guids = [];
+    let editor;
+
+    usePrefs([
+      ["extensions.formautofill.addresses.supported", "on"],
+      ["extensions.formautofill.addresses.enabled", true],
+    ]);
+
+    beforeEach(async () => {
+      await formAutofillStorage.initialize();
+      const addresses = formAutofillStorage.addresses;
+      guids.push(
+        await addresses.add({
+          name: "Ana Souza",
+          "street-address": "1234 Address Way",
+          email: "ana@example.com",
+          country: "US",
+        })
+      );
+      guids.push(
+        await addresses.add({
+          name: "Sam Rivera",
+          "street-address": "4321 Address Way",
+          email: "sam@example.com",
+          country: "US",
+        })
+      );
+      await addresses.notifyUsed(guids[0]);
+
+      await openForm(win);
+      const { browser, popup, row } = await openAutocomplete(
+        win,
+        "#email",
+        engine,
+        { selectedSourceUrl: SOURCE_URL }
+      );
+      editor = {
+        browser,
+        popup,
+        ...(await openTabSelector(win, browser, row)),
+      };
+    });
+
+    afterEach(async () => {
+      for (const guid of guids.splice(0)) {
+        await formAutofillStorage.addresses.remove(guid);
+      }
+    });
+
+    it("shows saved addresses before tabs and lets the user switch the selection", async () => {
+      const { browser, popup, dialogManager, dialogWindow, tabSelector } =
+        editor;
+      const [addressGroup, suggestedGroup] =
+        tabSelector.renderRoot.querySelectorAll("moz-box-group");
+      Assert.ok(
+        addressGroup.matches(".ai-smart-form-fill-saved-addresses") &&
+          suggestedGroup.matches(".ai-smart-form-fill-suggested-tabs"),
+        "Saved addresses section precede Suggested tabs section"
+      );
+
+      const toggles = addressGroup.querySelectorAll("moz-toggle");
+      Assert.equal(toggles.length, 2, "Both saved addresses have a toggle");
+
+      const [firstToggle, secondToggle] = toggles;
+      assertDefaultAddressShown(firstToggle.closest("moz-box-item"));
+
+      Assert.deepEqual(
+        [firstToggle.pressed, secondToggle.pressed],
+        [true, false],
+        "Only the most recently used address is initially selected"
+      );
+
+      await secondToggle.updateComplete;
+      secondToggle.buttonEl.click();
+      await tabSelector.updateComplete;
+
+      Assert.ok(
+        !firstToggle.pressed,
+        "Selecting another address clears the default selection"
+      );
+      Assert.ok(secondToggle.pressed, "The second address can be selected");
+      Assert.ok(
+        getTabToggleByUrl(tabSelector, SOURCE_URL).pressed,
+        "Selecting an address doesn't affect the suggested tab selection"
+      );
+
+      await activateDialogButtonAndWaitForAutocomplete(
+        dialogManager,
+        popup,
+        tabSelector,
+        "ai-smart-form-fill-cancel-tab-select-button",
+        dialogWindow
+      );
+      await closeAutocomplete(browser);
+    });
+
+    it("enables the Done button with an address as the only source and saves it", async () => {
+      const { browser, popup, dialogManager, tabSelector } = editor;
+      const [firstToggle, secondToggle] =
+        tabSelector.renderRoot.querySelectorAll(
+          'moz-toggle[data-l10n-id="ai-smart-form-fill-address-select-toggle"]'
+        );
+      const done = getDialogButton(
+        tabSelector,
+        "ai-smart-form-fill-accept-tab-select-button"
+      );
+
+      await toggleTab(tabSelector, SOURCE_URL);
+      await firstToggle.updateComplete;
+      firstToggle.buttonEl.click();
+      await tabSelector.updateComplete;
+      Assert.ok(done.disabled, "Done is disabled with every toggle off");
+
+      await secondToggle.updateComplete;
+      secondToggle.buttonEl.click();
+      await tabSelector.updateComplete;
+      await done.updateComplete;
+      Assert.ok(!done.disabled, "An address alone enables Done");
+
+      const restoredRow = await closeDialogAndWaitForAutocomplete(
+        dialogManager,
+        popup,
+        () => done.buttonEl.click()
+      );
+      Assert.deepEqual(
+        getSourceLabels(restoredRow),
+        ["Sam Rivera"],
+        "The popup shows the saved address as its only source"
+      );
+      await closeAutocomplete(browser);
+    });
+  });
+
   it("disables Done when no tabs are selected", async () => {
     await openForm(win);
 
     const { browser, popup, row } = await openAutocomplete(
       win,
       "#email",
-      mockEngineManager,
+      engine,
       { selectedSourceUrl: SOURCE_URL }
     );
     const { dialogManager, dialogWindow, tabSelector } = await openTabSelector(
@@ -273,7 +435,7 @@ describe("Smart Form Fill tab selector", () => {
     const { browser, popup, row } = await openAutocomplete(
       win,
       "#email",
-      mockEngineManager,
+      engine,
       { selectedSourceUrl: SOURCE_URL }
     );
     const { dialogManager, dialogWindow, tabSelector } = await openTabSelector(
@@ -307,6 +469,102 @@ describe("Smart Form Fill tab selector", () => {
     await closeAutocomplete(browser);
   });
 
+  it("keeps Edit Sources usable by keyboard when tab titles change", async () => {
+    await openForm(win);
+
+    const { browser, popup, row } = await openAutocomplete(
+      win,
+      "#email",
+      engine,
+      { selectedSourceUrl: SOURCE_URL }
+    );
+
+    await BrowserTestUtils.synthesizeKey("VK_DOWN", {}, browser);
+    await TestUtils.waitForCondition(() => row.selected);
+    await BrowserTestUtils.synthesizeKey("VK_TAB", {}, browser);
+    await TestUtils.waitForCondition(
+      () => row.subfocused,
+      "Tab moves the selection to Edit Sources"
+    );
+
+    const sourceTitleBeforeOpen = "Source title while autocomplete is open";
+    const sourceTitleChanged = BrowserTestUtils.waitForEvent(
+      NonPrivateTabs,
+      "TabChange",
+      false,
+      event =>
+        event.detail.sourceEvents.includes("TabAttrModified") &&
+        sourceTab.label === sourceTitleBeforeOpen
+    );
+    await SpecialPowers.spawn(
+      sourceTab.linkedBrowser,
+      [sourceTitleBeforeOpen],
+      title => {
+        content.document.title = title;
+      }
+    );
+    await sourceTitleChanged;
+    Assert.ok(
+      row.subfocused,
+      "Edit Sources should keep its keyboard selection"
+    );
+
+    await BrowserTestUtils.synthesizeKey("VK_RETURN", {}, browser);
+    const { dialogManager, dialogWindow, tabSelector } =
+      await waitForTabSelector(win, browser);
+    const [dialog] = dialogManager._dialogs;
+    await toggleTab(tabSelector, SOURCE_URL);
+    await toggleTab(tabSelector, OTHER_SOURCE_URL);
+
+    const formTab = win.gBrowser.getTabForBrowser(browser);
+    const formTitle = "Form title with a notification";
+    const sourceTitle = "Updated source title";
+    const titlesChanged = BrowserTestUtils.waitForEvent(
+      NonPrivateTabs,
+      "TabChange",
+      false,
+      event =>
+        event.detail.sourceEvents.includes("TabAttrModified") &&
+        event.detail.windowIds.includes(win.windowGlobalChild.innerWindowId) &&
+        formTab.label === formTitle &&
+        otherTab.label === sourceTitle
+    );
+    await Promise.all([
+      SpecialPowers.spawn(browser, [formTitle], title => {
+        content.document.title = title;
+      }),
+      SpecialPowers.spawn(otherTab.linkedBrowser, [sourceTitle], title => {
+        content.document.title = title;
+      }),
+    ]);
+    await titlesChanged;
+
+    Assert.equal(
+      dialogManager._dialogs[0],
+      dialog,
+      "Title updates should leave the source editor open"
+    );
+    const restoredRow = await activateDialogButtonAndWaitForAutocomplete(
+      dialogManager,
+      popup,
+      tabSelector,
+      "ai-smart-form-fill-accept-tab-select-button",
+      dialogWindow
+    );
+    const sourceLabels = getSourceLabels(restoredRow);
+    Assert.equal(
+      sourceLabels.length,
+      1,
+      "The reopened row should show one saved source"
+    );
+    Assert.stringContains(
+      sourceLabels[0],
+      sourceTitle,
+      "The reopened row should show the saved source with its updated title"
+    );
+    await closeAutocomplete(browser);
+  });
+
   it("enforces the five-tab selection limit", async () => {
     const otherURLs = [OTHER_SOURCE_URL];
     for (let index = 1; index < MAX_SELECTED_TABS; index++) {
@@ -322,7 +580,7 @@ describe("Smart Form Fill tab selector", () => {
     const { browser, popup, row } = await openAutocomplete(
       win,
       "#email",
-      mockEngineManager,
+      engine,
       { selectedSourceUrl: SOURCE_URL }
     );
     const { dialogManager, dialogWindow, tabSelector } = await openTabSelector(
@@ -337,13 +595,13 @@ describe("Smart Form Fill tab selector", () => {
 
     const lastOtherURL = otherURLs.at(-1);
     Assert.ok(
-      getDialogTab(tabSelector, lastOtherURL).toggle.disabled,
+      getTabToggleByUrl(tabSelector, lastOtherURL).disabled,
       "An unselected tab should be disabled at the limit"
     );
 
     await toggleTab(tabSelector, SOURCE_URL);
     Assert.ok(
-      !getDialogTab(tabSelector, lastOtherURL).toggle.disabled,
+      !getTabToggleByUrl(tabSelector, lastOtherURL).disabled,
       "An unselected tab should be enabled after another is deselected"
     );
 
@@ -363,7 +621,7 @@ describe("Smart Form Fill tab selector", () => {
     const { browser, popup, row } = await openAutocomplete(
       win,
       "#email",
-      mockEngineManager,
+      engine,
       { selectedSourceUrl: SOURCE_URL }
     );
     const { dialogManager, dialogWindow, tabSelector } = await openTabSelector(
@@ -403,7 +661,7 @@ describe("Smart Form Fill tab selector", () => {
     const { browser, popup, row } = await openAutocomplete(
       win,
       "#email",
-      mockEngineManager,
+      engine,
       { selectedSourceUrl: SOURCE_URL }
     );
     const { dialogManager, dialogWindow, tabSelector } = await openTabSelector(

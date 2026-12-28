@@ -20,10 +20,12 @@ import org.junit.rules.TestWatcher
 import org.junit.runner.Description
 import org.junit.runners.model.Statement
 import org.mozilla.fenix.ext.components
+import org.mozilla.fenix.helpers.ETPPolicy
 import org.mozilla.fenix.helpers.HomeActivityIntentTestRule
 import org.mozilla.fenix.helpers.IdlingResourceHelper.unregisterAllIdlingResources
 import org.mozilla.fenix.helpers.TestHelper.appContext
 import org.mozilla.fenix.helpers.TestHelper.exitMenu
+import org.mozilla.fenix.helpers.getETPPolicy
 import org.mozilla.fenix.helpers.perf.DetectMemoryLeaksRule
 import org.mozilla.fenix.ui.efficiency.logging.AttemptFinalization
 import org.mozilla.fenix.ui.efficiency.logging.DiagnosticFaultInjection
@@ -32,6 +34,7 @@ import org.mozilla.fenix.ui.efficiency.logging.TestStatus
 import org.mozilla.fenix.ui.efficiency.logging.TimedReporter
 import org.mozilla.fenix.ui.efficiency.navigation.LaunchConfig
 import org.mozilla.fenix.ui.efficiency.navigation.PageCatalog
+import org.mozilla.fenix.ui.efficiency.pageObjects.LauncherPage
 
 /**
  * What every efficiency test starts with, and who provides it.
@@ -203,6 +206,10 @@ abstract class BaseTest(
                 val lifecycleTrace = ActivityLifecycleTrace.start(description.displayName)
                 try {
                     val cfg = currentExecutionContext.launchConfig
+                    check(cfg.etpPolicy != ETPPolicy.CUSTOM) {
+                        "ETP policy CUSTOM cannot be declared for ${description.displayName}: it only edits " +
+                            "preferences and never updates the engine, so it would be recorded but not enforced"
+                    }
                     _pageContext = null
                     requireAppDataCleanup("before", description.displayName)
                     RuntimeStateCleaner.restore("before", description.displayName)
@@ -219,6 +226,7 @@ abstract class BaseTest(
                                 shouldUseExpandedToolbar = cfg.shouldUseExpandedToolbar,
                                 isTabStripEnabled = cfg.isTabStripEnabled,
                                 isTabGroupsStripEnabled = cfg.isTabGroupsStripEnabled,
+                                etpPolicy = cfg.etpPolicy ?: getETPPolicy(appContext.components.settings),
                             )
                         ) {
                             it.activity
@@ -257,6 +265,7 @@ abstract class BaseTest(
                                                 ScreenDump.dumpAll(
                                                     _composeRule,
                                                     "test failed: ${description.methodName}",
+                                                    publishScreenshot = t !is org.junit.AssumptionViolatedException,
                                                 )
                                             }
                                                 .onFailure {
@@ -270,6 +279,15 @@ abstract class BaseTest(
 
                                     attemptFinalization.beginCleanup()
                                     val cleanupFailures = mutableListOf<Throwable>()
+                                    // Test-registered teardown, drained LIFO while the activity is still up. A
+                                    // failure is recorded like the harness cleaners' and never masks the test failure.
+                                    while (cleanups.isNotEmpty()) {
+                                        val (name, action) = cleanups.removeAt(cleanups.lastIndex)
+                                        runCatching(action).exceptionOrNull()?.let {
+                                            attemptFinalization.recordCleanupFailure(name)
+                                            cleanupFailures += it
+                                        }
+                                    }
                                     runCatching {
                                         RuntimeStateCleaner.restore("after", description.displayName)
                                         composeRule.waitForIdle()
@@ -351,10 +369,67 @@ abstract class BaseTest(
         }
     }
 
+    /**
+     * Starts the test with these Delete browsing data choices saved, as the user would have left them in Settings.
+     *
+     * Call it from the test body: the harness resets every Delete browsing data choice before the body runs and again
+     * after it, so nothing set here outlives the test, even when it fails.
+     */
+    protected fun givenSavedDeleteBrowsingDataChoices(cookies: Boolean, openTabs: Boolean) {
+        check(_composeRule != null) {
+            "Saved Delete browsing data choices are reset before the test body runs: call this from the test or @Before"
+        }
+        appContext.components.settings.apply {
+            deleteCookies = cookies
+            deleteOpenTabs = openTabs
+        }
+    }
+
+    /**
+     * Recreates the screen the user is on, as Android does on a configuration change, and returns once the new screen
+     * is shown and Compose has settled.
+     */
+    protected fun recreateActivityAndWait() {
+        val recreated =
+            ActivityEnvironment.recreateAndAwaitResume(
+                testId = currentExecutionContext.testId,
+                original = composeRule.activity,
+                waitForIdle = { composeRule.waitForIdle() },
+            )
+        // Teardown acts on composeRule.activity, so a stale reference has to fail here rather than later.
+        check(composeRule.activity === recreated) {
+            "composeRule still points at the activity that was recreated instead of the one now resumed"
+        }
+    }
+
     // One context per test keeps the facade tied to the current rule without rebuilding every
     // page object and re-registering the navigation graph on every `on` access.
     protected val on: PageContext
         get() = _pageContext ?: PageContext(composeRule).also { _pageContext = it }
+
+    // Per-test teardown, drained in composeRuleWithCleanup after failure capture. A fresh JUnit instance
+    // per method means this starts empty for every test.
+    private val cleanups = mutableListOf<Pair<String, () -> Unit>>()
+
+    /**
+     * Registers [action] to run during cleanup, after failure capture and before the activity is torn down, whether or
+     * not the test body passed. Lets a test undo device state (a pinned widget, a changed setting) without a
+     * try/finally.
+     */
+    protected fun registerCleanup(name: String, action: () -> Unit) {
+        cleanups.add(name to action)
+    }
+
+    /** A [LauncherPage] that asserts no search widget is pinned at the start and registers harness-owned removal. */
+    protected fun searchWidgetLauncher(): LauncherPage =
+        LauncherPage(composeRule).apply {
+            check(pinnedSearchWidgetCount() == 0) { "A search widget was already pinned before the test started" }
+            registerCleanup("searchWidget") {
+                if (pinnedSearchWidgetCount() > 0) {
+                    removeSearchWidget().verifySearchWidgetAbsent()
+                }
+            }
+        }
 
     /**
      * Reporter lifecycle:
@@ -441,9 +516,11 @@ abstract class BaseTest(
             }
             return existing
         }
+        val config = launchConfig()
         return EfficiencyExecutionContext(
                 testId = description.displayName,
-                launchConfig = launchConfig(),
+                launchConfig =
+                    config.copy(etpPolicy = description.getAnnotation(WithETP::class.java)?.policy ?: config.etpPolicy),
                 requirements = executionRequirements(description),
             )
             .also { _executionContext = it }

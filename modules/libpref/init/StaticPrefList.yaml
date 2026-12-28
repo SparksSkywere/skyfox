@@ -1506,6 +1506,19 @@
   value: true
   mirror: always
 
+# Number of days for which TrackingDBService keeps the domains of blocked
+# trackers, so that embedders can list the trackers blocked over a date range.
+# Only list-based types (trackers, tracking cookies, social trackers,
+# fingerprinters and cryptominers) have recorded domains. This excludes
+# bounce trackers and suspicious fingerprinters.
+# 0 disables recording them and removes any recorded ones. Does not affect the
+# daily tracker counts. Has no effect unless
+# browser.contentblocking.database.enabled is also true.
+- name: browser.contentblocking.database.trackerHosts.retentionDays
+  type: int32_t
+  value: 0
+  mirror: never
+
 # How many recent block/unblock actions per origins we remember in the
 # Content Blocking log for each top-level window.
 - name: browser.contentblocking.originlog.length
@@ -2965,6 +2978,17 @@
 #endif
   mirror: always
 
+# ProcessingInstruction attribute accessors
+# (https://dom.spec.whatwg.org/#interface-processinginstruction).
+- name: dom.processing-instruction-attributes.enabled
+  type: RelaxedAtomicBool
+#ifdef FUZZING
+  value: true
+#else
+  value: false
+#endif
+  mirror: always
+
 
 # Whether the commandfor "toggle" and "open" details commands are enabled
 - name: dom.element.commandfor.on_details.enabled
@@ -3023,6 +3047,21 @@
 - name: dom.performance.largest_contentful_paint.coarsened_rendertime_enabled
   type: RelaxedAtomicBool
   value: true
+  mirror: always
+
+# Whether paint-timed entries (first-contentful-paint, largest-contentful-paint,
+# container) record a presentation time and are only queued once their frame
+# has been composited.
+- name: dom.performance.presentation_time.enabled
+  type: bool
+  value: @IS_NIGHTLY_BUILD@
+  mirror: always
+
+# How long paint-timed entries wait for presentation feedback before they are
+# queued without a presentation time, in milliseconds.
+- name: dom.performance.presentation_time.feedback_timeout_ms
+  type: uint32_t
+  value: 1000
   mirror: always
 
 # Whether performance.GetEntries* will contain an entry for the active document
@@ -3309,6 +3348,14 @@
 - name: dom.fetchKeepalive.request_limit_per_origin
   type: RelaxedAtomicUint32
   value: 256
+  mirror: always
+
+# How long a fetch cancelled by its document navigating away is kept pending
+# before its promise is rejected, if the document is still alive by then.
+# XXX sfarre: Remove when bug 2080633 lands and becomes default.
+- name: dom.fetch.navigation_abort_settle_timeout_ms
+  type: uint32_t
+  value: 2500
   mirror: always
 
 - name: dom.fetch.streaming_upload
@@ -4513,33 +4560,9 @@
 # Should we try to load origin information from the secondary cache?
 #
 # When enabled, a repository scan initializes an origin from its clean row in
-# the storage database instead of scanning its directory.
-#
-# For the L2 quota info cache to work effectively, the following pref must also
-# be enabled:
-#   dom.quotaManager.originInitialization.updateOriginMetadata
-#
-# That pref ensures that cached metadata is written back to disk after full
-# origin initialization. Without it, usable cached info may become outdated or
-# missing, and this pref alone will have limited effect.
-#
-# Expected behavior for various combinations of the two prefs:
-#
-#   update: false, load: false
-#     -> No L2 cache write or read. Full scan is always used.
-#
-#   update: true, load: false
-#     -> Metadata is updated, but not used. Sets up infrastructure without
-#        activating the performance optimization.
-#
-#   update: false, load: true
-#     -> Cache read is enabled, but metadata files are not continuously
-#        updated, reducing cache effectiveness. Useful only for incremental
-#        rollout and testing purposes.
-#
-#   update: true, load: true
-#     -> Full L2 quota info cache functionality is active. Metadata is
-#        maintained and used for optimized quota initialization.
+# the storage database instead of scanning its directory. The origin metadata
+# is always kept up to date after full origin initialization, so the cached
+# info stays usable.
 #
 # See bug 1953860 for background and additional details.
 - name: dom.quotaManager.loadQuotaFromSecondaryCache
@@ -4737,17 +4760,6 @@
   value: 0
   mirror: always
 
-# Should we update the origin metadata file after full origin initialization?
-# When enabled, the origin metadata file will be updated after origin
-# initialization to ensure it reflects the most recent state.
-# This feature is essential for the functionality of the L2 quota info cache.
-# The preference may be later removed after a successful full rollout of the
-# L2 cache to all users on all platforms in the release channel.
-- name: dom.quotaManager.originInitialization.updateOriginMetadata
-  type: RelaxedAtomicBool
-  value: true
-  mirror: always
-
 # A pref that is used to slow down origin initialization for testing purposes.
 - name: dom.quotaManager.originInitialization.pauseOnIOThreadMs
   type: RelaxedAtomicUint32
@@ -4807,14 +4819,14 @@
 #ifdef MOZ_BACKGROUNDTASKS
 # Use a Background Task to delete files at shutdown.
 - name: dom.quotaManager.backgroundTask.enabled
-  type: bool
+  type: RelaxedAtomicBool
 #ifdef XP_MACOSX
 # Needs to figure out how to prevent bug 1827486.
   value: false
 #else
   value: true
 #endif
-  mirror: never
+  mirror: always
 #endif
 
 # A pref that specifies one or more failure categories to trigger artificial
@@ -5171,6 +5183,15 @@
 # network partition and are allowed; set false in tests to exercise cross-site
 # code paths without requiring Private Prefetch Proxy (PPP) support.
 - name: dom.speculation_rules.same_site_only
+  type: RelaxedAtomicBool
+  value: true
+  mirror: always
+
+# When true, speculation-rules prefetch candidate enactment is deferred while
+# the Document is hidden. Deferred candidates are retried when the Document
+# becomes visible again. Matches Chromium's PrefetchDocumentManager::
+# CanPrefetchNow visibility gate.
+- name: dom.speculation_rules.gate_on_visibility
   type: RelaxedAtomicBool
   value: true
   mirror: always
@@ -6358,6 +6379,12 @@
   value: @IS_NIGHTLY_BUILD@
   mirror: always
 
+# Whether ML-DSA in WebCrypto is enabled.
+- name: dom.webcrypto.mldsa.enabled
+  type: RelaxedAtomicBool
+  value: false
+  mirror: always
+
 # Is support for the WebGPU API enabled?
 #
 # When this condition changes, be sure to update the `run-if` / `skip-if`
@@ -6751,6 +6778,12 @@
   value: true
   mirror: always
 
+# Whether to enable about:blank async-load workaround for Cyclos' richTextField.
+- name: dom.about-blank-cyclos-gwt-hack.enabled
+  type: bool
+  value: true
+  mirror: always
+
 # Per-domain blocklist for the GWT hack.
 - name: dom.about-blank-gwt-hack.disabled-domains
   type: String
@@ -6930,6 +6963,13 @@
 
 # Legacy behavior on filterResponse calls on intercepted sw script requests.
 - name: extensions.filterResponseServiceWorkerScript.disabled
+  type: bool
+  value: false
+  mirror: always
+
+# Whether webRequest and proxy event details include urlClassification, and
+# webRequest.UrlClassificationFlags is defined.
+- name: extensions.webRequest.urlClassification.enabled
   type: bool
   value: false
   mirror: always
@@ -7574,13 +7614,6 @@
   value: 0
   mirror: once
 
-#if defined(XP_DARWIN)
-- name: gfx.cairo_quartz_cg_layer.enabled
-  type: bool
-  value: true
-  mirror: always
-#endif
-
 - name: gfx.canvas.accelerated
   type: bool
 #if defined(XP_MACOSX) || defined(XP_LINUX) && !defined(ANDROID)
@@ -7689,7 +7722,7 @@
 # The ratio of cache misses at which to fail a profile frame
 - name: gfx.canvas.accelerated.profile-cache-miss-ratio
   type: AtomicFloat
-  value: 0.66
+  value: 0.76
   mirror: always
 
 # The maximum size of the GPU path cache in MB.
@@ -7849,6 +7882,15 @@
   value: 2
   mirror: always
 
+# On Wayland, render to a wide colour space (gamma 2.2), convert all content to
+# it whatever gfx.color_management.mode says, and tag each window surface with
+# it. 0 = Off, 1 = Display P3. Read once at startup. Video is not converted
+# yet, so it shows oversaturated.
+- name: gfx.color_management.wayland_output
+  type: int32_t
+  value: 0
+  mirror: once
+
 # The zero default here should match QCMS_INTENT_DEFAULT from qcms.h
 - name: gfx.color_management.rendering_intent
   type: RelaxedAtomicInt32
@@ -7872,6 +7914,8 @@
 - name: gfx.color_management.hdr
   type: RelaxedAtomicBool
 #if defined(XP_MACOSX) || defined(XP_WIN)
+  value: true
+#elif defined(MOZ_WAYLAND) && defined(NIGHTLY_BUILD)
   value: true
 #else
   value: false
@@ -8388,18 +8432,6 @@
   mirror: always
 
 #ifdef MOZ_X11
-# Whether to force using GLX over EGL.
-- name: gfx.x11-egl.force-disabled
-  type: bool
-  value: false
-  mirror: once
-
-# Whether to force using EGL over GLX.
-- name: gfx.x11-egl.force-enabled
-  type: bool
-  value: false
-  mirror: once
-
 - name: gfx.x11.glx_sgi_video_sync
   type: bool
   value: false
@@ -8588,6 +8620,12 @@
 - name: gfx.webrender.svg-filter-effects.fegaussianblur
   type: RelaxedAtomicBool
   value: true
+  mirror: always
+
+# edgeMode is not currently supported by WebRender.
+- name: gfx.webrender.svg-filter-effects.fegaussianblur-edgemode
+  type: RelaxedAtomicBool
+  value: false
   mirror: always
 
 - name: gfx.webrender.svg-filter-effects.feimage
@@ -8963,12 +9001,6 @@
 #endif
   mirror: once
 
-# Whether or not to fallback from WebRender to Software WebRender.
-- name: gfx.webrender.fallback.software
-  type: bool
-  value: true
-  mirror: once
-
 #ifdef XP_WIN
   # Use IDCompositionFilterEffect to color manage dcomp surfaces.
 -   name: gfx.webrender.dcomp.color-manage-with-filters
@@ -9030,15 +9062,9 @@
 #if defined(MOZ_WIDGET_ANDROID)
 - name: gfx.video.force-aimage-reader-android
   type: bool
-  value: false
+  value: @IS_NIGHTLY_BUILD@
   mirror: once
 #endif
-
-# Whether or not fallback to Software WebRender requires the GPU process.
-- name: gfx.webrender.fallback.software.requires-gpu-process
-  type: bool
-  value: false
-  mirror: once
 
 - name: gfx.webrender.program-binary-disk
   type: bool
@@ -9059,6 +9085,15 @@
   value: false
   mirror: once
 
+# Compile the WebRender shaders that the first frames usually use and draw once
+# with them ahead of time, so that the first frames that need them do not have
+# to.
+- name: gfx.webrender.shader-warmup
+  type: bool
+  value: true
+  mirror: once
+  rust: true
+
 # Use WebRender for path rendering, for example to render clip-path: path()
 # and shape() with WebRender path clips instead of mask images.
 # Only applies to hardware WebRender, see gfx.webrender.paths.swgl.
@@ -9069,6 +9104,14 @@
 
 # Same as gfx.webrender.paths, for software WebRender (SWGL).
 - name: gfx.webrender.paths.swgl
+  type: bool
+  value: true
+  mirror: always
+
+# Use WebRender to render SVG paths that only have a solid color stroke, with
+# WebRender stroke clips instead of blob images. Requires gfx.webrender.paths
+# (or gfx.webrender.paths.swgl).
+- name: gfx.webrender.path-stroke
   type: bool
   value: true
   mirror: always
@@ -10284,6 +10327,20 @@
   mirror: always
   set_spidermonkey_pref: startup
   fuzzing_safe: false
+
+  # Experimental support for the JSON.parse options argument in JavaScript.
+- name: javascript.options.experimental.json_parse_options
+  type: bool
+  value: false
+  mirror: always
+  set_spidermonkey_pref: startup
+
+  # Experimental support for regular expression global mode cache in JavaScript.
+- name: javascript.options.experimental.regexp_global_mode_cache
+  type: bool
+  value: false
+  mirror: always
+  set_spidermonkey_pref: startup
 #endif  // NIGHTLY_BUILD
 
   # Experimental support for RegExp Buffer Boundaries in JavaScript.
@@ -11482,6 +11539,14 @@
   mirror: always
   rust: true
 
+# Are the flow-start and flow-end alignment keywords enabled?
+# https://github.com/w3c/csswg-drafts/issues/14052
+- name: layout.css.flow-alignment.enabled
+  type: RelaxedAtomicBool
+  value: false
+  mirror: always
+  rust: true
+
 # Whether to use tight bounds for floating ::first-letter (legacy Gecko behavior)
 # or loose bounds based on overall font metrics (WebKit/Blink-like behavior)?
 # Values mean:
@@ -11526,7 +11591,7 @@
 # FIXME: Enable once bug 2075214 is solved.
 - name: layout.css.grid-intrinsic-sizing.measure-bsize
   type: bool
-  value: false
+  value: true
   mirror: always
 
 # Should we propagate baseline alignment information from a parent grid into
@@ -11562,6 +11627,14 @@
 
 # Is support for CSS initial-letter property enabled?
 - name: layout.css.initial-letter.enabled
+  type: bool
+  value: false
+  mirror: always
+
+# Is support for intrinsic sizing keywords (min-content, max-content,
+# fit-content) on min-block-size and max-block-size enabled?
+# See https://bugzilla.mozilla.org/show_bug.cgi?id=1672559
+- name: layout.css.intrinsic-min-max-block-size.enabled
   type: bool
   value: false
   mirror: always
@@ -12591,15 +12664,6 @@
   value: false
   mirror: always
 
-# Enable the spec-compliant behavior to consider the first and last inline
-# fragments when computing the inline containing block's rectangle for
-# absolutely positioned frames per
-# https://drafts.csswg.org/css-position-3/#absolute-cb
-- name: layout.abspos.fragment-aware-inline-cb.enabled
-  type: bool
-  value: true
-  mirror: always
-
 #---------------------------------------------------------------------------
 # Prefs starting with "logging."
 #---------------------------------------------------------------------------
@@ -13171,13 +13235,22 @@
 #if defined(MOZ_WIDGET_GTK)
   value: true
 #elif defined(XP_WIN)
-  value: @IS_NIGHTLY_BUILD@
+  value: @IS_NIGHTLY_OR_DEV_EDITION@
 #elif defined(ANDROID)
   value: true
 #else
   value: false
 #endif
   mirror: always
+
+#if defined(XP_WIN)
+# Whether ffvpx D3D11VA decodes each frame into its own texture when the
+# driver supports it, instead of into one texture array.
+- name: media.ffvpx-hw.d3d11-separate-textures
+  type: RelaxedAtomicBool
+  value: true
+  mirror: always
+#endif
 
 # Provide minimal HW support for codecs that are otherwise unavailable on
 # Android, e.g. H264 and HEVC.
@@ -13187,6 +13260,13 @@
   value: false
   mirror: always
 #endif
+
+# Put the system FFmpeg before the bundled ffvpx, in any case: for example
+# for decoders that ffvpx lacks, such as the V4L2 m2m ones.
+- name: media.prefer-ffmpeg
+  type: RelaxedAtomicBool
+  value: false
+  mirror: always
 
 # The codecs in the vendored ffmpeg copy are usually prefered to the other
 # codecs. This allows changing this policy for testing purposes.
@@ -13224,6 +13304,14 @@
 - name: media.rdd-process.startup_timeout_ms
   type: RelaxedAtomicInt32
   value: 5000
+  mirror: always
+
+# Whether the RDD process is eagerly launched on content process startup. This
+# improves latency when we first begin media playback, but at the expense of
+# slower startup and wasted memory if the process is unused.
+- name: media.rdd-process.eager-launch
+  type: bool
+  value: @IS_NOT_ANDROID@
   mirror: always
 
 # Specifies how many times we restart RDD process after crash till we give up.
@@ -13684,7 +13772,7 @@
 # 4 : enabled blocked by default via Remote Settings
 -   name: media.eme.mfcdm.origin-filter.enabled
     type: RelaxedAtomicUint32
-#ifdef NIGHTLY_BUILD
+#if defined(NIGHTLY_BUILD) || defined(MOZ_DEV_EDITION)
     value: 3
 #else
     value: 4
@@ -13889,11 +13977,6 @@
 
 #ifdef MOZ_WEBSPEECH
 - name: media.webspeech.synth.force_global_queue
-  type: bool
-  value: false
-  mirror: always
-
-- name: media.webspeech.test.enable
   type: bool
   value: false
   mirror: always
@@ -14105,7 +14188,7 @@
 # inside it. Used by the MP4 parser and by the MSE track buffer.
 - name: media.mp4.frame-ends-across-fragments.enabled
   type: RelaxedAtomicBool
-  value: true
+  value: @IS_NIGHTLY_BUILD@
   mirror: always
 
 # Error/warning handling, Decoder Doctor.
@@ -14356,6 +14439,12 @@
 - name: media.peerconnection.enabled
   type: RelaxedAtomicBool
   value: true
+  mirror: always
+
+# Enables webrtc-identity support.
+- name: media.peerconnection.identity
+  type: RelaxedAtomicBool
+  value: false
   mirror: always
 
 - name: media.peerconnection.video.use_rtx
@@ -14610,12 +14699,12 @@
 
 - name: media.webrtc.capture.screen.allow-wgc
   type: RelaxedAtomicBool
-  value: false
+  value: @IS_NIGHTLY_BUILD@
   mirror: always
 
 - name: media.webrtc.capture.window.allow-wgc
   type: RelaxedAtomicBool
-  value: false
+  value: @IS_NIGHTLY_BUILD@
   mirror: always
 
 - name: media.webrtc.capture.wgc.allow-zero-hertz
@@ -15159,6 +15248,16 @@
   value: false
   mirror: always
 
+# When true, WWW-Authenticate / Proxy-Authenticate challenges are parsed
+# following RFC 9110: quoted-pairs are honoured, auth-param names may use any
+# token character, unquoted values end at a comma, and a token68 or bare word
+# ends the parameter list. When false, the previous, more lenient parser is
+# used for HTTP authentication.
+- name: network.auth.use_rfc9110_challenge_parser
+  type: RelaxedAtomicBool
+  value: true
+  mirror: always
+
 # Default to using the SSPI instead of GSSAPI on Windows.
 #if defined(XP_WIN)
 - name: network.auth.use-sspi
@@ -15266,7 +15365,7 @@
 # visible again if this pref is turned off.
 - name: network.cookie.blockFileScheme
   type: RelaxedAtomicBool
-  value: @IS_NIGHTLY_BUILD@
+  value: true
   mirror: always
 
 # Whether to support CHIPS(Cookies Having Independent Partitioned State).
@@ -15568,17 +15667,6 @@
   value: 2
   mirror: always
 
-# Set the default Referrer Policy applied to third-party trackers when the
-# default cookie policy is set to reject third-party trackers, to be used
-# unless overriden by the site.
-# 0=no-referrer, 1=same-origin, 2=strict-origin-when-cross-origin,
-# 3=no-referrer-when-downgrade.
-# Trim referrers from trackers to origins by default.
-- name: network.http.referer.defaultPolicy.trackers
-  type: uint32_t
-  value: 2
-  mirror: always
-
 # Set the Private Browsing Default Referrer Policy, to be used
 # unless overriden by the site.
 # 0=no-referrer, 1=same-origin, 2=strict-origin-when-cross-origin,
@@ -15618,20 +15706,10 @@
   value: true
   mirror: always
 
-# Set the Private Browsing Default Referrer Policy applied to third-party
-# trackers when the default cookie policy is set to reject third-party
-# trackers, to be used unless overriden by the site.
-# 0=no-referrer, 1=same-origin, 2=strict-origin-when-cross-origin,
-# 3=no-referrer-when-downgrade.
-# No need to change this pref for trimming referrers from trackers since in
-# private windows we already trim all referrers to origin only.
-- name: network.http.referer.defaultPolicy.trackers.pbmode
-  type: uint32_t
-  value: 2
-  mirror: always
-
-# Whether certain http header values should be censored out in logs.
-# Specifically filters out "authorization" and "proxy-authorization".
+# Whether HTTP header values carrying cookies or credentials should be
+# replaced by "******" in logs (MOZ_LOG and profiler markers).
+# Covers Cookie, Set-Cookie, Set-Cookie2, Authorization, Proxy-Authorization,
+# WWW-Authenticate and Proxy-Authenticate.
 - name: network.http.sanitize-headers-in-logs
   type: RelaxedAtomicBool
   value: true
@@ -15700,6 +15778,13 @@
   type: RelaxedAtomicBool
   value: true
   mirror: always
+
+# Whether e10s flow control (see network.http.send_window_size) applies to
+# responses without a Content-Length.
+- name: network.http.flow_control_unknown_content_length
+  type: bool
+  value: true
+  mirror: once
 
 # The factor by which to increase the keepalive timeout when the
 # NS_HTTP_LARGE_KEEPALIVE flag is used for a connection
@@ -16099,6 +16184,12 @@
 - name: network.modulepreload
   type: RelaxedAtomicBool
   value: true
+  mirror: always
+
+# Enables loading ai: URLs, which serve AI-generated content.
+- name: network.ai-scheme.enabled
+  type: RelaxedAtomicBool
+  value: false
   mirror: always
 
 # Enable 103 Early Hint status code (RFC 8297)
@@ -16952,7 +17043,7 @@
 # The base URL of the `Learn more` button for skip reasons
 - name: network.trr_ui.skip_reason_learn_more_url
   type: String
-  value: "https://firefox-source-docs.mozilla.org/networking/dns/trr-skip-reasons.html#"
+  value: "https://source.firefox.dev/docs/networking/dns/trr-skip-reasons.html#"
   mirror: never
 
 # Use Oblivious HTTP when making TRR requests.
@@ -17213,6 +17304,9 @@
   value: false
   mirror: always
 
+# Sent as SETTINGS_INITIAL_WINDOW_SIZE, the initial receive window of every
+# HTTP/2 stream. Despite the name, it is unrelated to push (we disable push).
+# Some servers might stall if this is set to a smaller value.
 - name: network.http.http2.push-allowance
   type: RelaxedAtomicInt32
   value: 131072  # 128KB
@@ -17985,7 +18079,11 @@
 # rolled out independently of the main Happy Eyeballs pref.
 - name: network.http.happy_eyeballs_upgrade_enabled
   type: RelaxedAtomicBool
+#if defined(ANDROID)
   value: @IS_NIGHTLY_BUILD@
+#else
+  value: true
+#endif
   mirror: always
 
 # When true, Happy Eyeballs establishes the outer connection to a proxy
@@ -17998,7 +18096,8 @@
 
 # Use Happy Eyeballs to establish the inner connection through a CONNECT
 # tunnel, instead of creating the tunnel synchronously and letting the real
-# transaction drive the CONNECT.
+# transaction drive the CONNECT. Has no effect unless
+# network.http.happy_eyeballs_proxy_enabled is also true.
 - name: network.http.happy_eyeballs_tunnel_enabled
   type: RelaxedAtomicBool
   value: @IS_NIGHTLY_BUILD@
@@ -18529,14 +18628,6 @@
 # Prefs starting with "print."
 #---------------------------------------------------------------------------
 
-# Variation fonts can't always be embedded in certain output formats
-# such as PDF. To work around this, draw the variation fonts using
-# paths instead of using font embedding.
-- name: print.font-variations-as-paths
-  type: RelaxedAtomicBool
-  value: true
-  mirror: always
-
 # Whether we always print silently (without a print dialog).
 - name: print.always_print_silent
   type: RelaxedAtomicBool
@@ -18978,15 +19069,6 @@
   value: false
   mirror: always
 
-# Lower the priority of network loads for resources on the tracking protection
-# list.  Note that this requires the
-# privacy.trackingprotection.annotate_channels pref to be on in order to have
-# any effect.
-- name: privacy.trackingprotection.lower_network_priority
-  type: bool
-  value: false
-  mirror: always
-
 # A subset of Resist Fingerprinting protections focused specifically on timers.
 # This affects the Animation API, the performance APIs, Date.getTime,
 # Event.timestamp, File.lastModified, audioContext.currentTime,
@@ -19134,28 +19216,10 @@
   value: true
   mirror: always
 
-# Enable the heuristic to allow storage access for windows opened using window.open()
-- name: privacy.restrict3rdpartystorage.heuristic.window_open
-  type: bool
-  value: false
-  mirror: always
-
-# Enable the heuristic to allow storage access for windows opened using window.open()
-- name: privacy.restrict3rdpartystorage.heuristic.redirect
-  type: bool
-  value: false
-  mirror: always
-
 # Enable the heuristic to allow storage access for extended navigations with interaction
 - name: privacy.restrict3rdpartystorage.heuristic.navigation
   type: bool
   value: true
-  mirror: always
-
-# Anti-tracking permission expiration.
-- name: privacy.restrict3rdpartystorage.expiration_redirect
-  type: uint32_t
-  value: 2592000   # 30 days (in seconds)
   mirror: always
 
 # Anti-tracking user-interaction expiration.
@@ -19194,18 +19258,6 @@
 - name: privacy.antitracking.enableWebcompat
   type: RelaxedAtomicBool
   value: true
-  mirror: always
-
-# Enable the heuristic to allow storage access for recent visited pages
-- name: privacy.restrict3rdpartystorage.heuristic.recently_visited
-  type: bool
-  value: false
-  mirror: always
-
-# Valid time gap since last visit
-- name: privacy.restrict3rdpartystorage.heuristic.recently_visited_time
-  type: uint32_t
-  value: 600    # 10 minutes
   mirror: always
 
 # Whether to exclude third-party trackers from the storage access heuristics.
@@ -19440,6 +19492,13 @@
   value: false
   mirror: always
 
+# If true, loads of URIs whose protocol handler has URI_IS_LOCAL_RESOURCE
+# (e.g. file:) are exempt from CSP content policy checks.
+- name: security.csp.exempt_local_resources
+  type: RelaxedAtomicBool
+  value: true
+  mirror: always
+
 #ifdef DEBUG
 # Crash on CSP violations on internal pages (i.e. chrome:)
 - name: security.csp.testing.allow_internal_csp_violation
@@ -19564,6 +19623,21 @@
   value: 0
 #endif
   mirror: always
+
+#if defined(XP_MACOSX)
+# Whether the process is launched with TCC responsibility disclaimed when
+# the parent process is not responsible for itself, e.g. when launched from a
+# terminal.
+- name: security.sandbox.gpu.disclaim-inherited-tcc
+  type: RelaxedAtomicBool
+  value: true
+  mirror: always
+
+- name: security.sandbox.gmp.disclaim-inherited-tcc
+  type: RelaxedAtomicBool
+  value: true
+  mirror: always
+#endif
 
 # Enrollment preferences for the win32k experiment, set and managed by Normandy
 - name: security.sandbox.content.win32k-experiment.enrollmentStatus
@@ -20095,7 +20169,7 @@
 # HTTP/3 client hellos.
 - name: security.tls.client_hello.send_p384_keyshare
   type: RelaxedAtomicBool
-  value: @IS_NIGHTLY_BUILD@
+  value: true
   mirror: always
   rust: true
 
@@ -20450,6 +20524,13 @@
 - name: svg.use-element.block-inline-event-handlers
   type: bool
   value: @IS_NIGHTLY_BUILD@
+  mirror: always
+
+# Whether external resource documents (e.g. the documents referenced by
+# <svg:use href="other.svg#id">) may only load data: URL subresources.
+- name: svg.external-resource-document.only-allow-data-urls
+  type: bool
+  value: true
   mirror: always
 
 #---------------------------------------------------------------------------
@@ -20822,33 +20903,6 @@
 - name: ui.menu.incremental_search.timeout
   type: uint32_t
   value: 1000
-  mirror: always
-
-# If true, popups are attached to their native parent window (and move with it)
-# and can't overlap the OS chrome. Otherwise they are topmost.
-# NOTE(emilio): Comments below might not be accurate anymore.
-- name: ui.panel.default_level_parent
-  type: RelaxedAtomicBool
-#if defined(XP_WIN) || defined(XP_MACOSX)
-  # See bug 448927, on topmost panel, some IMEs are not usable on Windows.
-  # See bug 404131, topmost <panel> element wins to Dashboard on MacOSX.
-  value: true
-#else
-  # Setting default_level_parent to true makes the default level for popup
-  # windows "top" instead of "parent".  On GTK2 platform, this is implemented
-  # with override-redirect windows which is the normal way to implement
-  # temporary popup windows.  Setting this to false would make the default
-  # level "parent" which is implemented with managed windows. A problem with
-  # using managed windows is that metacity sometimes deactivates the parent
-  # window when the managed popup is shown, see bug 526941.
-  #
-  # TODO(emilio): Re-evaluate this default, the comment above is no longer
-  # true since bug 552982 (where we started looking at mNoAutohide rather than
-  # popup level to make the override-redirect vs. managed window distinction).
-  #
-  # The Android default was copied from GTK in bug 568700.
-  value: false
-#endif
   mirror: always
 
 # If true, all popups won't hide automatically on blur
@@ -21677,6 +21731,20 @@
   type: bool
   value: true
   mirror: always
+
+# Whether releasing a force click which shows the dictionary popup doesn't
+# cause a click, like in Safari.
+- name: widget.macos.force-click-lookup-prevents-click
+  type: bool
+  value: true
+  mirror: always
+
+# For tests: skip showing the dictionary popup, and notify
+# "test-dictionary-popup-skipped" observers with the looked up text instead.
+- name: widget.macos.test.skip-dictionary-popup
+  type: bool
+  value: false
+  mirror: always
 #endif
 
 # Whether native GTK global menubar support is enabled.
@@ -21925,19 +21993,6 @@
   type: bool
   value: true
   mirror: once
-
-# The time we should spend on a DBUS call to the FileManager1 interface before
-# giving up and trying an alternative method.
-#
-# -1 for the default system timeout, INT_MAX for "infinite time".
-#
-# This happens right now on the main thread so 1 second should be enough, we
-# should consider moving it to a background task and just use the default
-# timeout.
-- name: widget.gtk.file-manager-show-items-timeout-ms
-  type: int32_t
-  value: 1000
-  mirror: always
 
 # The timeout we should spend on a DBUS call to the Settings proxy before
 # giving up.
@@ -22264,7 +22319,7 @@
 # Whether to enable swipe-to-nav on touchscreen.
 - name: widget.swipe.touchscreen.enabled
   type: bool
-  value: @IS_NIGHTLY_BUILD@
+  value: true
   mirror: always
 
 # Whether to provide haptic feedback when crossing the swipe navigation threshold.

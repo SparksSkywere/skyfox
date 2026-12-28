@@ -6,6 +6,7 @@
 #define GFX_PLATFORM_GTK_H
 
 #include "gfxPlatform.h"
+#include "mozilla/gfx/DisplayPrimaries.h"
 #include "mozilla/gfx/gfxVars.h"
 #include "nsAutoRef.h"
 #include "nsTArray.h"
@@ -60,20 +61,23 @@ class gfxPlatformGtk final : public gfxPlatform {
 
  protected:
   void InitAcceleration() override;
-  void InitX11EGLConfig();
   void InitDmabufConfig();
   void InitPlatformHardwareVideoConfig() override;
   void InitWebRenderConfig() override;
   void InitMesaThreading();
   void InitHDRConfig();
-  static bool RequiresWaylandAndDmabuf(mozilla::gfx::FeatureState& aFeature);
   void InitPlatformGPUProcessPrefs() override;
   void BuildContentDeviceData(mozilla::gfx::ContentDeviceData* aOut) override;
+  void MaybeDisableDmabufFeaturesAndVars();
+  bool CheckDmabuf(mozilla::gfx::FeatureState& aFeature);
 
  private:
   nsTArray<uint8_t> GetPlatformCMSOutputProfileData() override;
+  void CMSOutputProfileLoaded() override;
 
   bool mIsX11Display;
+  // The Wayland output colour space the output profile was last built from.
+  mozilla::Maybe<mozilla::gfx::WaylandOutputDescription> mWaylandOutput;
 };
 
 // Wrapper for third party code (WebRTC for instance) where

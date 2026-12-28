@@ -169,11 +169,15 @@ _ContextualIdentityService.prototype = {
     }
 
     const service = this;
-    const callback = new (class extends lazy.ContainersCallback {
-      persist() {
-        service.saveSoon();
-      }
-    })();
+    const callback = Services.startup.isInOrBeyondShutdownPhase(
+      Ci.nsIAppStartup.SHUTDOWN_PHASE_APPSHUTDOWNTEARDOWN
+    )
+      ? null
+      : new (class extends lazy.ContainersCallback {
+          persist() {
+            service.saveSoon();
+          }
+        })();
 
     const policyIdentities =
       Services.policies?.getActivePolicies()?.Containers?.Default;
@@ -445,14 +449,30 @@ _ContextualIdentityService.prototype = {
     return lazy.normalizeSite(site);
   },
 
-  _notifySiteAssociationChanged(site, userContextId) {
+  _notifySiteAssociationChanged(site, userContextId, includeSubdomains = null) {
     Services.obs.notifyObservers(
-      { wrappedJSObject: { site, userContextId } },
+      { wrappedJSObject: { site, userContextId, includeSubdomains } },
       "contextual-identity-site-association-changed"
     );
   },
 
-  setSiteAssociation(site, userContextId) {
+  // Whether an association of `site` may also cover its subdomains: an IP
+  // address has none, and a known public suffix must not.
+  siteCanIncludeSubdomains(site) {
+    const host = this.normalizeSite(site);
+    if (!host) {
+      return false;
+    }
+    try {
+      return Services.eTLD.getKnownPublicSuffixFromHost(host) !== host;
+    } catch (e) {
+      return false;
+    }
+  },
+
+  // When `includeSubdomains` is omitted, an existing association keeps its
+  // value and a new one matches its own host only.
+  setSiteAssociation(site, userContextId, includeSubdomains) {
     this.ensureDataReady();
 
     if (!Number.isInteger(userContextId)) {
@@ -472,13 +492,31 @@ _ContextualIdentityService.prototype = {
       throw new Error("Invalid site for container association.");
     }
 
-    if (this._store.getSiteAssociation(host) === userContextId) {
+    if (includeSubdomains != null) {
+      includeSubdomains =
+        !!includeSubdomains && this.siteCanIncludeSubdomains(host);
+    }
+
+    const existing = this._store
+      .getSiteAssociations(userContextId)
+      .find(association => association.site === host);
+    if (
+      existing &&
+      (includeSubdomains == null ||
+        existing.includeSubdomains === includeSubdomains)
+    ) {
       return;
     }
 
-    this._store.setSiteAssociation(host, userContextId);
+    this._store.setSiteAssociation(host, userContextId, includeSubdomains);
     this.saveSoon();
-    this._notifySiteAssociationChanged(host, userContextId);
+    // includeSubdomains may be null when only the container changes, so read
+    // the stored value to keep the flag the existing association had.
+    this._notifySiteAssociationChanged(
+      host,
+      userContextId,
+      this.getSiteAssociationDetails(host).includeSubdomains
+    );
   },
 
   removeSiteAssociation(site) {
@@ -500,6 +538,58 @@ _ContextualIdentityService.prototype = {
     return this._store.getSiteAssociation(site);
   },
 
+  // The association `site` itself is bound to, as returned by
+  // getSiteAssociations(), or null when there is none.
+  getSiteAssociationDetails(site) {
+    const host = this.normalizeSite(site);
+    if (!host) {
+      return null;
+    }
+
+    return (
+      this.getSiteAssociations().find(
+        association => association.site === host
+      ) ?? null
+    );
+  },
+
+  // The association `site` loads with, ignoring enterprise policies: its own
+  // one, else the one of the closest parent domain that includes its
+  // subdomains. Null when there is none.
+  lookupSiteAssociation(site) {
+    const host = this.normalizeSite(site);
+    if (!host) {
+      return null;
+    }
+
+    const associations = new Map(
+      this.getSiteAssociations().map(association => [
+        association.site,
+        association,
+      ])
+    );
+
+    const exact = associations.get(host);
+    if (exact) {
+      return exact;
+    }
+
+    // For an IP address this finds nothing: every dot-suffix of one is itself
+    // an IP address, which siteCanIncludeSubdomains() refuses.
+    for (
+      let dot = host.indexOf(".");
+      dot != -1;
+      dot = host.indexOf(".", dot + 1)
+    ) {
+      const parent = associations.get(host.slice(dot + 1));
+      if (parent?.includeSubdomains) {
+        return parent;
+      }
+    }
+
+    return null;
+  },
+
   getSiteAssociations(userContextId = 0) {
     this.ensureDataReady();
 
@@ -513,9 +603,10 @@ _ContextualIdentityService.prototype = {
 
     return this._store
       .getSiteAssociations(id)
-      .map(({ site, userContextId: owner }) => ({
+      .map(({ site, userContextId: owner, includeSubdomains }) => ({
         site,
         userContextId: owner,
+        includeSubdomains,
       }));
   },
 
@@ -538,7 +629,9 @@ _ContextualIdentityService.prototype = {
       }
     } catch (e) {}
 
-    return this.getSiteAssociation(host) || baselineUserContextId;
+    this.ensureDataReady();
+
+    return this._store.lookupSiteAssociation(host) || baselineUserContextId;
   },
 
   getIdentityObserverOutput(identity) {

@@ -13,6 +13,7 @@ describe("settings ai features - Smart Window default settings", () => {
     await SpecialPowers.pushPrefEnv({
       set: [
         ["browser.preferences.aiControls", true],
+        ["browser.smartwindow.actionsToolbar.enabled", false],
         ["browser.smartwindow.enabled", true],
         ["browser.smartwindow.tos.consentTime", 1770830464],
         ["browser.smartwindow.sidebar.openByDefault", false],
@@ -56,5 +57,46 @@ describe("settings ai features - Smart Window default settings", () => {
       "sidebar.openByDefault pref is false after unchecking"
     );
     Assert.ok(!checkbox.checked, "Checkbox is now unchecked");
+  });
+
+  describe("with the smart actions toolbar", () => {
+    beforeEach(async () => {
+      await SpecialPowers.pushPrefEnv({
+        set: [["browser.smartwindow.actionsToolbar.enabled", true]],
+        clear: [["browser.smartwindow.actionsToolbar.visible"]],
+      });
+    });
+
+    afterEach(async () => {
+      await SpecialPowers.popPrefEnv();
+    });
+
+    it("never shows the toolbar when unchecked", async () => {
+      const { doc, win } = await openSmartWindowPanel();
+
+      const checkbox = doc.getElementById("showSmartActionsToolbar");
+      Assert.ok(BrowserTestUtils.isVisible(checkbox), "Checkbox is visible");
+      Assert.ok(checkbox.checked, "Checked while the toolbar shows");
+
+      checkbox.scrollIntoView();
+      EventUtils.synthesizeMouseAtCenter(checkbox.labelEl, {}, win);
+      await checkbox.updateComplete;
+
+      Assert.ok(
+        !Services.prefs.getBoolPref(
+          "browser.smartwindow.actionsToolbar.visible"
+        ),
+        "Set to never show"
+      );
+    });
+  });
+
+  it("has no smart actions toolbar checkbox while it's off", async () => {
+    const { doc } = await openSmartWindowPanel();
+
+    Assert.ok(
+      BrowserTestUtils.isHidden(doc.getElementById("showSmartActionsToolbar")),
+      "Checkbox is hidden"
+    );
   });
 });

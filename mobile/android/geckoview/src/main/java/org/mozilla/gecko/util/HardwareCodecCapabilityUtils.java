@@ -9,6 +9,7 @@ import android.media.MediaCodecInfo;
 import android.media.MediaCodecInfo.CodecCapabilities;
 import android.media.MediaCodecInfo.VideoCapabilities;
 import android.media.MediaCodecList;
+import android.media.MediaFormat;
 import android.os.Build;
 import android.util.Log;
 import java.util.ArrayList;
@@ -22,6 +23,12 @@ public final class HardwareCodecCapabilityUtils {
   private static final String LOGTAG = "HardwareCodecCapability";
   private static final boolean DEBUG = false;
 
+  @WrapForJNI public static final int DECODER_HARDWARE = 1;
+  @WrapForJNI public static final int DECODER_SUPPORTS_FORMAT = 2;
+
+  // Name prefix of the software codecs shipped with Android's OMX framework.
+  // Codec2 (Android 10 and later) is covered by MediaCodecInfo.
+  private static final String SW_CODEC_PREFIX = "OMX.google.";
   // List of supported HW VP8 encoders.
   private static final String[] supportedVp8HwEncCodecPrefixes = {"OMX.qcom.", "OMX.Intel."};
   // List of supported HW VP8 decoders.
@@ -208,6 +215,63 @@ public final class HardwareCodecCapabilityUtils {
       }
     }
     return false;
+  }
+
+  // Return the decoders for the MIME type in the order MediaCodec prefers them,
+  // each as "<flags> <name>" where flags combines DECODER_HARDWARE and
+  // DECODER_SUPPORTS_FORMAT, or null if they cannot be determined. aProfile is
+  // a MediaCodecInfo.CodecProfileLevel profile, or 0 if unknown.
+  @WrapForJNI
+  public static String[] getDecodersForFormat(
+      final String aMimeType,
+      final int aWidth,
+      final int aHeight,
+      final int aFrameRate,
+      final int aProfile) {
+    try {
+      final MediaFormat format = MediaFormat.createVideoFormat(aMimeType, aWidth, aHeight);
+      if (aFrameRate > 0) {
+        format.setInteger(MediaFormat.KEY_FRAME_RATE, aFrameRate);
+      }
+      if (aProfile > 0) {
+        format.setInteger(MediaFormat.KEY_PROFILE, aProfile);
+      }
+      final ArrayList<String> decoders = new ArrayList<String>();
+      for (final MediaCodecInfo info : getDecoderInfos()) {
+        for (final String mimeType : info.getSupportedTypes()) {
+          if (!mimeType.equalsIgnoreCase(aMimeType)) {
+            continue;
+          }
+          int flags = 0;
+          if (isHardwareAccelerated(info, getSupportedHWCodecPrefixes(mimeType, false))) {
+            flags |= DECODER_HARDWARE;
+          }
+          final CodecCapabilities caps = info.getCapabilitiesForType(mimeType);
+          if (caps != null && caps.isFormatSupported(format)) {
+            flags |= DECODER_SUPPORTS_FORMAT;
+          }
+          decoders.add(flags + " " + info.getName());
+          break;
+        }
+      }
+      return decoders.toArray(new String[0]);
+    } catch (final RuntimeException e) {
+      Log.e(LOGTAG, "Failed to query decoders for " + aMimeType, e);
+      return null;
+    }
+  }
+
+  // Whether the given codec runs on dedicated hardware. Unlike the capability
+  // checks above, this is for a codec that was actually instantiated, so it
+  // doesn't depend on a per-MIME-type list of known hardware codec names. Before
+  // Android 10 it can only go by name, and assumes hardware for names that are
+  // not known to be software, whereas the capability checks assume software for
+  // names that are not known to be hardware.
+  public static boolean isInstantiatedCodecHardwareAccelerated(final MediaCodecInfo aCodecInfo) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      return aCodecInfo.isHardwareAccelerated();
+    }
+    return !aCodecInfo.getName().startsWith(SW_CODEC_PREFIX);
   }
 
   public static boolean checkSupportsAdaptivePlayback(

@@ -57,6 +57,8 @@
   <string name="tab_manager_empty_synced_tabs_page_header">Recupere abas de qualquer dispositivo</string>
   <!-- The supplementary text displayed on the synced tabs page when the user is not logged into an account. -->
   <string name="tab_manager_empty_synced_tabs_page_description">Entre para gerenciar abas sincronizadas de todos os seus dispositivos.</string>
+  <!-- Message displayed on the synced tabs section, displayed when the view is empty because the user is not signed in. Signing in populates the section with the list of tabs open on the user's other devices. -->
+  <string name="tab_manager_empty_synced_tabs_page_description_2">Entre na conta para ver abas abertas de seus dispositivos.</string>
   <!-- The action text displayed on the synced tabs page when the user is not logged into an account, prompting the user to sign into their account. When clicked, it takes the user to the account sign-in flow. -->
   <string name="tab_manager_empty_synced_tabs_page_sign_in_cta">Entrar</string>
   <!-- Text for the button used to show all stories -->
@@ -143,6 +145,8 @@
   <string name="home_screen_shortcut_open_new_private_tab_2">Nova aba privativa</string>
   <!-- Shortcut action to open Passwords screen -->
   <string name="home_screen_shortcut_passwords">Senhas</string>
+  <!-- Shortcut action to open the app icon selection screen -->
+  <string name="home_screen_shortcut_app_icon">Ícone do aplicativo</string>
   <!-- Shortcut action to open uninstall survey -->
   <string name="home_screen_shortcut_uninstall_survey">Desinstalar, por quê?</string>
   <!--
@@ -155,6 +159,8 @@
   <string name="recent_tabs_show_all">Mostrar tudo</string>
   <!-- Text for button in synced tab card that opens synced tabs tray -->
   <string name="recent_tabs_see_all_synced_tabs_button_text">Ver todas as abas sincronizadas</string>
+  <!-- Text for the button in Synced tabs banner, displayed on the homepage. Tapping it opens the list of tabs open on the user's other devices. -->
+  <string name="recent_tabs_view_open_tabs_from_other_devices">Ver abas abertas de outros dispositivos</string>
   <!-- Accessibility description for device icon used for recent synced tab -->
   <string name="recent_tabs_synced_device_icon_content_description">Dispositivo sincronizado</string>
   <!-- Text for the dropdown menu to remove a recent synced tab from the homescreen -->
@@ -189,9 +195,11 @@
   <!-- Title of the screen where the user chooses which items of a menu section are shown in the menu and in which order. -->
   <string name="edit_menu_items">Editar itens do menu</string>
   <!-- Alert message shown in the "Edit menu items" screen when the user tries to move the Extensions item inside the "More" section, which is not supported. For "Extensions" use the term in browser_menu_extensions and for "More" use the term in browser_menu_more_settings, for consistency. -->
-  <string name="edit_menu_items_extensions_cannot_be_moved_into_more">Extensões não podem ser movidas para \"Mais\"</string>
+  <string name="edit_menu_items_extensions_cannot_be_moved_into_more">Extensões não podem ser movidas para “Mais”</string>
   <!-- Alert message shown in the "Edit menu items" screen when the user tries to hide the last item shown in a menu section, which would leave the section empty. -->
   <string name="edit_menu_items_section_cannot_be_empty">A seção não pode ficar vazia</string>
+  <!-- Alert message shown in the "Edit menu items" screen when the user tries to hide an item of the browser menu which cannot be hidden. -->
+  <string name="edit_menu_items_item_cannot_be_hidden">Não pode ocultar este botão de menu</string>
   <!-- Customize menu screen - Accessibility description - name of the menu section that groups the Back, Forward, Share and Refresh buttons. Read aloud after "Section", followed by the button names ("Section “Page controls”: Back, Forward, Share, Refresh"). -->
   <string name="browser_menu_section_page_controls">Controles de página</string>
   <!-- Customize menu screen - Accessibility description - name of the menu section that groups the page tools (Bookmark page, Find in page, Desktop site, Extensions, etc.). Read aloud after "Section", followed by the tool names ("Section “Tools”: Bookmark page, Find in page…"). -->
@@ -293,6 +301,10 @@
   <string name="browser_menu_syncing_paused_caption">Sincronização pausada</string>
   <!-- Browser menu caption label for an authenticated user -->
   <string name="browser_menu_signed_in_caption">Gerenciar o que é salvo e sincronizado</string>
+  <!-- Browser menu: status label for an authenticated user who has turned on sync on this device -->
+  <string name="browser_menu_sync_on_caption">Sincronização ativada</string>
+  <!-- Browser menu: status label for an authenticated user who has turned off sync on this device -->
+  <string name="browser_menu_sync_off_caption">Sincronização desativada</string>
   <!-- Browser menu label that navigates to the Password screen -->
   <string name="browser_menu_passwords">Senhas</string>
   <!-- Content description (not visible, for screen readers etc.) for the handle used to drag the main menu at the bottom of the screen. -->
@@ -1201,12 +1213,24 @@
   <string name="preferences_sync_category">Escolha o que sincronizar</string>
   <!-- Preference category for sync controls -->
   <string name="preferences_category_sync">Dados sincronizados</string>
+  <!-- Title of the section in account settings that lists the types of data (bookmarks, history, passwords...) the user can choose to sync. These choices only apply to the current device. -->
+  <string name="preferences_category_sync_2">Escolha o que sincronizar neste dispositivo</string>
+  <!-- Body of the sync update banner in account settings. Explains that the user's sync preferences affect only the current device. -->
+  <string name="per_device_sync_notice_message">Suas preferências de sincronização agora se aplicam somente a este dispositivo.</string>
+  <!-- Link in the sync update banner that opens a support page about how Sync choices work across devices. -->
+  <string name="per_device_sync_notice_learn_more">Mais informações</string>
   <!-- Preference title for the toggle that allows user to turn sync on or off for the device they are on -->
   <string name="preferences_enable_sync_title">Sincronizar este dispositivo</string>
   <!-- Preference summary for the toggle that turns sync on or off for the device, shown when sync is on. -->
   <string name="preferences_enable_sync_summary_sync_enabled">Seus dados são salvos e estão disponíveis nos dispositivos sincronizados.</string>
   <!-- Preference summary for the toggle that turns sync on or off for the device, shown when sync is off. It explains where synced data comes from. -->
   <string name="preferences_enable_sync_summary_sync_disabled_2">Usando dados salvos na sua conta.</string>
+  <!-- Title of the confirmation dialog for turning sync off on the current device. -->
+  <string name="preferences_turn_off_sync_dialog_title">Desativar a sincronização neste dispositivo?</string>
+  <!-- Message shown before turning sync off on the current device. -->
+  <string name="preferences_turn_off_sync_dialog_message">Os dados deste dispositivo não serão mais sincronizados com sua conta. Nenhum dado será excluído.</string>
+  <!-- Button that confirms turning sync off on the current device. -->
+  <string name="preferences_turn_off_sync_dialog_confirm">Desativar sincronização</string>
   <!-- Summary for the sync preference category. -->
   <string name="preferences_sync_category_summary">Gerencie o que é sincronizado em todos os seus dispositivos conectados</string>
   <!-- Summary for the sync preference category, when user has disabled all synchronisation items. -->
@@ -1622,6 +1646,8 @@
   <string name="create_tab_group_content_description">Criar grupo de abas</string>
   <!-- Text for the tab search bar placeholder -->
   <string name="tab_manager_search_bar_placeholder">Pesquisar em abas</string>
+  <!-- Text for the tab search bar placeholder when searching open private tabs -->
+  <string name="tab_manager_search_bar_placeholder_private">Pesquisar em abas privativas</string>
   <!-- Text shown in the menu to view recently closed tabs -->
   <string name="tab_tray_menu_recently_closed">Fechadas recentemente</string>
   <!-- Text shown in the menu to select all tabs. -->
@@ -1716,6 +1742,8 @@
   <string name="create_tab_group_form_default_name">Grupo %d</string>
   <!-- Label for the tab group name field in the bottom sheet to create or edit a tab group. -->
   <string name="create_tab_group_name_label">Nome</string>
+  <!-- Create or edit tab group: Accessibility label for the set of color options that the user can pick from to assign to the tab group. -->
+  <string name="create_tab_group_color_label">Cor</string>
   <!-- Title for adding more tabs to a tab group. -->
   <string name="add_to_tab_group_title">Adicionar a</string>
   <!-- Content Description for closing the "Add to Tab Group" panel. -->
@@ -1783,6 +1811,8 @@
     when tapped, tabs are displayed in an expanded grid or list view, taking up the full screen.
   -->
   <string name="tab_groups_strip_expand_group_content_description">Expandir para mostrar abas em tela inteira</string>
+  <!-- Content description (not visible, for screen readers etc.) for a tab's icon in the tab bar (which lists all the open tabs in the group). Tapping it switches to the corresponding tab. %1$s is the page title, or its URL when the page has no title (e.g. for the homepage, it would read "Homepage tab"). -->
+  <string name="tab_groups_strip_tab_content_description">Aba %1$s</string>
   <!-- Text shown on the edit button for a tab group on the three dot menu -->
   <string name="tab_group_three_dot_menu_edit">Editar</string>
   <!-- Text shown on the ungroup button for a tab group on the three dot menu -->
@@ -2147,20 +2177,20 @@
   <!-- Unsubmitted crash dialog negative button to never be asked for the submission -->
   <string name="unsubmitted_crash_requested_by_devs_dialog_never_button">Não mostrar novamente</string>
   <!-- Unsubmitted crash dialog negative button to never be asked for the submission, displayed in all capital letters. -->
-  <string name="unsubmitted_crash_requested_by_devs_dialog_never_button_2" tools:ignore="UnusedResources">NÃO MOSTRAR NOVAMENTE</string>
+  <string name="unsubmitted_crash_requested_by_devs_dialog_never_button_2">NÃO MOSTRAR NOVAMENTE</string>
   <!-- Unsubmitted crash dialog positive button to submit crash report -->
   <string name="unsubmitted_crash_dialog_positive_button_2">ENVIAR</string>
   <!-- Unsubmitted crash dialog positive button to submit crash report -->
   <string name="unsubmitted_crash_dialog_positive_button">Enviar relatório de falha</string>
   <!-- Unsubmitted crash dialog positive button to submit crash report, displayed in all capital letters. -->
-  <string name="unsubmitted_crash_dialog_positive_button_3" tools:ignore="UnusedResources">ENVIAR RELATÓRIO DE FALHA</string>
+  <string name="unsubmitted_crash_dialog_positive_button_3">ENVIAR RELATÓRIO DE FALHA</string>
   <!-- Body text for crash report dialog. %s is the link text in the annotated string (ie. "Learn More") -->
   <string name="unsubmitted_crash_dialog_body">Relatórios de falhas nos ajudam a diagnosticar e resolver problemas relacionados ao navegador. Os relatórios podem conter dados pessoais ou sensíveis. %s</string>
   <string name="unsubmitted_crash_dialog_learn_more">Saiba mais</string>
   <!-- Unsubmitted crash dialog button to open a web page with more details on the feature and privacy policy -->
   <string name="unsubmitted_crash_requested_by_devs_learn_more">Saiba mais</string>
   <!-- Unsubmitted crash dialog button to open a web page with more details on the feature and privacy policy, displayed in all capital letters. -->
-  <string name="unsubmitted_crash_requested_by_devs_learn_more_2" tools:ignore="UnusedResources">SAIBA MAIS</string>
+  <string name="unsubmitted_crash_requested_by_devs_learn_more_2">SAIBA MAIS</string>
   <!--
     Bookmarks
 
@@ -2658,8 +2688,12 @@
   <string name="preference_summary_delete_browsing_data_on_quit_2">Excluir automaticamente os dados de navegação selecionados abaixo ao tocar em “Sair” no menu principal</string>
   <!-- Title text of a delete browsing data dialog. -->
   <string name="delete_history_prompt_title">Intervalo de tempo a excluir</string>
+  <!-- Title of the confirmation dialog shown when the user deletes history. The dialog lets users pick a time range to delete. -->
+  <string name="delete_history_prompt_title_2">Excluir histórico?</string>
   <!-- Body text of a delete browsing data dialog. -->
   <string name="delete_history_prompt_body_2">Remove o histórico (inclusive o histórico sincronizado de outros dispositivos)</string>
+  <!-- Message of the confirmation dialog shown when the user deletes history. History is also deleted on the user's other synced devices. %s is the name of the app (for example "Firefox"). -->
+  <string name="delete_history_prompt_body_3">Exclui o histórico do %s, inclusive o histórico sincronizado com outros dispositivos.</string>
   <!-- Radio button in the delete browsing data dialog to delete history items for the last hour. -->
   <string name="delete_history_prompt_button_last_hour">Última hora</string>
   <!-- Radio button in the delete browsing data dialog to delete history items for today and yesterday. -->
@@ -2668,6 +2702,8 @@
   <string name="delete_history_prompt_button_everything">Tudo</string>
   <!-- Dialog message to the user asking to delete browsing data. %s is the name of the app (for example "Firefox"). -->
   <string name="delete_browsing_data_prompt_message_3">O %s excluirá os dados de navegação selecionados.</string>
+  <!-- Message of the confirmation dialog shown when the user deletes the browsing data selected in the "Delete browsing data" settings. -->
+  <string name="delete_browsing_data_prompt_message_4">Excluir os dados de navegação selecionados?</string>
   <!-- Text for the cancel button for the data deletion dialog -->
   <string name="delete_browsing_data_prompt_cancel">Cancelar</string>
   <!-- Text for the allow button for the data deletion dialog -->
@@ -2720,6 +2756,8 @@
   <string name="sign_out_dialog_title">Sair da sua conta?</string>
   <!-- Body of the confirmation dialog shown when the user signs out of their account -->
   <string name="sign_out_dialog_message">Os dados sincronizados permanecem salvos na sua conta.</string>
+  <!-- Message of the confirmation dialog shown when the user signs out of their account. %s is the name of the app (for example "Firefox"). -->
+  <string name="sign_out_dialog_message_2">O %s deixa de sincronizar este dispositivo com sua conta. Seus dados de navegação permanecem neste dispositivo.</string>
   <!-- Text for the primary action button of the confirmation dialog shown when the user signs out of their account -->
   <string name="sign_out_dialog_confirm_button">Sair</string>
   <!-- Option to continue signing out of account shown in confirmation dialog to sign out of account -->
@@ -2751,6 +2789,8 @@
   </plurals>
   <!-- Text shown on the trackers blocked card when no trackers have been blocked yet -->
   <string name="trackers_blocked_empty">Você está protegido</string>
+  <!-- Blocked trackers badge: Option displayed if the user long-presses the badge. Tapping it removes the badge (hides it from view). Screen readers also use it to describe the long press, as in “Double tap and hold to Remove”. -->
+  <string name="trackers_blocked_menu_item_remove">Remover</string>
   <!-- Text shown below the trackers blocked card with typing animation -->
   <string name="help_catch_trackers">Ajude a capturar rastreadores</string>
   <!-- Preference for enhanced tracking protection for the standard protection settings -->
@@ -3088,6 +3128,8 @@
   <string name="saved_login_hide_password">Ocultar senha</string>
   <!-- Message displayed in biometric prompt displayed for authentication before allowing users to view their passwords -->
   <string name="logins_biometric_prompt_message_2">Desbloqueie para ver as senhas salvas</string>
+  <!-- Message displayed in the authentication prompt shown, asking the user to unlock the device in order to use autofill with saved passwords. -->
+  <string name="logins_biometric_prompt_autofill_message">Desbloqueie para usar senhas salvas</string>
   <!-- Button for unlocking logins on the biometric lock screen -->
   <string name="logins_biometric_unlock_button">Desbloquear</string>
   <!-- Button for leaving logins on the biometric lock screen -->
@@ -3114,6 +3156,12 @@
   <string name="saved_logins_menu_dropdown_chevron_icon_content_description_2">Menu de ordenação de senhas</string>
   <!-- Label for button to import passwords from file. -->
   <string name="passwords_import_menu_button">Importar de arquivo</string>
+  <!-- Snackbar message shown when password import finished successfully -->
+  <string name="passwords_import_snackbar_success">Importação concluída com sucesso</string>
+  <!-- Snackbar message shown when password import fails (general error, no specific reason provided) -->
+  <string name="passwords_import_snackbar_failure_general">Não foi possível importar senhas. Tente novamente.</string>
+  <!-- Snackbar message shown when password import fails when the format of the import file is not supported -->
+  <string name="passwords_import_snackbar_failure_unsupported_type">Não foi possível importar senhas. Não há suporte para o formato do arquivo.</string>
   <!--
     Email Masks
 
@@ -3286,7 +3334,7 @@
   <!-- Description for an unavailable VPN location in the location list. -->
   <string name="ip_protection_location_unavailable_description">Não disponível</string>
   <!-- Error message shown when the selected browser VPN location is unavailable. -->
-  <string name="ip_protection_location_unavailable" tools:ignore="UnusedResources">Local não disponível. Escolha outro local.</string>
+  <string name="ip_protection_location_unavailable">Local não disponível. Escolha outro local.</string>
   <!-- Snackbar (in-app pop-up notification) text shown when the previously selected browser VPN location is unavailable and the recommended location was used instead. -->
   <string name="ip_protection_location_unavailable_recommended_snackbar" tools:ignore="UnusedResources">Local de VPN selecionado não disponível. Conectado ao local recomendado.</string>
   <!-- Title for the card shown to the user when we are unable to fetch server locations -->
@@ -3359,6 +3407,8 @@
   <string name="credit_cards_delete_card_button">Excluir cartão</string>
   <!-- The text for the confirmation message of "Delete card" dialog -->
   <string name="credit_cards_delete_dialog_confirmation_2">Excluir cartão?</string>
+  <!-- Message of the confirmation dialog shown when the user deletes a saved payment card. This card is also deleted on the user's other synced devices. %s is the name of the app (for example "Firefox"). -->
+  <string name="credit_cards_delete_dialog_confirmation_3">Excluir este cartão do %s em todos os seus dispositivos sincronizados?</string>
   <!-- The text for the positive button on "Delete card" dialog -->
   <string name="credit_cards_delete_dialog_button">Excluir</string>
   <!-- The title for the "Save" menu item for saving a credit card -->
@@ -3397,6 +3447,8 @@
   <string name="automotive_authentication_setup_dialog_set_up_now">Configurar agora</string>
   <!-- Secondary button of the dialog shown on Android Automotive OS (in cars). Tapping closes the dialogue and cancels the action that triggered the dialogue. -->
   <string name="automotive_authentication_setup_dialog_cancel">Cancelar</string>
+  <!-- Title of the authentication prompt shown on Android Automotive OS (in cars) before allowing users to sign in to their account, which syncs their saved passwords and payment methods to the car -->
+  <string name="automotive_authentication_sign_in_prompt_title">Desbloqueie para entrar na conta</string>
   <!-- Title of PIN verification dialog to direct users to re-enter their device credentials to access their credit cards -->
   <string name="credit_cards_biometric_prompt_message_pin">Desbloquear dispositivo</string>
   <!-- Message displayed in biometric prompt for authentication, before allowing users to use their stored payment method information -->
@@ -3471,6 +3523,8 @@
   <string name="addresses_cancel_button">Cancelar</string>
   <!-- The title for the "Delete address" confirmation dialog -->
   <string name="addressess_confirm_dialog_message_2">Excluir este endereço?</string>
+  <!-- Message of the confirmation dialog shown when the user deletes a saved address. The address is also deleted on the user's other synced devices. %s is the name of the app (for example "Firefox"). -->
+  <string name="addresses_confirm_dialog_message_3">Excluir este endereço do %s em todos os seus dispositivos sincronizados?</string>
   <!-- The text for the positive button on "Delete address" dialog -->
   <string name="addressess_confirm_dialog_ok_button">Excluir</string>
   <!-- The text for the negative button on "Delete address" dialog -->
@@ -3539,6 +3593,8 @@
   <string name="browser_menu_remove_from_shortcuts">Remover dos atalhos</string>
   <!-- Message in delete confirmation dialog for password -->
   <string name="login_deletion_confirmation_2">Tem certeza que quer excluir esta senha?</string>
+  <!-- Message of the confirmation dialog shown when the user deletes a saved password. The password is also deleted on the user's other synced devices. %s is the name of the app (for example "Firefox"). -->
+  <string name="login_deletion_confirmation_3">Excluir esta senha do %s em todos os seus dispositivos sincronizados?</string>
   <!-- The page title for editing a saved password. -->
   <string name="edit_2">Editar senha</string>
   <!-- The page title for adding new password. -->
@@ -3573,6 +3629,8 @@
   <string name="synced_tabs_reauth">Autentique novamente.</string>
   <!-- Text displayed when user has disabled tab syncing in Firefox Sync Account -->
   <string name="synced_tabs_enable_tab_syncing">Ative a sincronização de abas.</string>
+  <!-- Message on the synced tabs page of the tabs tray, shown when the user has turned off tab syncing on this device. -->
+  <string name="synced_tabs_tab_syncing_off">A sincronização de abas está desativada</string>
   <!-- Text displayed when user has no tabs that have been synced -->
   <string name="synced_tabs_no_tabs" tools:ignore="BrandUsage">Você não tem nenhuma aba aberta no Firefox em outros dispositivos.</string>
   <!-- Text displayed in the synced tabs screen when a user is not signed in to Firefox Sync describing Synced Tabs -->
@@ -4100,6 +4158,66 @@
     <item quantity="one">%1$d rastreador bloqueado esta semana</item>
     <item quantity="other">%1$d rastreadores bloqueados esta semana</item>
   </plurals>
+  <plurals name="trackers_blocked_panel_num_trackers_blocked_last_30_days">
+    <!--
+      Text for displaying the number of trackers blocked in the last 30 days in the trackers blocked panel. Tapping it opens the protections dashboard.
+      %1$d is the number of trackers blocked in the last 30 days.
+    -->
+    <item quantity="one">%1$d rastreador bloqueado nos últimos 30 dias</item>
+    <item quantity="other">%1$d rastreadores bloqueados nos últimos 30 dias</item>
+  </plurals>
+  <!-- Protections dashboard - Header displayed next to the back arrow button. Only shown in the detailed view for a tracker category. Indicates the user can tap the arrow to go back to the dashboard. -->
+  <string name="protections_dashboard_title">Painel de proteções</string>
+  <!--
+    Protections dashboard - Category details (empty state). Message displayed no tracker domains have been recorded yet for the category the user selected.
+    %1$s is the app name (for example, "Firefox").
+  -->
+  <string name="protections_dashboard_tracker_category_no_details">O %1$s agora registra os domínios onde rastreadores são bloqueados. Eles aparecem aqui conforme você navega.</string>
+  <!--
+    Protections dashboard - Category details (empty state) for fingerprinters. Message displayed when no domains of known fingerprinters have been recorded. Domains of suspected fingerprinters are never recorded, but they are included in the number of blocked fingerprinters.
+    %1$s is the app name (for example, "Firefox").
+  -->
+  <string name="protections_dashboard_fingerprinters_no_details">O %1$s mostra aqui os domínios de fingerprinters conhecidos que ele bloqueia. Suspeitos de ser fingerprinters entram na contagem, mas seus domínios não são registrados.</string>
+  <plurals name="protections_dashboard_blocked_cross_site_cookies">
+    <!--
+      Protections dashboard - Category details. Title displayed above the list of domains where Firefox blocked cross-site tracking cookies.
+      %1$d is the number of blocked cross-site tracking cookies.
+    -->
+    <item quantity="one">Bloqueado %1$d cookie de rastreamento entre sites</item>
+    <item quantity="other">Bloqueados %1$d cookies de rastreamento entre sites</item>
+  </plurals>
+  <plurals name="protections_dashboard_blocked_social_media_trackers">
+    <!--
+      Protections dashboard - Category details. Title displayed above the list of domains where Firefox blocked social media trackers.
+      %1$d is the number of blocked social media trackers.
+    -->
+    <item quantity="one">Bloqueado %1$d rastreador de mídias sociais</item>
+    <item quantity="other">Bloqueados %1$d rastreadores de mídias sociais</item>
+  </plurals>
+  <plurals name="protections_dashboard_blocked_fingerprinters">
+    <!--
+      Protections dashboard - Category details. Title displayed above the list of domains where Firefox blocked fingerprinters.
+      %1$d is the number of blocked fingerprinters.
+    -->
+    <item quantity="one">Bloqueado %1$d fingerprinter</item>
+    <item quantity="other">Bloqueados %1$d fingerprinters</item>
+  </plurals>
+  <plurals name="protections_dashboard_blocked_tracking_content">
+    <!--
+      Protections dashboard - Category details. Title displayed above the list of domains where Firefox blocked tracking content.
+      %1$d is the number of blocked tracking content items.
+    -->
+    <item quantity="one">Bloqueado %1$d conteúdo com rastreamento</item>
+    <item quantity="other">Bloqueados %1$d conteúdos com rastreamento</item>
+  </plurals>
+  <plurals name="protections_dashboard_blocked_cryptominers">
+    <!--
+      Protections dashboard - Category details. Title displayed above the list of domains where Firefox blocked cryptominers.
+      %1$d is the number of blocked cryptominers.
+    -->
+    <item quantity="one">Bloqueado %1$d criptominerador</item>
+    <item quantity="other">Bloqueados %1$d criptomineradores</item>
+  </plurals>
   <!--
     Description text for a dialog confirming whether the user wants to delete all data for current site.
     %s is a placeholder for the base domain of website.
@@ -4124,6 +4242,8 @@
   <string name="connection_security_panel_verified_by">Homologado por %s</string>
   <!-- Content description (not visible, for screen readers etc.) for the handle used to drag the protections dashboard to the bottom of the screen and close it. -->
   <string name="tracker_protections_dashboard_close_handlebar_content_description">Fechar painel</string>
+  <!-- Button in the protections dashboard. Tapping it opens a screen where the user can confirm they want to delete all past cookies and site data. -->
+  <string name="tracker_protections_dashboard_clear_cookies_and_site_data">Limpar cookies e dados de sites</string>
   <!--
     Text for the connection security panel when the site uses a QWAC.
     %s is a placeholder for the organization for which the certificate was issued.
@@ -4617,6 +4737,29 @@
     Name of the football club shown in the Wrexham widget header, the Wrexham wallpapers section title and the title of shared match pages. Wrexham AFC is a football club from Wrexham, Wales. “Wrexham AFC” is the club’s name. Use the name the club is known by in your language, if it has one: in Welsh, “CPD Wrecsam”.
   -->
   <string name="wrexham_afc_team_name">Wrexham AFC</string>
+  <!--
+    Title of the sports widget, displayed when the user is being onboarded to the wrexham widget.
+    %1$s is the team name (for example, "Wrexham AFC")..
+  -->
+  <string name="wrex_widget_onboarding_title">Acompanhe o %1$s</string>
+  <!--
+    Body of the sports widget, displayed when the user is being onboarded to the Wrexham widget.
+    Includes results, live scores for the Wrexham AFC club.
+  -->
+  <string name="wrex_widget_onboarding_description">Receba notícias em tempo real sobre jogos e muito mais.</string>
+  <!-- Label for the button in the Wrexham sports widget. -->
+  <string name="wrex_widget_get_started">Introdução</string>
+  <!--
+    Title of the sports widget, displayed when the current season is over and there are no upcoming matches. Similar to the expression
+    "until next time" used at the end of a show, it uses playful language and the match "kick-off" reference to convey that the widget will be
+    back with matches and standings when the next season starts.
+  -->
+  <string name="wrex_widget_offboarding_title">Até a próxima</string>
+  <!--
+    Body of the sports widget, displayed when the current season is over and there are no upcoming matches. Conveys the user should come back
+    later for match information (when the next season starts).
+  -->
+  <string name="wrex_widget_offboarding_description">Volte quando tiver um novo jogo</string>
   <!-- Label shown on the sports widget scoreboard when a match is currently being played live. -->
   <string name="wrex_widget_match_live">AO VIVO</string>
   <!-- Label shown on the sports widget match status badge when the start of a match has been delayed. -->
@@ -4639,6 +4782,8 @@
   <string name="wrex_widget_wallpapers">Fundos de tela</string>
   <!-- Sports widget menu item to remove the widget from the homepage. -->
   <string name="wrex_widget_remove_widget">Remover widget</string>
+  <!-- Label shown on sports widget button to open the full calendar on the league webpage. -->
+  <string name="wrex_widget_full_calendar">Calendário completo</string>
   <!-- Title used when sharing the team's matches page from the sports widget. %1$s is the app name (for example, "Firefox") and %2$s is the team name (for example, "Wrexham AFC"). -->
   <string name="wrex_widget_share_title">%1$s - %2$s</string>
   <!-- Sports widget match status label shown at full-time (abbreviated) - indicates the match has ended, after regulation and extra time have been played -->

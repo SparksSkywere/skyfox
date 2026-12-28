@@ -34,11 +34,18 @@ from . import GECKO
 from .actions import render_actions_json
 from .files_changed import get_changed_files
 from .parameters import get_app_version, get_version
-from .util.backstop import ANDROID_PERFTEST_BACKSTOP_INDEX, BACKSTOP_INDEX, is_backstop
+from .util.ab import resolve_ab_base_builds
+from .util.backstop import (
+    ANDROID_PERFTEST_BACKSTOP_INDEX,
+    BACKSTOP_INDEX,
+    is_backstop,
+    is_expanded,
+)
 from .util.bugbug import (
     PUSH_SCHEDULES_ENV,
     SUPPORTED_PROJECTS,
     is_try_auto,
+    previous_push_schedules,
     push_rev,
     push_schedules,
     read_push_schedules_data,
@@ -443,10 +450,11 @@ def get_decision_parameters(graph_config, options):
     parameters["release_enable_partner_attribution"] = False
     parameters["release_partners"] = []
     parameters["release_partner_config"] = {}
-    parameters["release_partner_build_number"] = 1
     parameters["release_enable_emefree"] = False
     parameters["release_product"] = None
     parameters["test_manifest_loader"] = "default"
+    parameters["bugbug_confidence_threshold"] = "low"
+    parameters["bugbug_num_pushes"] = 1
     parameters["try_mode"] = None
     parameters["try_task_config"] = {}
 
@@ -512,6 +520,12 @@ def get_decision_parameters(graph_config, options):
     # Determine if this should be a backstop push.
     parameters["backstop"] = is_backstop(parameters)
 
+    # Expanded autoland pushes run the tests bugbug selects for the last 10 pushes,
+    # at a lower threshold.
+    if project == "autoland" and is_expanded(parameters):
+        parameters["bugbug_confidence_threshold"] = "very_low"
+        parameters["bugbug_num_pushes"] = 10
+
     # For the android perf tasks, run them 50% less often
     parameters["android_perftest_backstop"] = is_backstop(
         parameters,
@@ -559,6 +573,9 @@ def get_decision_parameters(graph_config, options):
             f"`mach try auto` requires bugbug, which doesn't support the "
             f"'{parameters['project']}' project. Use another selector."
         )
+
+    if parameters["try_task_config"].get("ab"):
+        resolve_ab_base_builds(parameters, graph_config)
 
     result = Parameters(**parameters)
     result.check()
@@ -643,6 +660,25 @@ def shared_bugbug_query(options):
         proc.wait()
         os.environ.pop(PUSH_SCHEDULES_ENV, None)
         shutil.rmtree(result_dir, ignore_errors=True)
+
+
+def prefetch_previous_push_schedules(parameters):
+    """Fetch bugbug's replies for the pushes before the current one, if the test
+    kinds use them, so that the processes loading the kinds share them."""
+    if (
+        create.testing
+        or parameters["test_manifest_loader"] != "bugbug"
+        or parameters["bugbug_num_pushes"] <= 1
+        or parameters["backstop"]
+        or parameters["project"] not in SUPPORTED_PROJECTS
+    ):
+        return
+
+    previous_push_schedules(
+        parameters["project"],
+        int(parameters["pushlog_id"]),
+        parameters["bugbug_num_pushes"],
+    )
 
 
 def get_try_task_config_file(options):

@@ -195,6 +195,8 @@ class CompositorBridgeParentBase : public PCompositorBridgeParent,
       EndRecordingResolver&& aResolve) = 0;
   virtual mozilla::ipc::IPCResult RecvInitialize(
       const LayersId& rootLayerTreeId) = 0;
+  virtual mozilla::ipc::IPCResult RecvInitAPZBridge(
+      Endpoint<PAPZBridgeParent>&& aEndpoint) = 0;
   virtual mozilla::ipc::IPCResult RecvWillClose() = 0;
   virtual mozilla::ipc::IPCResult RecvPause() = 0;
   virtual mozilla::ipc::IPCResult RecvResume() = 0;
@@ -260,6 +262,8 @@ class CompositorBridgeParent final : public CompositorBridgeParentBase {
 #endif
   mozilla::ipc::IPCResult RecvInitialize(
       const LayersId& aRootLayerTreeId) override;
+  mozilla::ipc::IPCResult RecvInitAPZBridge(
+      Endpoint<PAPZBridgeParent>&& aEndpoint) override;
   mozilla::ipc::IPCResult RecvWillClose() override;
   mozilla::ipc::IPCResult RecvPause() override;
   mozilla::ipc::IPCResult RecvResume() override;
@@ -353,6 +357,7 @@ class CompositorBridgeParent final : public CompositorBridgeParentBase {
                               const VsyncId& aCompositeStartId,
                               TimeStamp& aCompositeStart,
                               TimeStamp& aRenderStart, TimeStamp& aCompositeEnd,
+                              const TimeStamp& aPresentationTime = TimeStamp(),
                               wr::RendererStats* aStats = nullptr);
   void ScheduleFrameAfterSceneBuild(
       RefPtr<const wr::WebRenderPipelineInfo> aInfo);
@@ -529,9 +534,6 @@ class CompositorBridgeParent final : public CompositorBridgeParentBase {
   static void PostInsertVsyncProfilerMarker(mozilla::TimeStamp aVsyncTimestamp);
 
   widget::CompositorWidget* GetWidget() { return mWidget; }
-
-  static void SetAPZBridgeParent(const LayersId& aLayersId,
-                                 RefPtr<APZBridgeParent>&& aApzBridgeParent);
 
   already_AddRefed<PAPZParent> AllocPAPZParent(
       const LayersId& aLayersId) override;

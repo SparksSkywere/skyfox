@@ -108,13 +108,13 @@ fun TranslationOptionsDialog(
                     horizontal = FirefoxTheme.layout.space.dynamic200,
                     vertical = FirefoxTheme.layout.space.static100,
                 )
-                .defaultMinSize(minHeight = 48.dp)
+                .defaultMinSize(minHeight = FirefoxTheme.layout.size.static600)
                 .wrapContentHeight(),
         style = FirefoxTheme.typography.body1.copy(textDecoration = TextDecoration.Underline),
         color = MaterialTheme.colorScheme.tertiary,
     )
 
-    Spacer(modifier = Modifier.height(16.dp))
+    Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static200))
 }
 
 @Composable
@@ -172,12 +172,14 @@ private fun TranslationOptions(translationSwitchItem: TranslationSwitchItem) {
 private fun TranslationOptionsDialogHeader(onBackClicked: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(end = 16.dp, start = 16.dp).defaultMinSize(minHeight = 56.dp),
+        modifier =
+            Modifier.padding(end = FirefoxTheme.layout.space.static200, start = FirefoxTheme.layout.space.static200)
+                .defaultMinSize(minHeight = 56.dp),
     ) {
         IconButton(
             onClick = { onBackClicked() },
             contentDescription = stringResource(R.string.etp_back_button_content_description),
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(FirefoxTheme.layout.size.static300),
         ) {
             Icon(
                 painter = painterResource(id = iconsR.drawable.mozac_ic_back_24),
@@ -185,7 +187,7 @@ private fun TranslationOptionsDialogHeader(onBackClicked: () -> Unit) {
             )
         }
 
-        Spacer(modifier = Modifier.width(32.dp))
+        Spacer(modifier = Modifier.width(FirefoxTheme.layout.space.static400))
 
         Text(
             text = stringResource(id = R.string.translation_option_bottom_sheet_title_heading2),

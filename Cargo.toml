@@ -167,7 +167,7 @@ uniffi_pipeline = "0.32"
 # Shared across multiple application-services consumers.
 rusqlite = "0.37"
 # Shared across multiple glean consumers.
-glean = "=71.2.0"
+glean = "=72.1.1"
 
 # Explicitly specify what our profiles use.  The opt-level setting here is
 # a total fiction; see the setup of MOZ_RUST_DEFAULT_FLAGS for what the
@@ -289,6 +289,10 @@ icu_collections = { path = "third_party/rust/icu_collections" }
 icu_properties = { path = "third_party/rust/icu_properties" }
 icu_properties_data = { path = "third_party/rust/icu_properties_data" }
 
+# Locally patch webrtc-sdp to parse fingerprint hash names case-insensitively
+# (bug 2106541).
+webrtc-sdp = { path = "third_party/rust/webrtc-sdp" }
+
 # Patch autocfg to hide rustc output. Workaround for https://github.com/cuviper/autocfg/issues/30
 autocfg = { path = "third_party/rust/autocfg" }
 
@@ -313,9 +317,6 @@ uniffi_internal_macros = { path = "third_party/rust/uniffi_internal_macros" }
 
 # Patch goblin 0.7.0 to 0.8
 goblin = { path = "build/rust/goblin" }
-
-# Implement num-derive 0.5 in terms of 0.4, to stay on syn 2 (bug 2056545)
-num-derive = { path = "build/rust/num-derive" }
 
 # Implement getrandom 0.2 in terms of 0.3
 getrandom = { path = "build/rust/getrandom" }

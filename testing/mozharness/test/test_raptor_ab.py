@@ -41,7 +41,7 @@ def test_firefox_vs_custom_car(monkeypatch, tmp_path):
 
     monkeypatch.setattr(raptor_ab, "run_raptor", run_raptor)
 
-    assert raptor_ab.run_ab_profiles() == 0
+    assert raptor_ab.run_ab() == 0
     assert calls == [("firefox", "new"), ("custom-car", "base")]
     assert symbols.read_bytes() == b"firefox symbols"
     upload = tmp_path / "build" / "blobber_upload_dir"
@@ -90,7 +90,7 @@ def test_two_firefox_builds(monkeypatch, tmp_path):
         return 0
 
     monkeypatch.setattr(raptor_ab, "run_raptor", run_raptor)
-    assert raptor_ab.run_ab_profiles() == 0
+    assert raptor_ab.run_ab() == 0
     assert calls == [("base", b"base symbols"), ("new", b"new symbols")]
     assert symbols.read_bytes() == b"new symbols"
     upload = tmp_path / "build" / "blobber_upload_dir"
@@ -157,6 +157,28 @@ def test_run_without_installer_has_no_extra_option(monkeypatch):
         str(Path("scripts", "raptor_script.py")),
         "--app=firefox",
     ]
+
+
+def test_run_with_an_error(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MOZ_FETCHES_DIR", str(tmp_path))
+    monkeypatch.setenv(
+        "EXTRA_MOZHARNESS_CONFIG", json.dumps({"installer_url": "new.zip"})
+    )
+    monkeypatch.setenv(
+        "RAPTOR_AB_CONFIG",
+        json.dumps({
+            "order": ["base", "new"],
+            "runs": {
+                "base": {"browser": "firefox", "description": "b", "error": "no build"},
+                "new": {"browser": "firefox", "description": "n"},
+            },
+        }),
+    )
+    calls = []
+    monkeypatch.setattr(raptor_ab, "run_raptor", lambda run, side: calls.append(side))
+    assert raptor_ab.run_ab() == 1
+    assert calls == []
 
 
 if __name__ == "__main__":

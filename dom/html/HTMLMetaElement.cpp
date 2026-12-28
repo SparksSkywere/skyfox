@@ -51,6 +51,11 @@ void HTMLMetaElement::AfterSetAttr(int32_t aNameSpaceID, nsAtom* aName,
           ReportCSPReportOnlyMeta(*document);
         }
 
+      } else if (aName == nsGkAtoms::media) {
+        if (AttrValueIs(kNameSpaceID_None, nsGkAtoms::name,
+                        nsGkAtoms::theme_color, eIgnoreCase)) {
+          document->RecomputeThemeColor();
+        }
       } else if (aName == nsGkAtoms::name) {
         if (aOldValue) {
           MetaRemoved(*document, *aOldValue, ChangeKind::NameChange);
@@ -87,10 +92,8 @@ void HTMLMetaElement::ReportCSPReportOnlyMeta(Document& aDoc) {
     return;
   }
 
-  AutoTArray<nsString, 1> params;
-  params.AppendElement(content);
-
-  CSP_LogLocalizedStr("CSPReportOnlyMetaIgnored", params, ""_ns, u""_ns, 0, 0,
+  CSP_LogLocalizedStr("csp-report-only-meta-ignored"_ns,
+                      {{"policy"_ns, content}}, ""_ns, u""_ns, 0, 0,
                       nsIScriptError::warningFlag, "ReportOnlyMetaIgnored"_ns,
                       aDoc.InnerWindowID(), aDoc.IsInPrivateBrowsing());
 }
@@ -200,6 +203,12 @@ void HTMLMetaElement::MetaAddedOrChanged(Document& aDoc,
     }
     return aDoc.RecomputeColorScheme();
   }
+  if (aName.Equals(nsGkAtoms::theme_color, eIgnoreCase)) {
+    if (aChangeKind != ChangeKind::ContentChange) {
+      return aDoc.AddThemeColorMeta(*this);
+    }
+    return aDoc.RecomputeThemeColor();
+  }
 }
 
 void HTMLMetaElement::MetaRemoved(Document& aDoc, const nsAttrValue& aName,
@@ -208,6 +217,9 @@ void HTMLMetaElement::MetaRemoved(Document& aDoc, const nsAttrValue& aName,
              "Content change can't trigger removal");
   if (aName.Equals(nsGkAtoms::color_scheme, eIgnoreCase)) {
     return aDoc.RemoveColorSchemeMeta(*this);
+  }
+  if (aName.Equals(nsGkAtoms::theme_color, eIgnoreCase)) {
+    return aDoc.RemoveThemeColorMeta(*this);
   }
 }
 

@@ -20,8 +20,8 @@
  */
 
 /**
- * pdfjsVersion = 7.0.359
- * pdfjsBuild = 7c583ba16
+ * pdfjsVersion = 7.0.514
+ * pdfjsBuild = 1086b4080
  */
 
 ;// ./src/shared/util.js
@@ -536,9 +536,6 @@ class FeatureTest {
     input.value = "#ff000080";
     return shadow(this, "isAlphaColorInputSupported", input.value !== "#ff0000");
   }
-  static get isBackdropFilterSupported() {
-    return shadow(this, "isBackdropFilterSupported", typeof CSS !== "undefined" && CSS.supports("backdrop-filter", "blur(1px)"));
-  }
 }
 class Util {
   static get hexNums() {
@@ -826,12 +823,17 @@ if (typeof Iterator.prototype.join !== "function") {
     return [...this].join(separator);
   };
 }
-;
-;// ./src/shared/math_clamp.js
+
+;// ./src/shared/proposals.js
+function getAndDelete(map, key) {
+  const val = map.get(key);
+  map.delete(key);
+  return val;
+}
 function MathClamp(v, min, max) {
   return Math.min(Math.max(v, min), max);
 }
-;
+
 ;// ./src/display/display_utils.js
 
 
@@ -930,9 +932,9 @@ function HSLToRGB(hsl, output) {
   const h = hsl[0];
   const s = hsl[1];
   const l = hsl[2];
-  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const c = (1 - Math.abs(2 * l - 1)) * s * 255;
   const x = c * (1 - Math.abs(h / 60 % 2 - 1));
-  const m = l - c / 2;
+  const m = l * 255 - c / 2;
   switch (Math.floor(h / 60)) {
     case 0:
       output[0] = c + m;
@@ -970,55 +972,49 @@ function HSLToRGB(hsl, output) {
 function computeLuminance(x) {
   return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
 }
-function contrastRatio(hsl1, hsl2, output) {
-  HSLToRGB(hsl1, output);
-  output.map(computeLuminance);
-  const lum1 = 0.2126 * output[0] + 0.7152 * output[1] + 0.0722 * output[2];
-  HSLToRGB(hsl2, output);
-  output.map(computeLuminance);
-  const lum2 = 0.2126 * output[0] + 0.7152 * output[1] + 0.0722 * output[2];
-  return lum1 > lum2 ? (lum1 + 0.05) / (lum2 + 0.05) : (lum2 + 0.05) / (lum1 + 0.05);
+function relativeLuminance([r, g, b]) {
+  return 0.2126 * computeLuminance(r / 255) + 0.7152 * computeLuminance(g / 255) + 0.0722 * computeLuminance(b / 255);
 }
 const contrastCache = new Map();
 function findContrastColor(baseColor, fixedColor) {
   const key = baseColor[0] + baseColor[1] * 0x100 + baseColor[2] * 0x10000 + fixedColor[0] * 0x1000000 + fixedColor[1] * 0x100000000 + fixedColor[2] * 0x10000000000;
-  let cachedValue = contrastCache.get(key);
+  const cachedValue = contrastCache.get(key);
   if (cachedValue) {
     return cachedValue;
   }
-  const array = new Float32Array(9);
-  const output = array.subarray(0, 3);
-  const baseHSL = array.subarray(3, 6);
-  RGBToHSL(baseColor, baseHSL);
-  const fixedHSL = array.subarray(6, 9);
-  RGBToHSL(fixedColor, fixedHSL);
-  const isFixedColorDark = fixedHSL[2] < 0.5;
-  const minContrast = isFixedColorDark ? 12 : 4.5;
-  baseHSL[2] = isFixedColorDark ? Math.sqrt(baseHSL[2]) : 1 - Math.sqrt(1 - baseHSL[2]);
-  if (contrastRatio(baseHSL, fixedHSL, output) < minContrast) {
-    let start, end;
-    if (isFixedColorDark) {
-      start = baseHSL[2];
-      end = 1;
-    } else {
-      start = 0;
-      end = baseHSL[2];
-    }
-    const PRECISION = 0.005;
-    while (end - start > PRECISION) {
-      const mid = baseHSL[2] = (start + end) / 2;
-      if (isFixedColorDark === contrastRatio(baseHSL, fixedHSL, output) < minContrast) {
-        start = mid;
+  const fixedTerm = relativeLuminance(fixedColor) + 0.05;
+  const blackContrast = fixedTerm / 0.05;
+  const whiteContrast = 1.05 / fixedTerm;
+  const lighten = whiteContrast > blackContrast;
+  const maxContrast = Math.max(blackContrast, whiteContrast);
+  const minContrast = [12, 7].find(c => c <= maxContrast) ?? 4.5;
+  const hsl = [];
+  RGBToHSL(baseColor, hsl);
+  let lightness = lighten ? Math.sqrt(hsl[2]) : 1 - Math.sqrt(1 - hsl[2]);
+  const rgb = new Uint8ClampedArray(3);
+  const contrastAt = value => {
+    hsl[2] = value;
+    HSLToRGB(hsl, rgb);
+    const candidateTerm = relativeLuminance(rgb) + 0.05;
+    return lighten ? candidateTerm / fixedTerm : fixedTerm / candidateTerm;
+  };
+  if (contrastAt(lightness) < minContrast) {
+    let passing = lighten ? 1 : 0;
+    let failing = lightness;
+    while (Math.abs(passing - failing) > 0.005) {
+      lightness = (passing + failing) / 2;
+      if (contrastAt(lightness) >= minContrast) {
+        passing = lightness;
       } else {
-        end = mid;
+        failing = lightness;
       }
     }
-    baseHSL[2] = isFixedColorDark ? end : start;
+    hsl[2] = passing;
+    HSLToRGB(hsl, rgb);
   }
-  HSLToRGB(baseHSL, output);
-  cachedValue = Util.makeHexColor(Math.round(output[0] * 255), Math.round(output[1] * 255), Math.round(output[2] * 255));
-  contrastCache.set(key, cachedValue);
-  return cachedValue;
+  const color = Util.makeHexColor(...rgb);
+  contrastCache.set(key, color);
+  return color;
 }
 function makePathFromDrawOPS(data) {
   const path = new Path2D();
@@ -1066,7 +1062,7 @@ function yieldToEventLoop() {
   yieldChannel.port2.postMessage(null);
   return promise;
 }
-;
+
 ;// ./src/display/page_viewport.js
 
 class PageViewport {
@@ -1179,7 +1175,7 @@ class PageViewport {
     return p;
   }
 }
-;
+
 ;// ./src/display/xfa_text.js
 class XfaText {
   static textContent(xfa) {
@@ -1222,7 +1218,7 @@ class XfaText {
     return !(name === "textarea" || name === "input" || name === "option" || name === "select");
   }
 }
-;
+
 ;// ./src/display/xfa_layer.js
 
 
@@ -1491,7 +1487,7 @@ class XfaLayer {
     });
   }
 }
-;
+
 ;// ./src/display/dom_utils.js
 
 
@@ -1740,7 +1736,7 @@ function renderRichText({
   fragment.firstElementChild.classList.add("richText", className);
   container.append(fragment);
 }
-;
+
 ;// ./src/display/editor/toolbar.js
 
 class EditorToolbar {
@@ -2044,9 +2040,9 @@ class FloatingToolbar {
     this.#buttons.append(button);
   }
 }
-;
+
 ;// ./src/shared/internal_evt.js
-const INTERNAL_EVT = "cb1e4b88-db08-4b2f-854f-6dbe319cb901";
+const INTERNAL_EVT = "f582512a-f619-4d33-885e-779c7f766f4a";
 const internalOpt = Object.freeze({
   internal: INTERNAL_EVT
 });
@@ -4209,7 +4205,7 @@ class AnnotationEditorUIManager {
     (this.#missingCanvases ||= new Map()).set(annotationId, editor);
   }
 }
-;
+
 ;// ./src/display/editor/alt_text.js
 
 class AltText {
@@ -4468,7 +4464,7 @@ class AltText {
     element?.setAttribute("aria-describedby", tooltip.id);
   }
 }
-;
+
 ;// ./src/display/editor/comment.js
 
 class Comment {
@@ -4740,7 +4736,7 @@ class Comment {
     this.#deleted = false;
   }
 }
-;
+
 ;// ./src/display/output_scale.js
 class OutputScale {
   constructor() {
@@ -4787,7 +4783,7 @@ class OutputScale {
     return maxPixels;
   }
 }
-;
+
 ;// ./src/display/touch_manager.js
 
 
@@ -5077,7 +5073,7 @@ class TouchManager {
     this.#pointerDownAC = null;
   }
 }
-;
+
 ;// ./src/display/editor/editor.js
 
 
@@ -6898,7 +6894,7 @@ class FakeEditor extends AnnotationEditor {
     return this.serializeDeleted();
   }
 }
-;
+
 ;// ./src/shared/murmurhash3.js
 const SEED = 0xc3d2e1f0;
 const MASK_HIGH = 0xffff0000;
@@ -6991,7 +6987,7 @@ class MurmurHash3_64 {
     return (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0");
   }
 }
-;
+
 ;// ./src/display/annotation_storage.js
 
 
@@ -7243,7 +7239,7 @@ class PrintAnnotationStorage extends AnnotationStorage {
     });
   }
 }
-;
+
 ;// ./src/display/api_utils.js
 
 function deprecated(details) {
@@ -7350,8 +7346,9 @@ class StatTimer {
     return this.times.map(t => `${t.name.padEnd(longest)} ${t.end - t.start}ms\n`).join("");
   }
 }
-;
+
 ;// ./src/shared/message_handler.js
+
 
 const CallbackKind = {
   DATA: 1,
@@ -7422,11 +7419,10 @@ class MessageHandler {
         callbackId,
         callback
       } = data;
-      const capability = this.#callbackCapabilities.get(callbackId);
+      const capability = getAndDelete(this.#callbackCapabilities, callbackId);
       if (!capability) {
         throw new Error(`Cannot resolve callback ${callbackId}`);
       }
-      this.#callbackCapabilities.delete(callbackId);
       if (callback === CallbackKind.DATA) {
         capability.resolve(data.data);
       } else if (callback === CallbackKind.ERROR) {
@@ -7757,7 +7753,7 @@ class MessageHandler {
     this.#messageAC = null;
   }
 }
-;
+
 ;// ./src/display/canvas_dependency_tracker.js
 
 
@@ -8531,7 +8527,7 @@ function createCanvasTrackers(canvas, operationsCount, {
     imagesTracker: recordImages ? new CanvasImagesTracker(canvas) : null
   };
 }
-;
+
 ;// ./src/shared/image_utils.js
 /* unused harmony import specifier */ var image_utils_ImageKind;
 /* unused harmony import specifier */ var image_utils_FeatureTest;
@@ -8645,7 +8641,7 @@ function grayToRGBA(src, dest) {
     }
   }
 }
-;
+
 ;// ./src/display/webgpu.js
 
 const MESH_WGSL = `
@@ -8847,7 +8843,7 @@ function drawMeshWithGPU(vertexCount, context, backgroundColor, paddedWidth, pad
   uniformBuffer.destroy();
   return offscreen.transferToImageBitmap();
 }
-;
+
 ;// ./src/display/pattern_helper.js
 
 
@@ -9489,7 +9485,7 @@ class TilingPattern {
     return pattern;
   }
 }
-;
+
 ;// ./src/display/canvas.js
 
 
@@ -11218,11 +11214,7 @@ class CanvasGraphics {
       ctx.transform(...current.textMatrix);
     }
     ctx.translate(current.x, current.y + current.textRise);
-    if (fontDirection > 0) {
-      ctx.scale(textHScale, -1);
-    } else {
-      ctx.scale(textHScale, 1);
-    }
+    ctx.scale(textHScale, fontDirection > 0 ? -1 : 1);
     let patternFillTransform, patternStrokeTransform;
     const fillStrokeMode = current.textRenderingMode & TextRenderingMode.FILL_STROKE_MASK;
     const needsFill = fillStrokeMode === TextRenderingMode.FILL || fillStrokeMode === TextRenderingMode.FILL_STROKE;
@@ -12291,7 +12283,7 @@ for (const op in OPS) {
     CanvasGraphics.prototype[OPS[op]] = CanvasGraphics.prototype[op];
   }
 }
-;
+
 ;// ./src/display/canvas_factory.js
 
 class BaseCanvasFactory {
@@ -12346,7 +12338,7 @@ class BaseCanvasFactory {
     unreachable("Abstract method `_createCanvas` called.");
   }
 }
-;
+
 ;// ./src/display/dom_canvas_factory.js
 
 class DOMCanvasFactory extends BaseCanvasFactory {
@@ -12366,7 +12358,7 @@ class DOMCanvasFactory extends BaseCanvasFactory {
     return canvas;
   }
 }
-;
+
 ;// ./src/display/filter_factory.js
 
 class BaseFilterFactory {
@@ -12394,12 +12386,12 @@ class BaseFilterFactory {
   addSelectionFilter() {
     return "none";
   }
-  createSelectionStyle(pageColors = null) {
-    return null;
+  getSelectionFilter(pageColors = null) {
+    return "none";
   }
   destroy(keepHCM = false) {}
 }
-;
+
 ;// ./src/display/dom_filter_factory.js
 
 
@@ -12554,15 +12546,11 @@ class DOMFilterFactory extends BaseFilterFactory {
   addSelectionFilter() {
     return this.addHighlightHCMFilter("selection_default", "black", "white", "HighlightText", "Highlight");
   }
-  createSelectionStyle(pageColors = null) {
-    const filter = pageColors ? this.addSelectionHCMFilter(pageColors.foreground, pageColors.background) : this.addSelectionFilter();
-    if (filter === "none" || !FeatureTest.platform.isFirefox) {
-      return null;
+  getSelectionFilter(pageColors = null) {
+    if (!FeatureTest.platform.isFirefox || !FeatureTest.isCanvasFilterSupported) {
+      return "none";
     }
-    return {
-      "backdrop-filter": filter,
-      "background-color": "transparent"
-    };
+    return pageColors ? this.addSelectionHCMFilter(pageColors.foreground, pageColors.background) : this.addSelectionFilter();
   }
   addAlphaFilter(map) {
     let value = this.#cache.get(map);
@@ -12766,7 +12754,7 @@ class DOMFilterFactory extends BaseFilterFactory {
 function blend(fg, bg, alpha) {
   return Math.round(alpha * fg + (1 - alpha) * bg);
 }
-;
+
 ;// ./src/shared/css_utils.js
 const CONTROL_CHAR_REGEXP = /\p{Cc}/u;
 function isCSSString(str) {
@@ -12795,7 +12783,7 @@ function serializeFontFamily(fontFamily) {
   const escaped = fontFamily.replaceAll(/["\\\p{Cc}]/gu, char => char === `"` || char === "\\" ? `\\${char}` : `\\${char.codePointAt(0).toString(16)} `);
   return `"${escaped}"`;
 }
-;
+
 ;// ./src/display/font_loader.js
 
 
@@ -13151,7 +13139,7 @@ class FontFaceObject {
     return this.#fontData.systemFontInfo;
   }
 }
-;
+
 ;// ./src/display/worker_options.js
 class GlobalWorkerOptions {
   static #port = null;
@@ -13195,7 +13183,7 @@ class GlobalWorkerOptions {
     this.#src = val;
   }
 }
-;
+
 ;// ./src/display/metadata.js
 class Metadata {
   #map;
@@ -13217,7 +13205,7 @@ class Metadata {
     return this.#map.entries();
   }
 }
-;
+
 ;// ./src/shared/obj_bin_transform_utils.js
 
 class CSS_FONT_INFO {
@@ -13251,7 +13239,7 @@ class InfoUtils {
     return shadow(this, "encoder", new TextEncoder());
   }
 }
-;
+
 ;// ./src/display/obj_bin_transform_display.js
 
 
@@ -13520,7 +13508,7 @@ class FontPathInfo {
     return new Float16Array(this.#buffer);
   }
 }
-;
+
 ;// ./src/display/pdf_objects.js
 
 const INITIAL_DATA = Symbol("INITIAL_DATA");
@@ -13587,7 +13575,7 @@ class PDFObjects {
     }
   }
 }
-;
+
 ;// ./src/display/object_handler.js
 
 
@@ -13674,7 +13662,7 @@ class ObjectHandler {
     }
   }
 }
-;
+
 ;// ./src/display/optional_content_config.js
 
 
@@ -13975,7 +13963,7 @@ class OptionalContentConfig {
     return new OptionalContentConfig(data, renderingIntent, groupState);
   }
 }
-;
+
 ;// ./src/display/pages_mapper.js
 
 
@@ -14235,7 +14223,7 @@ class PagesMapper {
     return this.#pageNumberToId?.subarray(0, this.pagesNumber);
   }
 }
-;
+
 ;// ./src/shared/base_pdf_stream.js
 
 class BasePDFStream {
@@ -14323,7 +14311,7 @@ class BasePDFStreamRangeReader {
     unreachable("Abstract method `cancel` called");
   }
 }
-;
+
 ;// ./src/display/transport_stream.js
 
 
@@ -14536,7 +14524,7 @@ class PDFDataTransportStreamRangeReader extends BasePDFStreamRangeReader {
     this.onDone?.();
   }
 }
-;
+
 ;// ./src/display/renderer_worker_proxy.js
 
 
@@ -14873,7 +14861,7 @@ class RendererWorker {
         terminateEarly("TypedArray transfer test failed.");
         return;
       }
-      const apiVersion = "7.0.359";
+      const apiVersion = "7.0.514";
       if (apiVersion !== data.workerVersion) {
         terminateEarly(`The API version "${apiVersion}" does not match the Worker version "${data.workerVersion}".`);
         return;
@@ -15049,7 +15037,7 @@ class RendererWorker {
     });
   }
 }
-;
+
 ;// ./src/display/text_layer.js
 
 
@@ -15071,6 +15059,7 @@ class TextLayer {
   #fonts = new Map();
   #imagesHandler = null;
   #lang = null;
+  #lastTextDiv = null;
   #hasTextLayerFonts = false;
   #ownerDocument;
   #pageHeight = 0;
@@ -15376,11 +15365,10 @@ class TextLayer {
         divStyle.transform = `matrix(${a * sx},${b * sx},${c * sy},${d * sy},0,0)`;
       }
       this.#container.append(textDiv);
+      this.#lastTextDiv = textDiv;
     }
     if (geom.hasEOL) {
-      const br = this.#ownerDocument.createElement("br");
-      br.setAttribute("role", "presentation");
-      this.#container.append(br);
+      this.#lastTextDiv?.firstChild.appendData("\n");
     }
   }
   #getWidthScale(text, fontFamily, fontSize, targetWidth, fontAdvance) {
@@ -15497,7 +15485,7 @@ class TextLayer {
     return ratio;
   }
 }
-;
+
 ;// ./src/display/api.js
 
 
@@ -15606,7 +15594,7 @@ function getDocument(src = {}) {
   }
   const docParams = {
     docId,
-    apiVersion: "7.0.359",
+    apiVersion: "7.0.514",
     data,
     password,
     disableAutoFetch,
@@ -17318,8 +17306,8 @@ class InternalRenderTask {
     }
   }
 }
-const version = "7.0.359";
-const build = "7c583ba16";
+const version = "7.0.514";
+const build = "1086b4080";
 
 ;// ./src/display/editor/color_picker.js
 
@@ -17644,7 +17632,7 @@ class BasicColorPicker {
   }
   hideDropdown() {}
 }
-;
+
 ;// ./src/shared/scripting_utils.js
 
 function makeColorComp(n) {
@@ -17706,6 +17694,18 @@ class ColorConverters {
 }
 const DateFormats = (/* unused pure expression or super */ null && (["m/d", "m/d/yy", "mm/dd/yy", "mm/yy", "d-mmm", "d-mmm-yy", "dd-mmm-yy", "yy-mm-dd", "mmm-yy", "mmmm-yy", "mmm d, yyyy", "mmmm d, yyyy", "m/d/yy h:MM tt", "m/d/yy HH:MM"]));
 const TimeFormats = (/* unused pure expression or super */ null && (["HH:MM", "h:MM tt", "HH:MM:ss", "h:MM:ss tt"]));
+function getOptionIndices(exportValues, values, preferred = []) {
+  const remaining = [].concat(values ?? []);
+  const indices = new Set();
+  for (const i of [...preferred, ...exportValues.keys()]) {
+    const j = remaining.indexOf(exportValues[i]);
+    if (j !== -1 && !indices.has(i)) {
+      remaining.splice(j, 1);
+      indices.add(i);
+    }
+  }
+  return [...indices].sort((a, b) => a - b);
+}
 
 ;// ./src/display/svg_factory.js
 
@@ -17739,7 +17739,7 @@ class DOMSVGFactory extends BaseSVGFactory {
     return document.createElementNS(SVG_NS, type);
   }
 }
-;
+
 ;// ./src/display/annotation_layer.js
 
 
@@ -18814,7 +18814,8 @@ class LinkAnnotationElement extends AnnotationElement {
             {
               const value = field.defaultValue || "";
               storage.setValue(id, {
-                value
+                value,
+                indices: undefined
               });
               break;
             }
@@ -19528,9 +19529,6 @@ class ChoiceWidgetAnnotationElement extends WidgetAnnotationElement {
     this.container.classList.add("choiceWidgetAnnotation");
     const storage = this.annotationStorage;
     const id = this.data.id;
-    const storedData = storage.getValue(id, {
-      value: this.data.fieldValue
-    });
     const selectElement = document.createElement("select");
     GetElementsByNameSet.add(selectElement);
     selectElement.setAttribute("data-element-id", id);
@@ -19538,18 +19536,27 @@ class ChoiceWidgetAnnotationElement extends WidgetAnnotationElement {
     this._setRequired(selectElement, this.data.required);
     selectElement.name = this.data.fieldName;
     selectElement.tabIndex = 0;
-    let addAnEmptyEntry = this.data.combo && this.data.options.length > 0;
     if (!this.data.combo) {
       selectElement.size = this.data.options.length;
       if (this.data.multiSelect) {
         selectElement.multiple = true;
       }
     }
-    selectElement.addEventListener("resetform", event => {
-      const defaultValue = this.data.defaultFieldValue;
-      for (const option of selectElement.options) {
-        option.selected = option.value === defaultValue;
+    const getOptions = () => Array.prototype.filter.call(selectElement.options, o => !o.hidden);
+    const getIndices = () => getOptions().flatMap((option, i) => option.selected ? i : []);
+    const selectIndices = indices => {
+      const set = new Set(indices);
+      for (const [i, option] of getOptions().entries()) {
+        option.selected = set.has(i);
       }
+      return indices;
+    };
+    const selectValues = (values, preferred = getIndices()) => {
+      const exportValues = getOptions().map(o => o.value);
+      return selectIndices(getOptionIndices(exportValues, values, preferred));
+    };
+    selectElement.addEventListener("resetform", () => {
+      selectValues(this.data.defaultFieldValue, []);
     });
     const fixDisplayValue = (option, value) => {
       const newValue = value.replaceAll(" ", "\u00A0");
@@ -19562,14 +19569,12 @@ class ChoiceWidgetAnnotationElement extends WidgetAnnotationElement {
       const optionElement = document.createElement("option");
       fixDisplayValue(optionElement, option.displayValue);
       optionElement.value = option.exportValue;
-      if (storedData.value.includes(option.exportValue)) {
-        optionElement.setAttribute("selected", true);
-        addAnEmptyEntry = false;
-      }
       selectElement.append(optionElement);
     }
+    const stored = storage.getRawValue(id);
+    const selected = stored?.value === undefined ? selectIndices(this.data.selectedIndices) : selectValues(stored.value, stored.indices ?? []);
     let removeEmptyEntry = null;
-    if (addAnEmptyEntry) {
+    if (this.data.combo && this.data.options.length > 0 && !selected.length) {
       const noneOptionElement = document.createElement("option");
       noneOptionElement.value = " ";
       noneOptionElement.setAttribute("hidden", true);
@@ -19594,6 +19599,16 @@ class ChoiceWidgetAnnotationElement extends WidgetAnnotationElement {
       return Array.prototype.filter.call(options, option => option.selected).map(option => option[name]);
     };
     let selectedValues = getValue(false);
+    const storeSelection = (data = null) => {
+      const entry = {
+        value: getValue(true),
+        indices: getIndices(),
+        ...data
+      };
+      storage.setValue(id, entry);
+      selectedValues = getValue(false);
+      return entry;
+    };
     const getItems = event => {
       const options = event.target.options;
       return Array.prototype.map.call(options, option => ({
@@ -19606,15 +19621,8 @@ class ChoiceWidgetAnnotationElement extends WidgetAnnotationElement {
         const actions = {
           value(event) {
             removeEmptyEntry?.();
-            const value = event.detail.value;
-            const values = new Set(Array.isArray(value) ? value : [value]);
-            for (const option of selectElement.options) {
-              option.selected = values.has(option.value);
-            }
-            storage.setValue(id, {
-              value: getValue(true)
-            });
-            selectedValues = getValue(false);
+            selectValues(event.detail.value);
+            storeSelection();
           },
           multipleSelection(event) {
             selectElement.multiple = true;
@@ -19630,21 +19638,18 @@ class ChoiceWidgetAnnotationElement extends WidgetAnnotationElement {
                 options[0].selected = true;
               }
             }
-            storage.setValue(id, {
-              value: getValue(true),
+            storeSelection({
               items: getItems(event)
             });
-            selectedValues = getValue(false);
           },
           clear(event) {
             while (selectElement.length !== 0) {
               selectElement.remove(0);
             }
-            storage.setValue(id, {
+            storeSelection({
               value: null,
               items: []
             });
-            selectedValues = getValue(false);
           },
           insert(event) {
             const {
@@ -19661,11 +19666,9 @@ class ChoiceWidgetAnnotationElement extends WidgetAnnotationElement {
             } else {
               selectElement.append(optionElement);
             }
-            storage.setValue(id, {
-              value: getValue(true),
+            storeSelection({
               items: getItems(event)
             });
-            selectedValues = getValue(false);
           },
           items(event) {
             const {
@@ -19687,21 +19690,13 @@ class ChoiceWidgetAnnotationElement extends WidgetAnnotationElement {
             if (selectElement.options.length > 0) {
               selectElement.options[0].selected = true;
             }
-            storage.setValue(id, {
-              value: getValue(true),
+            storeSelection({
               items: getItems(event)
             });
-            selectedValues = getValue(false);
           },
           indices(event) {
-            const indices = new Set(event.detail.indices);
-            for (const option of event.target.options) {
-              option.selected = indices.has(option.index);
-            }
-            storage.setValue(id, {
-              value: getValue(true)
-            });
-            selectedValues = getValue(false);
+            selectIndices(event.detail.indices);
+            storeSelection();
           },
           editable(event) {
             event.target.disabled = !event.detail.editable;
@@ -19710,18 +19705,19 @@ class ChoiceWidgetAnnotationElement extends WidgetAnnotationElement {
         this._dispatchEventFromSandbox(actions, jsEvent);
       });
       selectElement.addEventListener("input", event => {
-        const exportValue = getValue(true);
-        const change = getValue(false);
-        storage.setValue(id, {
-          value: exportValue
-        });
+        const value = selectedValues;
+        const {
+          value: changeEx,
+          indices: changeIndices
+        } = storeSelection();
         event.preventDefault();
         this._dispatchDOMEventInSandbox({
           id,
           name: "Keystroke",
-          value: selectedValues,
-          change,
-          changeEx: exportValue,
+          value,
+          change: selectedValues,
+          changeEx,
+          changeIndices,
           willCommit: false,
           commitKey: 1,
           keyDown: false
@@ -19729,11 +19725,7 @@ class ChoiceWidgetAnnotationElement extends WidgetAnnotationElement {
       });
       this._setEventListeners(selectElement, null, [["focus", "Focus"], ["blur", "Blur"], ["mousedown", "Mouse Down"], ["mouseenter", "Mouse Enter"], ["mouseleave", "Mouse Exit"], ["mouseup", "Mouse Up"], ["input", "Action"], ["input", "Validate"]], event => event.target.value);
     } else {
-      selectElement.addEventListener("input", function (event) {
-        storage.setValue(id, {
-          value: getValue(true)
-        });
-      });
+      selectElement.addEventListener("input", () => storeSelection());
     }
     if (this.data.combo) {
       this._setTextStyle(selectElement);
@@ -21403,7 +21395,7 @@ class AnnotationLayer {
     }));
   }
 }
-;
+
 ;// ./src/display/editor/freetext.js
 
 
@@ -22049,7 +22041,7 @@ class FreeTextEditor extends AnnotationEditor {
     annotation.resetEdited();
   }
 }
-;
+
 ;// ./src/display/editor/draw.js
 
 
@@ -22940,7 +22932,7 @@ class DrawingEditor extends AnnotationEditor {
     return false;
   }
 }
-;
+
 ;// ./src/display/editor/drawers/outline.js
 
 class Outline {
@@ -23050,7 +23042,7 @@ class Outline {
     return dest;
   }
 }
-;
+
 ;// ./src/display/editor/drawers/freedraw.js
 
 
@@ -23424,7 +23416,7 @@ class FreeDrawOutline extends Outline {
     return outliner.getOutlines();
   }
 }
-;
+
 ;// ./src/display/editor/drawers/highlight.js
 
 
@@ -23858,7 +23850,7 @@ class FreeHighlightOutline extends FreeDrawOutline {
     };
   }
 }
-;
+
 ;// ./src/display/editor/highlight.js
 
 
@@ -24333,7 +24325,7 @@ class HighlightEditor extends DrawingEditor {
     return null;
   }
 }
-;
+
 ;// ./src/display/editor/drawers/input_smoother.js
 class InputSmoother {
   static #HALF_WINDOW = 10;
@@ -24436,7 +24428,7 @@ class InputSmoother {
     }
   }
 }
-;
+
 ;// ./src/display/editor/drawers/inkdraw.js
 
 
@@ -25110,7 +25102,7 @@ class InkDrawOutline extends Outline {
     };
   }
 }
-;
+
 ;// ./src/display/editor/ink.js
 
 
@@ -25371,7 +25363,7 @@ class InkEditor extends DrawingEditor {
     return null;
   }
 }
-;
+
 ;// ./src/display/editor/drawers/contour.js
 
 class ContourDrawOutline extends InkDrawOutline {
@@ -25383,7 +25375,7 @@ class ContourDrawOutline extends InkDrawOutline {
     return path;
   }
 }
-;
+
 ;// ./src/display/editor/drawers/signaturedraw.js
 
 
@@ -25997,7 +25989,7 @@ class SignatureExtractor {
     }
   }
 }
-;
+
 ;// ./src/display/editor/signature.js
 
 
@@ -26384,7 +26376,7 @@ class SignatureEditor extends DrawingEditor {
     return editor;
   }
 }
-;
+
 ;// ./src/display/editor/stamp.js
 
 
@@ -27083,7 +27075,7 @@ class StampEditor extends AnnotationEditor {
     return null;
   }
 }
-;
+
 ;// ./src/display/editor/annotation_editor_layer.js
 
 
@@ -27827,10 +27819,20 @@ class AnnotationEditorLayer {
     return this.#uiManager.viewParameters.realScale;
   }
 }
-;
+
 ;// ./src/display/draw_layer.js
 
 
+
+const SELECTION_TILE_SIZE = 256;
+function getRelativeRect(rect, page) {
+  return {
+    x: (rect.x - page.x) / page.width,
+    y: (rect.y - page.y) / page.height,
+    width: rect.width / page.width,
+    height: rect.height / page.height
+  };
+}
 function compareTextLayers(a, b) {
   if (a === b) {
     return 0;
@@ -27885,14 +27887,15 @@ class DrawLayer {
   #filterFactory = null;
   #pageColors = null;
   #textLayerObserver = null;
+  #selection = null;
   #toUpdate = new Map();
   static #id = 0;
   static #selectionId = 0;
   static #selectionChangeAC = null;
   static #selections = new Set();
+  static #selectionObserver = null;
   static #isSelecting = false;
-  static #textLayerSet = new Set();
-  static #textLayers = new WeakMap();
+  static #textLayers = new Map();
   constructor({
     filterFactory = null,
     pageColors = null,
@@ -27903,15 +27906,11 @@ class DrawLayer {
     this.#filterFactory = filterFactory;
     this.#pageColors = pageColors;
     if (textLayer) {
-      const previousData = DrawLayer.#textLayers.get(textLayer);
-      if (previousData?.selectionDiv) {
-        previousData.selectionDiv.remove();
-        DrawLayer.#selections.delete(previousData.selectionDiv);
+      const previous = DrawLayer.#textLayers.get(textLayer);
+      if (previous) {
+        previous.#clearSelection();
       }
-      DrawLayer.#textLayers.set(textLayer, {
-        drawLayer: this
-      });
-      DrawLayer.#textLayerSet.add(textLayer);
+      DrawLayer.#textLayers.set(textLayer, this);
       this.#textLayer = textLayer;
       this.#textLayerObserver = new MutationObserver(records => {
         if (!this.#parent || !this.#textLayer?.isConnected || !DrawLayer.#hasSelection()) {
@@ -27958,52 +27957,73 @@ class DrawLayer {
     }
   }
   setParent(parent) {
-    if (!this.#parent) {
-      this.#parent = parent;
-      if (this.#textLayer?.isConnected && DrawLayer.#hasSelection()) {
-        DrawLayer.#selectionChange();
-      }
+    const previousParent = this.#parent;
+    if (previousParent === parent) {
       return;
     }
-    if (this.#parent !== parent) {
-      if (this.#mapping.size > 0) {
-        for (const root of this.#mapping.values()) {
-          root.remove();
-          parent.append(root);
-        }
-      }
-      this.#parent = parent;
+    this.#parent = parent;
+    for (const root of this.#mapping.values()) {
+      parent.append(root);
+    }
+    if (previousParent) {
+      this.refreshSelection();
+    } else if (this.#textLayer?.isConnected && DrawLayer.#hasSelection()) {
+      DrawLayer.#selectionChange();
     }
   }
-  static #cleanupTextLayerSelection(textLayer) {
-    const textLayerData = this.#textLayers.get(textLayer);
-    if (!textLayerData?.selectionDiv) {
+  #clearSelection() {
+    if (!this.#selection) {
       return;
     }
-    textLayerData.selectionDiv.remove();
-    this.#selections.delete(textLayerData.selectionDiv);
-    textLayerData.selectionDiv = null;
-    textLayerData.path = null;
+    const {
+      div,
+      copies
+    } = this.#selection;
+    div.remove();
+    DrawLayer.#selectionObserver?.unobserve(div);
+    DrawLayer.#releaseCopies(copies);
+    this.#selection = null;
+    DrawLayer.#selections.delete(this);
+  }
+  static #releaseCopies(copies) {
+    for (const {
+      canvas
+    } of copies?.values() ?? []) {
+      canvas.remove();
+      canvas.width = canvas.height = 0;
+    }
+  }
+  static #onSelectionVisibility(entries) {
+    const visibility = new Map(entries.map(({
+      target,
+      isIntersecting
+    }) => [target, isIntersecting]));
+    for (const drawLayer of this.#selections) {
+      const selection = drawLayer.#selection;
+      const visible = visibility.get(selection.div) ?? selection.visible;
+      if (visible !== selection.visible) {
+        selection.visible = visible;
+        drawLayer.refreshSelection();
+      }
+    }
   }
   static #hasSelection() {
     const selection = document.getSelection();
     return !!selection && !selection.isCollapsed;
   }
   static #getOrderedTextLayers() {
-    return this.#textLayerSet.keys().filter(textLayer => textLayer.isConnected).toArray().sort(compareTextLayers);
+    return this.#textLayers.keys().filter(textLayer => textLayer.isConnected).toArray().sort(compareTextLayers);
   }
   static #selectionChange() {
     const selection = document.getSelection();
     if (!selection || selection.isCollapsed) {
-      for (const root of this.#selections) {
-        root.remove();
+      for (const drawLayer of this.#selections) {
+        drawLayer.#clearSelection();
       }
-      this.#selections.clear();
       return;
     }
-    const rotators = new WeakMap();
-    const orderedTextLayers = this.#getOrderedTextLayers();
-    const ranges = [];
+    let orderedTextLayers;
+    const rangesByLayer = new Map();
     for (let i = 0, ii = selection.rangeCount; i < ii; i++) {
       const range = selection.getRangeAt(i);
       if (range.collapsed) {
@@ -28050,22 +28070,24 @@ class DrawLayer {
           }
         }
       }
+      if (startTextLayer && startTextLayer === endTextLayer) {
+        rangesByLayer.getOrInsertComputed(startTextLayer, makeArr).push(range);
+        continue;
+      }
+      orderedTextLayers ??= this.#getOrderedTextLayers();
       const activeTextLayers = orderedTextLayers.filter(textLayer => range.intersectsNode(textLayer));
       if (activeTextLayers.length === 0) {
         continue;
       }
-      let boundarySubstituted = false;
       if (!startTextLayer) {
         startTextLayer = activeTextLayers[0];
         startContainer = startTextLayer;
         startOffset = 0;
-        boundarySubstituted = true;
       }
       if (!endTextLayer) {
         endTextLayer = activeTextLayers.at(-1);
         endContainer = endTextLayer;
         endOffset = endTextLayer.childNodes.length;
-        boundarySubstituted = true;
       }
       if (endContainer.nodeType === Node.ELEMENT_NODE) {
         if (endContainer.classList.contains("endOfContent")) {
@@ -28091,10 +28113,6 @@ class DrawLayer {
         }
         startContainer = normalizedStart.container;
         startOffset = normalizedStart.offset;
-      }
-      if (startTextLayer === endTextLayer && !boundarySubstituted && activeTextLayers.includes(startTextLayer)) {
-        ranges.push([range, startTextLayer]);
-        continue;
       }
       for (const textLayer of activeTextLayers) {
         const firstNode = textLayer.firstChild;
@@ -28125,89 +28143,188 @@ class DrawLayer {
           }
         }
         if (!subRange.collapsed) {
-          ranges.push([subRange, textLayer]);
+          rangesByLayer.getOrInsertComputed(textLayer, makeArr).push(subRange);
         }
       }
     }
-    const selectedTextLayers = new Set(ranges.map(range => range[1]));
-    for (const textLayer of this.#textLayerSet) {
-      if (!selectedTextLayers.has(textLayer)) {
-        this.#cleanupTextLayerSelection(textLayer);
+    for (const drawLayer of this.#selections) {
+      if (!rangesByLayer.has(drawLayer.#textLayer)) {
+        drawLayer.#clearSelection();
       }
     }
-    for (const [range, textLayer] of ranges) {
-      const textLayerData = DrawLayer.#textLayers.get(textLayer);
-      if (!textLayerData) {
+    for (const [textLayer, ranges] of rangesByLayer) {
+      const drawLayer = this.#textLayers.get(textLayer);
+      if (!drawLayer || !drawLayer.#parent) {
         continue;
       }
-      let rotator = rotators.get(textLayer);
-      if (!rotator) {
-        const clientRect = textLayer.getBoundingClientRect();
-        rotator = (x, y, w, h) => ({
-          x: (x - clientRect.x) / clientRect.width,
-          y: (y - clientRect.y) / clientRect.height,
-          width: w / clientRect.width,
-          height: h / clientRect.height
-        });
-        rotators.set(textLayer, rotator);
-      }
+      const clientRect = textLayer.getBoundingClientRect();
       const boxes = [];
-      for (let {
-        x,
-        y,
-        width,
-        height
-      } of range.getClientRects()) {
-        if (width === 0 || height === 0) {
-          continue;
+      for (const range of ranges) {
+        for (const rect of range.getClientRects()) {
+          if (rect.width === 0 || rect.height === 0 || rect.width === clientRect.width && rect.height === clientRect.height) {
+            continue;
+          }
+          boxes.push(getRelativeRect(rect, clientRect));
         }
-        ({
-          x,
-          y,
-          width,
-          height
-        } = rotator(x, y, width, height));
-        if (width === 1 && height === 1) {
-          continue;
-        }
-        boxes.push(`M${x} ${y} h${width} v${height} h-${width} Z`);
       }
       if (boxes.length === 0) {
         continue;
       }
-      const drawLayer = textLayerData.drawLayer;
-      let div = textLayerData.selectionDiv;
-      let path = textLayerData.path;
-      if (!div) {
+      let overlay = drawLayer.#selection;
+      if (!overlay) {
         const clipPathId = `clip_selection_${DrawLayer.#selectionId++}`;
-        div = document.createElement("div");
+        const div = document.createElement("div");
         div.className = "selection";
         div.style.clipPath = `url(#${clipPathId})`;
-        const selectionStyle = drawLayer.#filterFactory?.createSelectionStyle(drawLayer.#pageColors);
-        if (selectionStyle) {
-          for (const [name, value] of Object.entries(selectionStyle)) {
-            div.style.setProperty(name, value);
-          }
-        }
+        div.ariaHidden = true;
         const svg = DrawLayer._svgFactory.create(1, 1, true);
-        svg.setAttribute("aria-hidden", "true");
         svg.setAttribute("width", "100%");
         svg.setAttribute("height", "100%");
         const clipPath = DrawLayer._svgFactory.createElement("clipPath");
         clipPath.setAttribute("id", clipPathId);
         clipPath.setAttribute("clipPathUnits", "objectBoundingBox");
-        path = DrawLayer._svgFactory.createElement("path");
+        const path = DrawLayer._svgFactory.createElement("path");
         clipPath.append(path);
         svg.append(clipPath);
         div.append(svg);
-        textLayerData.path = path;
-        textLayerData.selectionDiv = div;
+        const filter = drawLayer.#filterFactory?.getSelectionFilter(drawLayer.#pageColors) ?? "none";
+        const copies = filter === "none" ? null : new Map();
+        const {
+          top,
+          right,
+          bottom,
+          left
+        } = clientRect;
+        const visible = bottom > 0 && right > 0 && top < window.innerHeight && left < window.innerWidth;
+        overlay = drawLayer.#selection = {
+          div,
+          path,
+          boxes,
+          filter,
+          copies,
+          visible
+        };
+        this.#selections.add(drawLayer);
+        if (copies) {
+          this.#selectionObserver ||= new IntersectionObserver(this.#onSelectionVisibility.bind(this));
+          this.#selectionObserver.observe(div);
+        }
+        drawLayer.refreshSelection();
+      } else {
+        overlay.boxes = boxes;
+        drawLayer.#filterSelectedTiles();
       }
-      if (drawLayer.#parent && div.parentNode !== drawLayer.#parent) {
-        drawLayer.#parent.append(div);
-        this.#selections.add(div);
+      overlay.path.setAttribute("d", boxes.map(({
+        x,
+        y,
+        width,
+        height
+      }) => `M${x} ${y} h${width} v${height} h-${width} Z`).join(" "));
+    }
+  }
+  refreshSelection(updatedCanvas = null) {
+    const selection = this.#selection;
+    if (!selection) {
+      return;
+    }
+    const parent = this.#parent;
+    const {
+      div,
+      copies: oldCopies
+    } = selection;
+    if (div.parentNode !== parent) {
+      parent.insertBefore(div, parent.querySelector(":scope > :not(canvas)"));
+    }
+    if (!oldCopies) {
+      return;
+    }
+    const copies = selection.copies = new Map();
+    if (selection.visible) {
+      const parentRect = parent.getBoundingClientRect();
+      for (const source of parent.querySelectorAll(":scope > canvas")) {
+        const {
+          width,
+          height
+        } = source;
+        let copy = oldCopies.get(source);
+        if (copy?.canvas.width === width && copy.canvas.height === height) {
+          oldCopies.delete(source);
+          if (source === updatedCanvas) {
+            copy.drawn = null;
+          }
+        } else {
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          copy = {
+            canvas,
+            drawn: null
+          };
+        }
+        copy.area = getComputedStyle(source).transform === "none" ? getRelativeRect(source.getBoundingClientRect(), parentRect) : null;
+        copies.set(source, copy);
+        const {
+          canvas
+        } = copy;
+        canvas.className = source.className;
+        canvas.style.cssText = source.style.cssText;
+        div.append(canvas);
       }
-      path.setAttribute("d", boxes.join(" "));
+    }
+    DrawLayer.#releaseCopies(oldCopies);
+    div.style.backgroundColor = copies.size ? "transparent" : "";
+    this.#filterSelectedTiles();
+  }
+  #filterSelectedTiles() {
+    const {
+      boxes,
+      copies,
+      filter
+    } = this.#selection;
+    for (const [source, copy] of copies ?? []) {
+      const {
+        canvas,
+        area
+      } = copy;
+      const {
+        width,
+        height
+      } = canvas;
+      const columns = Math.ceil(width / SELECTION_TILE_SIZE);
+      const rows = Math.ceil(height / SELECTION_TILE_SIZE);
+      const drawn = copy.drawn ??= new Uint8Array(columns * rows);
+      const rects = area ? boxes.map(({
+        x,
+        y,
+        width: w,
+        height: h
+      }) => [(x - area.x) * width / area.width - 1, (y - area.y) * height / area.height - 1, (x + w - area.x) * width / area.width + 1, (y + h - area.y) * height / area.height + 1]) : [[0, 0, width, height]];
+      let ctx = null;
+      for (const [x0, y0, x1, y1] of rects) {
+        const tx0 = Math.max(0, Math.floor(x0 / SELECTION_TILE_SIZE));
+        const ty0 = Math.max(0, Math.floor(y0 / SELECTION_TILE_SIZE));
+        const tx1 = Math.min(columns - 1, Math.floor(x1 / SELECTION_TILE_SIZE));
+        const ty1 = Math.min(rows - 1, Math.floor(y1 / SELECTION_TILE_SIZE));
+        for (let ty = ty0; ty <= ty1; ty++) {
+          for (let tx = tx0; tx <= tx1; tx++) {
+            const index = ty * columns + tx;
+            if (drawn[index]) {
+              continue;
+            }
+            drawn[index] = 1;
+            if (!ctx) {
+              ctx = canvas.getContext("2d");
+              ctx.filter = filter;
+            }
+            const x = tx * SELECTION_TILE_SIZE;
+            const y = ty * SELECTION_TILE_SIZE;
+            const w = Math.min(SELECTION_TILE_SIZE, width - x);
+            const h = Math.min(SELECTION_TILE_SIZE, height - y);
+            ctx.clearRect(x, y, w, h);
+            ctx.drawImage(source, x, y, w, h, x, y, w, h);
+          }
+        }
+      }
     }
   }
   static get _svgFactory() {
@@ -28372,8 +28489,7 @@ class DrawLayer {
     if (this.#parent === null) {
       return;
     }
-    this.#mapping.get(id).remove();
-    this.#mapping.delete(id);
+    getAndDelete(this.#mapping, id).remove();
   }
   destroy() {
     this.#parent = null;
@@ -28385,14 +28501,14 @@ class DrawLayer {
     this.#textLayerObserver?.disconnect();
     this.#textLayerObserver = null;
     if (this.#textLayer) {
-      const data = DrawLayer.#textLayers.get(this.#textLayer);
-      if (data?.drawLayer === this) {
-        DrawLayer.#cleanupTextLayerSelection(this.#textLayer);
+      if (DrawLayer.#textLayers.get(this.#textLayer) === this) {
+        this.#clearSelection();
         DrawLayer.#textLayers.delete(this.#textLayer);
-        DrawLayer.#textLayerSet.delete(this.#textLayer);
-        if (DrawLayer.#textLayerSet.size === 0) {
+        if (DrawLayer.#textLayers.size === 0) {
           DrawLayer.#selectionChangeAC?.abort();
           DrawLayer.#selectionChangeAC = null;
+          DrawLayer.#selectionObserver?.disconnect();
+          DrawLayer.#selectionObserver = null;
           DrawLayer.#isSelecting = false;
         }
       }
@@ -28400,7 +28516,7 @@ class DrawLayer {
     }
   }
 }
-;
+
 ;// ./src/display/text_layer_images.js
 
 function percentage(value) {
@@ -28501,7 +28617,7 @@ class TextLayerImages {
     return imgElement;
   }
 }
-;
+
 ;// ./src/pdf.js
 
 

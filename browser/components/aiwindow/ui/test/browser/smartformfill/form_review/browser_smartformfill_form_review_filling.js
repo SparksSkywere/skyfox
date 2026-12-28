@@ -6,7 +6,7 @@
 async function openGeneratedFormReview(context) {
   const review = await openFormReview(context);
 
-  await respondWithGeneratedFields(context.mockEngineManager, [
+  await respondWithGeneratedFields(context.engine, [
     {
       action: "generate",
       value: "generated@example.com",
@@ -47,23 +47,25 @@ function stubFillFailures(browser) {
 // A retry resolves without leaving the final state, so its outcome has to be
 // observed through the rendered strings rather than a state transition.
 async function waitForFormReviewL10nId(reviewBrowser, l10nId) {
-  await TestUtils.waitForCondition(async () => {
-    const { l10nIds } = await getFormReviewSnapshot(reviewBrowser);
-    return l10nIds.includes(l10nId);
-  }, `Waiting for the review dialog to render "${l10nId}"`);
+  await SpecialPowers.spawn(reviewBrowser, [l10nId], async id => {
+    const review = Cu.waiveXrays(
+      content.document.querySelector("ai-sff-form-review")
+    );
+    await ContentTaskUtils.waitForMutationCondition(
+      Cu.unwaiveXrays(review.renderRoot),
+      {
+        attributes: true,
+        attributeFilter: ["data-l10n-id"],
+        childList: true,
+        subtree: true,
+      },
+      () => review.renderRoot.querySelector(`[data-l10n-id="${id}"]`)
+    );
+  });
 }
 
 describe("Smart Form Fill form review filling", () => {
-  let context;
-
-  beforeEach(async () => {
-    context = await setupFormReviewTest();
-  });
-
-  afterEach(async () => {
-    await cleanupFormReviewTest(context);
-    context = null;
-  });
+  const context = useFormReviewTest();
 
   it("fills a generated suggestion after review", async () => {
     const { dialog, reviewBrowser } = await openGeneratedFormReview(context);
@@ -133,6 +135,39 @@ describe("Smart Form Fill form review filling", () => {
     Assert.ok(
       snapshot.l10nIds.includes("ai-smart-form-fill-no-changes-heading"),
       "The no-changes heading should be rendered"
+    );
+
+    const dialogClosed = waitForFormReviewClose(context.win, dialog);
+    await activateFormReviewButton(
+      reviewBrowser,
+      "ai-smart-form-fill-close-review-button"
+    );
+    await dialogClosed;
+  });
+
+  it("skips a field that becomes a credit card field before filling", async () => {
+    const { dialog, reviewBrowser } = await openGeneratedFormReview(context);
+
+    await SpecialPowers.spawn(context.win.gBrowser.selectedBrowser, [], () => {
+      content.document
+        .querySelector("#email")
+        .setAttribute("autocomplete", "cc-number");
+    });
+    await activateFormReviewButton(
+      reviewBrowser,
+      "ai-smart-form-fill-fill-form-button"
+    );
+    await waitForFormReviewState(reviewBrowser, FORM_REVIEW_STATES.FINAL);
+
+    Assert.equal(
+      await getFormFieldValue(context.win.gBrowser.selectedBrowser, "#email"),
+      "",
+      "Filling should leave a credit card field empty"
+    );
+    Assert.equal(
+      (await getFormReviewSnapshot(reviewBrowser)).filledFieldCount,
+      0,
+      "No fields should have been filled"
     );
 
     const dialogClosed = waitForFormReviewClose(context.win, dialog);

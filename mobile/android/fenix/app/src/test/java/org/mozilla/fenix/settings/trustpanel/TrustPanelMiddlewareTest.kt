@@ -5,6 +5,7 @@
 package org.mozilla.fenix.settings.trustpanel
 
 import androidx.activity.result.ActivityResultLauncher
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.mockk.Called
 import io.mockk.coVerify
 import io.mockk.every
@@ -34,6 +35,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
 import org.mozilla.fenix.components.AppStore
 import org.mozilla.fenix.components.PermissionStorage
 import org.mozilla.fenix.settings.PhoneFeature
@@ -48,6 +50,7 @@ import org.mozilla.fenix.settings.trustpanel.store.WebsitePermission
 import org.mozilla.fenix.trackingprotection.TrackerBuckets
 import org.mozilla.fenix.utils.Settings
 
+@RunWith(AndroidJUnit4::class)
 class TrustPanelMiddlewareTest {
     private lateinit var appStore: AppStore
     private lateinit var engine: Engine
@@ -360,6 +363,50 @@ class TrustPanelMiddlewareTest {
         }
 
     @Test
+    fun `GIVEN site permissions is null AND the page URL has no origin WHEN update autoplay value action is dispatched THEN site permissions are not updated`() =
+        runTest {
+            val sessionUrl = "about:blank"
+            val autoplayValue = AutoplayValue.AUTOPLAY_ALLOW_ALL
+            val sessionState: SessionState = mockk()
+
+            val sessionContentState: ContentState = mockk()
+            val reloadUrlUseCase: SessionUseCases.ReloadUrlUseCase = mockk(relaxUnitFun = true)
+
+            every { sessionState.content } returns sessionContentState
+            every { sessionContentState.url } returns sessionUrl
+            every { sessionUseCases.reload } returns reloadUrlUseCase
+
+            val store =
+                createStore(
+                    scope = this,
+                    trustPanelState =
+                        TrustPanelState(
+                            sitePermissions = null,
+                            sessionState = sessionState,
+                            websitePermissionsState =
+                                mapOf(
+                                    PhoneFeature.AUTOPLAY to
+                                        WebsitePermission.Autoplay(
+                                            autoplayValue = AutoplayValue.AUTOPLAY_BLOCK_AUDIBLE,
+                                            isVisible = true,
+                                            deviceFeature = PhoneFeature.AUTOPLAY,
+                                        )
+                                ),
+                        ),
+                )
+
+            store.dispatch(TrustPanelAction.UpdateAutoplayValue(autoplayValue))
+            testScheduler.advanceUntilIdle()
+
+            coVerify(exactly = 0) { permissionStorage.add(any(), any()) }
+            coVerify(exactly = 0) { permissionStorage.updateSitePermissions(any(), any()) }
+            verify(exactly = 0) { reloadUrlUseCase.invoke(any()) }
+            val autoplayPermission =
+                store.state.websitePermissionsState[PhoneFeature.AUTOPLAY] as WebsitePermission.Autoplay
+            assertEquals(AutoplayValue.AUTOPLAY_BLOCK_AUDIBLE, autoplayPermission.autoplayValue)
+        }
+
+    @Test
     fun `GIVEN site permissions is not null WHEN update autoplay value action is dispatched THEN site permissions are updated`() =
         runTest {
             val sessionId = "0"
@@ -519,7 +566,7 @@ class TrustPanelMiddlewareTest {
                     mainDispatcher = StandardTestDispatcher(testScheduler),
                 )
 
-            store.dispatch(TrustPanelAction.RequestQWAC)
+            store.dispatch(TrustPanelAction.RequestQwac)
             testScheduler.advanceUntilIdle()
             store.dispatch(TrustPanelAction.UpdateSecurityInfo(isSecured = false, certificate = null))
             onQwacStatus.captured.invoke(mockk())

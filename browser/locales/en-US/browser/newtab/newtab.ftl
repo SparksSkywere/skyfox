@@ -606,36 +606,18 @@ newtab-weather-location-search-results =
 # "Current" refers to the user's physical/geographic location detected via geolocation.
 newtab-weather-change-location-search-use-current =
     .label = Use current location
-newtab-weather-menu-weather-display = Weather Display
 newtab-weather-todays-forecast = Today’s forecast
 newtab-weather-see-full-forecast = See full forecast
-# Display options are:
-# - Simple: Displays a current weather condition icon and the current temperature
-# - Detailed: Include simple information plus a short text summary: e.g. "Mostly cloudy"
-newtab-weather-menu-weather-display-option-simple = Simple
-newtab-weather-menu-change-weather-display-simple = Switch to Simple View
-newtab-weather-menu-weather-display-option-detailed = Detailed
-newtab-weather-menu-change-weather-display-detailed = Switch to Detailed View
-newtab-weather-menu-temperature-units = Temperature Units
-newtab-weather-menu-temperature-option-fahrenheit = Fahrenheit
-newtab-weather-menu-temperature-option-celsius = Celsius
 newtab-weather-menu-change-temperature-units-fahrenheit = Switch to Fahrenheit
 newtab-weather-menu-change-temperature-units-celsius = Switch to Celsius
 newtab-weather-menu-learn-more = Learn More
 newtab-weather-menu-detect-my-location = Detect My Location
 # This message is shown if user is working offline
 newtab-weather-error-not-available = Weather data is not available right now.
-newtab-weather-opt-in-see-weather = Do you want to see the weather for your location?
-newtab-weather-opt-in-not-now =
-    .label = Not now
-newtab-weather-opt-in-yes =
-    .label = Yes
 newtab-weather-opt-in-headline = Get your local weather forecast
 newtab-weather-opt-in-use-location =
     .label = Use location
 newtab-weather-opt-in-choose-location = Choose location
-# We'll be showing static (fake) weather data if the user has not opted in to using their location
-newtab-weather-static-city = New York City
 # "Highest" here refers to the highest temperature of the day
 newtab-weather-high =
     .aria-label = High
@@ -1768,6 +1750,50 @@ newtab-widget-wrexhamafc-view-table = Table
 newtab-widget-wrexhamafc-view-fixtures = Fixtures
 # Menu item opening the New Tab customize panel, where wallpapers are chosen.
 newtab-widget-wrexhamafc-menu-wallpapers = Wallpapers
+
+## Custom widgets, which people create by describing them in the Custom
+## Widgets sidebar.
+
+# Shown at the end of the “Manage widgets” subpanel of the Customize panel
+# until someone has a custom widget, next to a button that opens the Custom
+# Widgets sidebar, where people describe a widget and Firefox builds it.
+newtab-widget-manage-first-widget-message = Build your first custom widget
+# Button that opens the Custom Widgets sidebar.
+newtab-widget-manage-first-widget-button =
+    .label = Create a widget
+
+# Heading of the section at the end of the “Manage widgets” subpanel of the
+# Customize panel once someone has a custom widget.
+newtab-widget-manage-custom-widgets-title = Custom widgets
+# Button that opens the Custom Widgets sidebar.
+newtab-widget-manage-custom-widgets-button =
+    .label = Manage custom widgets
+
+# Button next to the Widgets section heading on New Tab, shown whenever the
+# Custom Widgets feature is available, whether or not the user has created any
+# custom widgets. Opens the Custom Widgets sidebar.
+newtab-widget-section-create-widget-button =
+    .label = Create a widget
+
+## “About” dialog showing information on a custom widget.
+
+# Context menu item that opens the About dialog for a custom widget.
+newtab-widget-about-menu-item = About This Widget
+
+newtab-widget-about-title = About this custom widget
+newtab-widget-about-description-label = How you described this widget
+# Followed, on a new line, by the widget’s creation date
+newtab-widget-about-created-label = Created
+# Variables:
+#   $date (number) - when the widget was created.
+newtab-widget-about-created-date = { DATETIME($date, month: "short", day: "numeric", year: "numeric") }
+# Followed, on a new line, by the widget’s last update date
+newtab-widget-about-updated-label = Updated
+# Variables:
+#   $date (number) - when the widget was last updated.
+newtab-widget-about-updated-date = { DATETIME($date, month: "short", day: "numeric", year: "numeric") }
+newtab-widget-about-ai-note = AI can make mistakes. Check that your widget works as expected.
+newtab-widget-about-close-button = Close
 
 ## Strings for the navigable panels that new tab content area can be
 ## split into.

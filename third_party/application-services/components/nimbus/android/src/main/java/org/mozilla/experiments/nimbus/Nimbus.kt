@@ -123,6 +123,7 @@ open class Nimbus(
                         reason = extra.reason,
                         errorString = extra.errorString,
                         conflictSlug = extra.conflictSlug,
+                        language = extra.language,
                     ),
                 )
             }
@@ -361,7 +362,7 @@ open class Nimbus(
                 val time = measureTimeMillis {
                     enrollmentChangeEvents = nimbusClient.applyPendingExperiments()
                 }
-                NimbusHealth.applyPendingExperimentsTime.accumulateSingleSample(time)
+                NimbusHealth.applyPendingExperimentsTime.accumulateSingleSample(time.toULong())
 
                 // SAFETY: events is only null at declaration time and is
                 // immediately assigned a non-null value inside the
@@ -563,6 +564,35 @@ open class Nimbus(
     }
 
     @AnyThread
+    override fun setLocale(locale: String) {
+        dbScope.launch {
+            setLocaleOnThisThread(locale)
+        }
+    }
+
+    @WorkerThread
+    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+    internal fun setLocaleOnThisThread(locale: String) {
+        withCatchAll("setLocale") {
+            nimbusClient.setLocale(locale)
+
+            val experiments = nimbusClient.getActiveExperiments()
+
+            updateObserver { observer ->
+                observer.onUpdatesApplied(experiments)
+            }
+
+            val featureIds = mutableSetOf<String>()
+            for (experiment in experiments) {
+                for (featureId in experiment.featureIds) {
+                    featureIds.add(featureId)
+                }
+            }
+            updateDispatcher.notifyFeatures(featureIds)
+        }
+    }
+
+    @AnyThread
     override fun optInWithBranch(experimentId: String, branch: String) {
         dbScope.launch {
             optInWithBranchOnThisThread(experimentId, branch)
@@ -664,6 +694,7 @@ open class Nimbus(
                         NimbusEvents.DisqualificationExtra(
                             experiment = event.experimentSlug,
                             branch = event.branchSlug,
+                            language = event.language,
                         ),
                     )
 

@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.storage.StorageManager
@@ -31,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.coordinatorlayout.widget.CoordinatorLayout
@@ -99,6 +101,7 @@ import mozilla.components.feature.downloads.temporary.ShareResourceFeature
 import mozilla.components.feature.findinpage.view.FindInPageBar
 import mozilla.components.feature.intent.ext.EXTRA_SESSION_ID
 import mozilla.components.feature.ipprotection.IPProtectionWarningBinding
+import mozilla.components.feature.keyboardshortcut.KeyboardShortcutFeature
 import mozilla.components.feature.media.fullscreen.MediaSessionFullscreenFeature
 import mozilla.components.feature.privatemode.feature.SecureWindowFeature
 import mozilla.components.feature.prompts.PromptFeature
@@ -175,7 +178,7 @@ import org.mozilla.fenix.OpenInFirefoxBinding
 import org.mozilla.fenix.R
 import org.mozilla.fenix.ReaderViewBinding
 import org.mozilla.fenix.bindings.FindInPageBinding
-import org.mozilla.fenix.bindings.SummarizeToolbarCFRBinding
+import org.mozilla.fenix.bindings.SummarizeToolbarCfrBinding
 import org.mozilla.fenix.browser.applinks.AppLinksPromptFragment
 import org.mozilla.fenix.browser.applinks.BrowserFirstHosts
 import org.mozilla.fenix.browser.browsingmode.BrowsingMode
@@ -198,6 +201,7 @@ import org.mozilla.fenix.components.FindInPageIntegration
 import org.mozilla.fenix.components.accounts.FxaWebChannelIntegration
 import org.mozilla.fenix.components.appstate.AppAction
 import org.mozilla.fenix.components.metrics.MetricsUtils
+import org.mozilla.fenix.components.metrics.MetricsUtils.TabGroupAccessPoint
 import org.mozilla.fenix.components.metrics.toSearchAccessPoint
 import org.mozilla.fenix.components.share.ShareSource
 import org.mozilla.fenix.components.toolbar.BottomToolbarContainerIntegration
@@ -234,6 +238,7 @@ import org.mozilla.fenix.ext.secure
 import org.mozilla.fenix.ext.tabClosedUndoMessage
 import org.mozilla.fenix.ipprotection.recordProxyUnavailable
 import org.mozilla.fenix.messaging.FenixMessageSurfaceId
+import org.mozilla.fenix.messaging.FenixMessageSurfaces
 import org.mozilla.fenix.messaging.MessagingFeature
 import org.mozilla.fenix.messaging.MicrosurveyMessageController
 import org.mozilla.fenix.microsurvey.ui.MicrosurveyRequestPrompt
@@ -253,10 +258,12 @@ import org.mozilla.fenix.snackbar.FenixSnackbarDelegate
 import org.mozilla.fenix.snackbar.SnackbarBinding
 import org.mozilla.fenix.tabgroups.TabGroupsStrip
 import org.mozilla.fenix.tabgroups.navigateToExpandedTabGroup
+import org.mozilla.fenix.tabgroups.screenBoundsOrNull
 import org.mozilla.fenix.tabgroups.strip.TabGroupsStripScrollViewModel
 import org.mozilla.fenix.tabgroups.strip.observeSelectedTabForNavigation
 import org.mozilla.fenix.tabgroups.strip.redux.TabGroupsStripAction
 import org.mozilla.fenix.tabgroups.strip.redux.TabGroupsStripMiddleware
+import org.mozilla.fenix.tabgroups.strip.redux.TabGroupsStripState
 import org.mozilla.fenix.tabgroups.strip.redux.TabGroupsStripStore
 import org.mozilla.fenix.tabgroups.strip.redux.TabGroupsStripTelemetryMiddleware
 import org.mozilla.fenix.tabstray.ext.toDisplayTitle
@@ -331,13 +338,18 @@ abstract class BaseBrowserFragment :
     private val browserFirstHosts by lazy { BrowserFirstHosts(requireComponents.settings) }
     private val shareResourceFeature = ViewBoundFeatureWrapper<ShareResourceFeature>()
     private val copyDownloadsFeature = ViewBoundFeatureWrapper<CopyDownloadFeature>()
-    private val promptsFeature = ViewBoundFeatureWrapper<PromptFeature>()
+    @VisibleForTesting internal val promptsFeature = ViewBoundFeatureWrapper<PromptFeature>()
 
     @VisibleForTesting internal val findInPageIntegration = ViewBoundFeatureWrapper<FindInPageIntegration>()
 
     @VisibleForTesting
     internal var sensitiveDataAuthenticator: AutomotiveSensitiveDataAuthenticator =
         DefaultAutomotiveSensitiveDataAuthenticator()
+
+    @VisibleForTesting
+    internal var canUseBiometricPrompt: (Context) -> Boolean = { context ->
+        BiometricPromptFeature.canUseFeature(BiometricManager.from(context))
+    }
     private val toolbarsIntegration = ViewBoundFeatureWrapper<ToolbarsIntegration>()
     private val pdfToolsIntegration = ViewBoundFeatureWrapper<PdfToolsIntegration>()
     private val bottomToolbarContainerIntegration = ViewBoundFeatureWrapper<BottomToolbarContainerIntegration>()
@@ -362,8 +374,9 @@ abstract class BaseBrowserFragment :
     private val standardSnackbarErrorBinding = ViewBoundFeatureWrapper<StandardSnackbarErrorBinding>()
     private val ipProtectionWarningBinding = ViewBoundFeatureWrapper<IPProtectionWarningBinding>()
     private val browsingModeObserver = ViewBoundFeatureWrapper<BrowsingModeObserver>()
+    private val keyboardShortcutFeature = ViewBoundFeatureWrapper<KeyboardShortcutFeature>()
 
-    protected val summarizeToolbarCfrBinding = ViewBoundFeatureWrapper<SummarizeToolbarCFRBinding>()
+    protected val summarizeToolbarCfrBinding = ViewBoundFeatureWrapper<SummarizeToolbarCfrBinding>()
 
     private val sitePermissionsLearnMoreUrlProvider: SitePermissionsLearnMoreUrlProvider by lazy {
         FenixSitePermissionLearnMoreUrlProvider()
@@ -514,7 +527,7 @@ abstract class BaseBrowserFragment :
                     navController = findNavController(),
                     settings = requireComponents.settings,
                 ),
-            view = view,
+            owner = viewLifecycleOwner,
         )
 
         // DO NOT MOVE ANYTHING BELOW THIS addMarker CALL!
@@ -927,6 +940,10 @@ abstract class BaseBrowserFragment :
                     },
             )
 
+        if (customTabSessionId == null && settings.shouldShowTabGroupsStrip) {
+            observeTabGroupsStripVisibility(tabGroupsStripStore)
+        }
+
         val bottomToolbarHeight =
             getBottomToolbarHeight(
                 includeTabStripIfAvailable = customTabSessionId == null,
@@ -1023,8 +1040,9 @@ abstract class BaseBrowserFragment :
         creditCardSelectBar =
             FenixAutocompletePrompt(
                 viewProvider = {
-                    view.findViewById(R.id.creditCardSelectBar)
-                        ?: binding.creditCardSelectBarStub.inflate() as CreditCardSelectBar
+                    (view.findViewById(R.id.creditCardSelectBar)
+                            ?: binding.creditCardSelectBarStub.inflate() as CreditCardSelectBar)
+                        .also { bindCreditCardSelectBar(it) }
                 },
                 toolbarPositionProvider = {
                     requireComponents.settings.toolbarPosition
@@ -1530,6 +1548,16 @@ abstract class BaseBrowserFragment :
             view = view,
         )
 
+        keyboardShortcutFeature.set(
+            feature =
+                KeyboardShortcutFeature(
+                    store = requireComponents.core.store,
+                    sessionUseCases = requireComponents.useCases.sessionUseCases,
+                ),
+            owner = this,
+            view = view,
+        )
+
         initializeEngineView(
             topToolbarHeight = getTopToolbarHeight(includeTabStripIfAvailable = customTabSessionId == null),
             bottomToolbarHeight = bottomToolbarHeight,
@@ -1583,7 +1611,7 @@ abstract class BaseBrowserFragment :
         if (customTabSessionId == null) {
             summarizeToolbarCfrBinding.set(
                 feature =
-                    SummarizeToolbarCFRBinding(
+                    SummarizeToolbarCfrBinding(
                         browserStore = requireComponents.core.store,
                         browserToolbarStore = toolbarStore,
                         featureDiscovery = requireComponents.core.summarizeFeatureSettings,
@@ -1709,18 +1737,20 @@ abstract class BaseBrowserFragment :
         }
     }
 
-    private val tabGroupsStripStore by lazy {
+    @VisibleForTesting
+    internal val tabGroupsStripStore by lazy {
         TabGroupsStripStore(
             middleware =
                 listOf(
                     TabGroupsStripMiddleware(
                         tabDataCoordinator = requireComponents.tabDataCoordinator,
                         isHomepageAsNewTabEnabled = { context?.components?.settings?.enableHomepageAsNewTab ?: false },
-                        expandGroup = { navigateToExpandedTabGroup(it) },
+                        expandGroup = { navigateToExpandedTabGroup(it, TabGroupAccessPoint.GROUP_STRIP) },
                         scope = lifecycleScope,
                     ),
                     TabGroupsStripTelemetryMiddleware(
-                        isHomepageAsNewTabEnabled = { context?.components?.settings?.enableHomepageAsNewTab ?: false }
+                        accessPoint = TabGroupAccessPoint.GROUP_STRIP,
+                        isHomepageAsNewTabEnabled = { context?.components?.settings?.enableHomepageAsNewTab ?: false },
                     ),
                 )
         )
@@ -1728,11 +1758,55 @@ abstract class BaseBrowserFragment :
 
     private val tabGroupsStripScrollViewModel: TabGroupsStripScrollViewModel by activityViewModels()
 
+    private var tabGroupsStripCoordinates: LayoutCoordinates? = null
+
+    /** Returns the Tab Groups strip's current bounds in screen coordinates, or null if it is not in the composition. */
+    protected fun tabGroupsStripScreenBounds(): Rect? = tabGroupsStripCoordinates?.screenBoundsOrNull()
+
+    /** Whether the tab groups strip is shown for the active tab. */
+    internal val isTabGroupsStripVisible: Boolean
+        get() =
+            requireComponents.settings.shouldShowTabGroupsStrip &&
+                tabGroupsStripStore.state is TabGroupsStripState.TabGroupStripVisible
+
+    /** Whether find in page or fullscreen is active, in which case the toolbars are hidden. */
+    @VisibleForTesting
+    internal fun isFindInPageOrFullScreenActive(): Boolean =
+        findInPageIntegration.get()?.isFeatureActive == true || fullScreenFeature.get()?.isFullScreen == true
+
+    /**
+     * Updates the engine view and crash view insets when the tab groups strip is shown or hidden.
+     *
+     * @param store The [TabGroupsStripStore] whose state drives the strip's visibility.
+     * @param mainDispatcher The [CoroutineDispatcher] the store's state is observed on.
+     */
+    @VisibleForTesting
+    internal fun observeTabGroupsStripVisibility(
+        store: TabGroupsStripStore,
+        mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
+    ) {
+        var wasStripVisible = store.state is TabGroupsStripState.TabGroupStripVisible
+        consumeFlow(store, mainDispatcher = mainDispatcher) { flow ->
+            flow
+                .map { state -> state is TabGroupsStripState.TabGroupStripVisible }
+                .collect { isStripVisible ->
+                    if (isStripVisible != wasStripVisible) {
+                        crashContentIntegration.get()?.updateVerticalMargins()
+                        if (!isFindInPageOrFullScreenActive()) {
+                            reinitializeEngineView()
+                        }
+                    }
+                    wasStripVisible = isStripVisible
+                }
+        }
+    }
+
     private fun buildTabGroupsStrip(): @Composable () -> Unit = {
         TabGroupsStrip(
             store = tabGroupsStripStore,
             listState = tabGroupsStripScrollViewModel.listState,
             showAddButton = requireComponents.settings.enableHomepageAsNewTab,
+            onLayoutCoordinatesChanged = { tabGroupsStripCoordinates = it },
         )
     }
 
@@ -1826,6 +1900,12 @@ abstract class BaseBrowserFragment :
         )
     }
 
+    /** Shows which cards have a saved security code when the security code feature is enabled. */
+    @VisibleForTesting
+    internal fun bindCreditCardSelectBar(creditCardSelectBar: CreditCardSelectBar) {
+        creditCardSelectBar.shouldShowSavedSecurityCode = requireComponents.settings.isCreditCardSecurityCodeEnabled
+    }
+
     private fun onAutocompleteBarShow() {
         removeBottomToolbarDivider()
     }
@@ -1847,7 +1927,6 @@ abstract class BaseBrowserFragment :
         }
     }
 
-    /** Shows a biometric prompt and fallback to prompting for the password. */
     /**
      * Fills a login selected from the select login prompt, asking the user to authenticate first when required.
      *
@@ -1864,8 +1943,23 @@ abstract class BaseBrowserFragment :
         )
     }
 
-    private fun showBiometricPrompt(context: Context) {
-        if (BiometricPromptFeature.canUseFeature(BiometricManager.from(context))) {
+    /**
+     * Uses [AutomotiveSensitiveDataAuthenticator] on Android Automotive OS, or shows a biometric prompt and fallback to
+     * prompting for the password elsewhere.
+     */
+    @VisibleForTesting
+    internal fun showBiometricPrompt(context: Context) {
+        if (sensitiveDataAuthenticator.isRequired(context)) {
+            sensitiveDataAuthenticator.authenticate(
+                activity = requireActivity(),
+                title = getString(R.string.credit_cards_biometric_prompt_unlock_message_2),
+                onAuthenticated = { promptsFeature.get()?.onBiometricResult(isAuthenticated = true) },
+                onBlocked = { promptsFeature.get()?.onBiometricResult(isAuthenticated = false) },
+            )
+            return
+        }
+
+        if (canUseBiometricPrompt(context)) {
             biometricPromptFeature
                 .get()
                 ?.requestAuthentication(getString(R.string.credit_cards_biometric_prompt_unlock_message_2))
@@ -1987,6 +2081,7 @@ abstract class BaseBrowserFragment :
             val swipeRefreshParams = getSwipeRefreshLayout().layoutParams as CoordinatorLayout.LayoutParams
             swipeRefreshParams.topMargin = topToolbarHeight
             swipeRefreshParams.bottomMargin = bottomToolbarHeight
+            getSwipeRefreshLayout().requestLayout()
         }
     }
 
@@ -2055,9 +2150,10 @@ abstract class BaseBrowserFragment :
                             Column {
                                 val microsurveyState by
                                     context.components.appStore.observeAsComposableState(
-                                        { it.messaging.messageToShow[FenixMessageSurfaceId.MICROSURVEY]?.id },
+                                        { it.messaging.messageToShow(FenixMessageSurfaces.MICROSURVEY)?.id },
                                         {
-                                            it.messaging.messageToShow[FenixMessageSurfaceId.MICROSURVEY]
+                                            it.messaging
+                                                .messageToShow(FenixMessageSurfaces.MICROSURVEY)
                                                 ?.toMicrosurveyUIData()
                                         },
                                     )
@@ -2133,7 +2229,7 @@ abstract class BaseBrowserFragment :
     private fun listenForMicrosurveyMessage(context: Context) {
         var wasMicrosurveyVisible = isMicrosurveyPromptVisible()
         binding.root.consumeFrom(context.components.appStore, viewLifecycleOwner) { state ->
-            val isMicrosurveyVisible = state.messaging.messageToShow[FenixMessageSurfaceId.MICROSURVEY] != null
+            val isMicrosurveyVisible = state.messaging.messageToShow(FenixMessageSurfaces.MICROSURVEY) != null
             if (isMicrosurveyVisible && _bottomToolbarContainerView == null) {
                 initializeMicrosurveyPrompt()
             } else if (isMicrosurveyVisible != wasMicrosurveyVisible) {
@@ -2588,6 +2684,7 @@ abstract class BaseBrowserFragment :
         binding.engineView.setActivityContext(null)
         requireContext().accessibilityManager.removeAccessibilityStateChangeListener(this)
 
+        tabGroupsStripCoordinates = null
         loginSelectBar = null
         addressSelectBar = null
         creditCardSelectBar = null
@@ -2639,7 +2736,7 @@ abstract class BaseBrowserFragment :
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
 
-        if (findInPageIntegration.get()?.isFeatureActive != true && fullScreenFeature.get()?.isFullScreen != true) {
+        if (!isFindInPageOrFullScreenActive()) {
             _browserToolbar?.let {
                 onUpdateToolbarForConfigurationChange(it)
             }
@@ -2830,11 +2927,7 @@ abstract class BaseBrowserFragment :
     private fun shouldPromptAppLink(url: String): Boolean =
         browserFirstHosts.shouldPrompt(url) ?: requireComponents.settings.shouldPromptOpenLinksInApp()
 
-    private fun appLinksPromptDialog(): ((RedirectDialogData) -> AppLinksPromptFragment)? {
-        if (!FxNimbus.features.appLinks.value().showNewPrompt) {
-            return null
-        }
-
+    private fun appLinksPromptDialog(): (RedirectDialogData) -> AppLinksPromptFragment {
         return { redirectDialogData ->
             AppLinksPromptFragment.create(
                 appName = requireContext().appName,

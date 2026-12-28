@@ -95,14 +95,14 @@ internal fun menuItemComposable(
                             }
                             .fillMaxWidth()
                             .minimumInteractiveComponentSize()
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = AcornTheme.layout.space.static200),
                 ) {
                     when (source.icon) {
                         is DrawableIcon -> {
                             Image(
                                 painter = rememberDrawablePainter(source.icon.drawable),
                                 contentDescription = null,
-                                modifier = Modifier.size(24.dp),
+                                modifier = Modifier.size(AcornTheme.layout.size.static300),
                                 contentScale = ContentScale.Crop,
                                 colorFilter =
                                     when (source.icon.shouldTint) {
@@ -115,7 +115,7 @@ internal fun menuItemComposable(
                             Icon(
                                 painter = painterResource(source.icon.resourceId),
                                 contentDescription = null,
-                                modifier = Modifier.size(24.dp),
+                                modifier = Modifier.size(AcornTheme.layout.size.static300),
                                 tint = MaterialTheme.colorScheme.onSurface,
                             )
                         }

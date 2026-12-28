@@ -48,9 +48,23 @@ address_bar_and_search:
       - nightly
     tier: 2
 ai_controls:
+  test_c3276002_ai_features_keyboard_accessible:
+    test_ai_controls_elements_keyboard_accessible:
+      result: pass
+      splits:
+        - tree-stable
+        - functional1
+      tier: 2
+    test_ai_controls_toggle_activates_via_keyboard:
+      result: pass
+      splits:
+        - tree-stable
+        - functional1
+      tier: 2
   test_c3298824_block_all_persists:
     result: pass
     splits:
+      - diagnostic
       - tree-stable
       - smoke
     tier: 2
@@ -61,7 +75,19 @@ ai_controls:
       - functional1
       - nightly
     tier: 2
+  test_c3310314_features_remain_after_unblock:
+    result: pass
+    splits:
+      - tree-stable
+      - functional1
+    tier: 2
   test_c3340562_cancel_blocking:
+    result: pass
+    splits:
+      - tree-stable
+      - functional1
+    tier: 2
+  test_c3341331_extensions_api_disabled:
     result: pass
     splits:
       - tree-stable
@@ -85,7 +111,6 @@ bookmarks_and_history:
   test_add_bookmark_via_toolbar_not_saving_realtime:
     result: pass
     splits:
-      - diagnostic
       - tree-stable
       - functional1
     tier: 2
@@ -98,6 +123,7 @@ bookmarks_and_history:
   test_opened_website_in_new_tab_present_in_hamburger_history_menu:
     result: pass
     splits:
+      - diagnostic
       - tree-stable
       - functional1
     tier: 2
@@ -130,12 +156,23 @@ drag_and_drop:
       - smoke
     tier: 2
 find_toolbar:
+  test_find_in_pdf:
+    result: pass
+    splits:
+      - tree-stable
+    tier: 2
   test_find_in_txt_file:
     result: pass
     splits:
       - diagnostic
       - tree-stable
       - functional1
+    tier: 2
+  test_find_on_page_with_iframe:
+    result: pass
+    splits:
+      - functional1
+      - tree-stable
     tier: 2
   test_find_on_page_with_rtl_language:
     result: pass
@@ -146,7 +183,15 @@ find_toolbar:
   test_find_text_on_buttons:
     result: pass
     splits:
+      - tree-stable
       - functional1
+    tier: 2
+    exclusions:
+      - linux
+  test_find_toolbar_nav:
+    result: pass
+    splits:
+      - tree-stable
     tier: 2
   test_find_toolbar_persists_after_back_forward:
     result: pass
@@ -154,6 +199,13 @@ find_toolbar:
       - tree-stable
       - functional1
     tier: 2
+  test_find_toolbar_search:
+    result: pass
+    splits:
+      - tree-stable
+    tier: 2
+    exclusions:
+      - linux
   test_find_word_with_special_characters:
     result: pass
     splits:
@@ -173,12 +225,26 @@ find_toolbar:
       - functional1
     tier: 2
 form_autofill:
+  test_autofill_credit_card_enable:
+    result: pass
+    splits:
+      - tree-stable
+      - functional1
+      - nightly
+    tier: 2
   test_create_profile_autofill:
     result: pass
     splits:
       - diagnostic
       - tree-stable
       - smoke
+    tier: 2
+  test_enable_disable_autofill:
+    result: pass
+    splits:
+      - tree-stable
+      - functional1
+      - nightly
     tier: 2
   test_name_autofill_attribute:
     result: pass
@@ -341,6 +407,50 @@ password_manager:
     splits:
       - tree-stable
       - smoke
+    tier: 2
+pdf_viewer:
+  test_pdf_checkbox_functionality:
+    result: pass
+    splits:
+      - tree-stable
+      - functional2
+    tier: 2
+  test_pdf_copy_paste_functionality:
+    result: pass
+    splits:
+      - tree-stable
+      - functional2
+      - nightly
+    tier: 2
+  test_pdf_copy_paste_functionality_numerical:
+    result: pass
+    splits:
+      - tree-stable
+      - functional2
+    tier: 2
+  test_pdf_dropdown_functionality:
+    result: pass
+    splits:
+      - tree-stable
+      - functional2
+    tier: 2
+  test_pdf_input_numbers:
+    result: pass
+    splits:
+      - tree-stable
+      - smoke
+    tier: 2
+  test_pdf_modify_text_number_data:
+    result: pass
+    splits:
+      - tree-stable
+      - functional2
+    tier: 2
+  test_pdf_prefilled_input_data:
+    result: pass
+    splits:
+      - tree-stable
+      - functional2
     tier: 2
 preferences:
   test_add_search_engine_option:

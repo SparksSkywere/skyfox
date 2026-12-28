@@ -4,10 +4,10 @@
 
 plugins {
     `kotlin-dsl`
+    alias(libs.plugins.android.lint.plugin)
 }
 
-val mozconfig = gradle.extra["mozconfig"] as Map<*, *>
-val topobjdir = mozconfig["topobjdir"] as String
+val topobjdir = extra["topobjdir"] as String
 
 layout.buildDirectory.set(
     file("$topobjdir/gradle/build/mobile/android/gradle/plugins/nimbus-gradle-plugin"),
@@ -29,4 +29,6 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 dependencies {
     compileOnly("org.mozilla:conventions")
     compileOnly(libs.android.gradle.plugin)
+
+    lintChecks(libs.androidx.lint)
 }

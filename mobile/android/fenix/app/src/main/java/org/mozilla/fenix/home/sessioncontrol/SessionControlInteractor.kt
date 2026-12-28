@@ -8,6 +8,7 @@ import mozilla.components.feature.tab.collections.Tab
 import mozilla.components.feature.tab.collections.TabCollection
 import mozilla.components.feature.top.sites.TopSite
 import mozilla.components.service.nimbus.messaging.Message
+import mozilla.components.service.nimbus.messaging.MessageAction
 import mozilla.components.service.pocket.PocketStory
 import org.mozilla.fenix.browser.browsingmode.BrowsingMode
 import org.mozilla.fenix.components.appstate.AppState
@@ -35,6 +36,7 @@ import org.mozilla.fenix.home.toolbar.ToolbarController
 import org.mozilla.fenix.home.topsites.AddShortcutEntryPoint
 import org.mozilla.fenix.home.topsites.AddShortcutSource
 import org.mozilla.fenix.home.topsites.controller.TopSiteController
+import org.mozilla.fenix.messaging.MessageController
 import org.mozilla.fenix.wallpapers.WallpaperState
 
 /** Interface for tab related actions in the [SessionControlInteractor]. */
@@ -101,8 +103,8 @@ interface MessageCardInteractor {
     /** Called when the [Message] card with the given [id] is displayed. */
     fun onMessageDisplayed(id: String)
 
-    /** Called when a [Message]'s button is clicked */
-    fun onMessageClicked(message: Message)
+    /** Called when the [messageAction] with the given [actionName] of the message with the given [id] is clicked. */
+    fun onMessageClicked(id: String, actionName: MessageController.ActionName, messageAction: MessageAction)
 
     /** Called when the close button on the card of the message with the given [id] is clicked. */
     fun onMessageClosedClicked(id: String)
@@ -133,6 +135,9 @@ interface SetupChecklistInteractor {
 interface TrackingProtectionInteractor {
     /** Invoked when the privacy report card is tapped. */
     fun onPrivacyReportTapped()
+
+    /** Called when the user removes the trackers blocked card from the homepage. */
+    fun onPrivacyReportRemoved()
 }
 
 /**
@@ -351,8 +356,8 @@ class SessionControlInteractor(
         controller.handleMessageDisplayed(id)
     }
 
-    override fun onMessageClicked(message: Message) {
-        controller.handleMessageClicked(message)
+    override fun onMessageClicked(id: String, actionName: MessageController.ActionName, messageAction: MessageAction) {
+        controller.handleMessageClicked(id, actionName, messageAction)
     }
 
     override fun onMessageClosedClicked(id: String) {
@@ -379,6 +384,10 @@ class SessionControlInteractor(
         trackingProtectionController.handleProtectionStatusPillClicked()
     }
 
+    override fun onPrivacyReportRemoved() {
+        trackingProtectionController.handleProtectionStatusPillRemoved()
+    }
+
     override fun onSportsWidgetMatchesAndResultsClicked() {
         sportsWidgetController.handleSportsWidgetMatchesAndResultsClicked()
     }
@@ -403,7 +412,19 @@ class SessionControlInteractor(
         sportsWidgetController.handleSportsWidgetRemoved()
     }
 
+    override fun onSportsWidgetFullCalendarClicked() {
+        sportsWidgetController.handleSportsWidgetFullCalendarClicked()
+    }
+
     override fun onSportsWidgetShown() {
         sportsWidgetController.handleSportsWidgetShown()
+    }
+
+    override fun onSportsWidgetGetStartedClicked() {
+        sportsWidgetController.handleSportsWidgetGetStartedClicked()
+    }
+
+    override fun onSportsWidgetOnboardingCloseClicked() {
+        sportsWidgetController.handleSportsWidgetOnboardingCloseClicked()
     }
 }

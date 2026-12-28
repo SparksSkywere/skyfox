@@ -37,6 +37,7 @@
 #include "mozilla/Telemetry.h"
 #include "mozilla/Try.h"
 #include "mozilla/intl/LocaleService.h"
+#include "mozilla/intl/Localization.h"
 #include "mozilla/JSONWriter.h"
 #include "mozilla/gfx/gfxVars.h"
 #include "mozilla/glean/ToolkitMozappsUpdateSharedMetrics.h"
@@ -90,7 +91,6 @@
 #include "nsIPromptService.h"
 #include "nsIPropertyBag2.h"
 #include "nsIServiceManager.h"
-#include "nsIStringBundle.h"
 #include "nsISupportsPrimitives.h"
 #include "nsIToolkitProfile.h"
 #include "nsToolkitProfileService.h"
@@ -2763,8 +2763,19 @@ nsresult LaunchChild(bool aBlankCommandLine, bool aTryExec) {
   return NS_ERROR_LAUNCHED_CHILD_PROCESS;
 }
 
-static const char kProfileProperties[] =
-    "chrome://mozapps/locale/profile/profileSelection.properties";
+// Returns false if the message can't be formatted or is empty.
+static bool FormatProfileStartupString(intl::Localization* aL10n,
+                                       const nsACString& aId,
+                                       nsAString& aResult) {
+  IgnoredErrorResult err;
+  nsAutoCString value;
+  aL10n->FormatValueSync(aId, value, err);
+  if (err.Failed() || value.IsEmpty()) {
+    return false;
+  }
+  CopyUTF8toUTF16(value, aResult);
+  return true;
+}
 
 namespace {
 
@@ -2818,9 +2829,7 @@ static nsresult ProfileMissingDialog(nsINativeAppSupport* aNative) {
 #  endif  // MOZ_BACKGROUNDTASKS
 
   if (gfxPlatform::IsHeadless()) {
-    // Nothing can dismiss a modal dialog in headless mode, so report the
-    // failure on stderr and exit instead of spinning in the event loop.
-    Output(true, "Could not find profile folder.\n");
+    printf_stderr("Could not find profile folder.\n");
     return NS_ERROR_ABORT;
   }
 
@@ -2839,26 +2848,15 @@ static nsresult ProfileMissingDialog(nsINativeAppSupport* aNative) {
 
   {  // extra scoping is needed so we release these components before xpcom
      // shutdown
-    nsCOMPtr<nsIStringBundleService> sbs =
-        mozilla::components::StringBundle::Service();
-    NS_ENSURE_TRUE(sbs, NS_ERROR_FAILURE);
+    RefPtr<intl::Localization> l10n = CreateProfileStartupL10n();
 
-    nsCOMPtr<nsIStringBundle> sb;
-    sbs->CreateBundle(kProfileProperties, getter_AddRefs(sb));
-    NS_ENSURE_TRUE_LOG(sb, NS_ERROR_FAILURE);
-
-    NS_ConvertUTF8toUTF16 appName(gAppData->name);
-    AutoTArray<nsString, 2> params = {appName, appName};
-
-    // profileMissing
-    nsAutoString missingMessage;
-    rv = sb->FormatStringFromName("profileMissing", params, missingMessage);
-    NS_ENSURE_SUCCESS(rv, NS_ERROR_ABORT);
-
-    nsAutoString missingTitle;
-    params.SetLength(1);
-    rv = sb->FormatStringFromName("profileMissingTitle", params, missingTitle);
-    NS_ENSURE_SUCCESS(rv, NS_ERROR_ABORT);
+    nsAutoString missingMessage, missingTitle;
+    NS_ENSURE_TRUE(FormatProfileStartupString(
+                       l10n, "profile-missing-message"_ns, missingMessage),
+                   NS_ERROR_ABORT);
+    NS_ENSURE_TRUE(FormatProfileStartupString(l10n, "profile-missing-title"_ns,
+                                              missingTitle),
+                   NS_ERROR_ABORT);
 
     nsCOMPtr<nsIPromptService> ps(do_GetService(NS_PROMPTSERVICE_CONTRACTID));
     NS_ENSURE_TRUE(ps, NS_ERROR_FAILURE);
@@ -2871,11 +2869,11 @@ static nsresult ProfileMissingDialog(nsINativeAppSupport* aNative) {
 }
 
 // Shows the "encryption pref vs on-disk state" mismatch dialog and
-// returns NS_ERROR_ABORT so the caller can exit cleanly. aMsgKey /
-// aTitleKey select which of the two scenarios (encrypted-but-pref-off
+// returns NS_ERROR_ABORT so the caller can exit cleanly. aMsgId /
+// aTitleId select which of the two scenarios (encrypted-but-pref-off
 // or pref-on-but-plaintext) is being reported.
-static nsresult ProfileEncryptionMismatchDialog(const char* aMsgKey,
-                                                const char* aTitleKey,
+static nsresult ProfileEncryptionMismatchDialog(const nsACString& aMsgId,
+                                                const nsACString& aTitleId,
                                                 nsINativeAppSupport* aNative) {
 #ifdef MOZ_WIDGET_ANDROID
   Output(true, "Profile encryption state does not match launching build.\n");
@@ -2891,8 +2889,7 @@ static nsresult ProfileEncryptionMismatchDialog(const char* aMsgKey,
 #  endif  // MOZ_BACKGROUNDTASKS
 
   if (gfxPlatform::IsHeadless()) {
-    // Nothing can dismiss a modal dialog in headless mode.
-    Output(true, "Profile encryption state does not match launching build.\n");
+    printf_stderr("Profile encryption state does not match launching build.\n");
     return NS_ERROR_ABORT;
   }
 
@@ -2911,25 +2908,13 @@ static nsresult ProfileEncryptionMismatchDialog(const char* aMsgKey,
 
   {  // extra scoping is needed so we release these components before xpcom
      // shutdown
-    nsCOMPtr<nsIStringBundleService> sbs =
-        mozilla::components::StringBundle::Service();
-    NS_ENSURE_TRUE(sbs, NS_ERROR_FAILURE);
+    RefPtr<intl::Localization> l10n = CreateProfileStartupL10n();
 
-    nsCOMPtr<nsIStringBundle> sb;
-    sbs->CreateBundle(kProfileProperties, getter_AddRefs(sb));
-    NS_ENSURE_TRUE_LOG(sb, NS_ERROR_FAILURE);
-
-    NS_ConvertUTF8toUTF16 appName(gAppData->name);
-    AutoTArray<nsString, 3> params = {appName, appName, appName};
-
-    nsAutoString msg;
-    rv = sb->FormatStringFromName(aMsgKey, params, msg);
-    NS_ENSURE_SUCCESS(rv, NS_ERROR_ABORT);
-
-    nsAutoString title;
-    params.SetLength(1);
-    rv = sb->FormatStringFromName(aTitleKey, params, title);
-    NS_ENSURE_SUCCESS(rv, NS_ERROR_ABORT);
+    nsAutoString msg, title;
+    NS_ENSURE_TRUE(FormatProfileStartupString(l10n, aMsgId, msg),
+                   NS_ERROR_ABORT);
+    NS_ENSURE_TRUE(FormatProfileStartupString(l10n, aTitleId, title),
+                   NS_ERROR_ABORT);
 
     nsCOMPtr<nsIPromptService> ps(do_GetService(NS_PROMPTSERVICE_CONTRACTID));
     NS_ENSURE_TRUE(ps, NS_ERROR_FAILURE);
@@ -2977,33 +2962,18 @@ static ReturnAbortOnError ProfileLockedDialog(
 
   {  // extra scoping is needed so we release these components before xpcom
      // shutdown
-    nsCOMPtr<nsIStringBundleService> sbs =
-        mozilla::components::StringBundle::Service();
-    NS_ENSURE_TRUE(sbs, NS_ERROR_FAILURE);
+    RefPtr<intl::Localization> l10n = CreateProfileStartupL10n();
 
-    nsCOMPtr<nsIStringBundle> sb;
-    sbs->CreateBundle(kProfileProperties, getter_AddRefs(sb));
-    NS_ENSURE_TRUE_LOG(sbs, NS_ERROR_FAILURE);
-
-    NS_ConvertUTF8toUTF16 appName(gAppData->name);
-    AutoTArray<nsString, 3> params = {appName, appName, appName};
-
-    nsAutoString killMessage;
-#ifndef XP_MACOSX
-    rv = sb->FormatStringFromName(
-        aUnlocker ? "restartMessageUnlocker" : "restartMessageNoUnlocker2",
-        params, killMessage);
-#else
-    rv = sb->FormatStringFromName(
-        aUnlocker ? "restartMessageUnlockerMac" : "restartMessageNoUnlockerMac",
-        params, killMessage);
-#endif
-    NS_ENSURE_SUCCESS(rv, NS_ERROR_FAILURE);
-
-    params.SetLength(1);
-    nsAutoString killTitle;
-    rv = sb->FormatStringFromName("restartTitle", params, killTitle);
-    NS_ENSURE_SUCCESS(rv, NS_ERROR_FAILURE);
+    nsAutoString killMessage, killTitle;
+    NS_ENSURE_TRUE(FormatProfileStartupString(
+                       l10n,
+                       aUnlocker ? "profile-locked-unlocker-message"_ns
+                                 : "profile-locked-message"_ns,
+                       killMessage),
+                   NS_ERROR_FAILURE);
+    NS_ENSURE_TRUE(
+        FormatProfileStartupString(l10n, "profile-locked-title"_ns, killTitle),
+        NS_ERROR_FAILURE);
 
 #ifdef MOZ_BACKGROUNDTASKS
     if (BackgroundTasks::IsBackgroundTaskMode()) {
@@ -3014,8 +2984,7 @@ static ReturnAbortOnError ProfileLockedDialog(
 #endif
 
     if (gfxPlatform::IsHeadless()) {
-      // TODO: make a way to turn off all dialogs when headless.
-      Output(true, "%s\n", NS_LossyConvertUTF16toASCII(killMessage).get());
+      printf_stderr("%s\n", NS_LossyConvertUTF16toASCII(killMessage).get());
       return NS_ERROR_FAILURE;
     }
 
@@ -3883,10 +3852,9 @@ static ReturnAbortOnError HandleDetectedDowngrade(
 
   {
     if (gfxPlatform::IsHeadless()) {
-      // TODO: make a way to turn off all dialogs when headless.
-      Output(true,
-             "This profile was last used with a newer version of this "
-             "application. Please create a new profile.\n");
+      printf_stderr(
+          "This profile was last used with a newer version of this "
+          "application. Please create a new profile.\n");
       return NS_ERROR_ABORT;
     }
 
@@ -5513,9 +5481,7 @@ int XREMain::XRE_mainStartup(bool* aExitFlag) {
     useXI2 = (*useXI2Env != '0');
   } else {
     // Steam Deck needs multidevice support for touchscreen
-    if (const char* currentDesktop = PR_GetEnv("XDG_CURRENT_DESKTOP")) {
-      useXI2 |= (nsDependentCString(currentDesktop) == "gamescope"_ns);
-    }
+    useXI2 |= mozilla::widget::IsGamescopeSession();
     // We tried 3.24.0+ but had problems, let's retry with newer versions. See
     // bug 1660212.
     useXI2 |= !gtk_check_version(3, 24, 49);
@@ -5774,6 +5740,12 @@ int XREMain::XRE_mainStartup(bool* aExitFlag) {
     ProfileMissingDialog(mNativeApp);
     return 1;
   }
+
+#ifdef MOZ_BLOCK_PROFILE_DOWNGRADE
+  // Remove the argument before the command line may be sent to a running
+  // instance, which would take it for an unknown flag.
+  const bool allowDowngrade = CheckArg("allow-downgrade") != ARG_NONE;
+#endif
 
 #if defined(MOZ_HAS_REMOTE)
   if (gRemoteService) {
@@ -6047,24 +6019,21 @@ int XREMain::XRE_mainStartup(bool* aExitFlag) {
     EncryptionCompatResult ec =
         CheckEncryptionCompatibility(mProfD, prefEnabled);
     if (ec != EncryptionCompatResult::OK) {
-      const char* msgKey =
-          ec == EncryptionCompatResult::RefuseEncryptedButPrefOff
-              ? "profileEncryptedButPrefOff"
-              : "profileNotEncryptedButPrefOn";
-      const char* titleKey =
-          ec == EncryptionCompatResult::RefuseEncryptedButPrefOff
-              ? "profileEncryptedButPrefOffTitle"
-              : "profileNotEncryptedButPrefOnTitle";
-      (void)ProfileEncryptionMismatchDialog(msgKey, titleKey, mNativeApp);
+      bool encryptedButPrefOff =
+          ec == EncryptionCompatResult::RefuseEncryptedButPrefOff;
+      (void)ProfileEncryptionMismatchDialog(
+          encryptedButPrefOff ? "profile-encrypted-but-pref-off-message"_ns
+                              : "profile-not-encrypted-but-pref-on-message"_ns,
+          encryptedButPrefOff ? "profile-encrypted-but-pref-off-title"_ns
+                              : "profile-not-encrypted-but-pref-on-title"_ns,
+          mNativeApp);
       *aExitFlag = true;
       return 0;
     }
   }
 
 #ifdef MOZ_BLOCK_PROFILE_DOWNGRADE
-  // The argument check must come first so the argument is always removed from
-  // the command line regardless of whether this is a downgrade or not.
-  if (!CheckArg("allow-downgrade") && compatResult.isDowngrade &&
+  if (!allowDowngrade && compatResult.isDowngrade &&
       !EnvHasValue("MOZ_ALLOW_DOWNGRADE")) {
 #  ifdef XP_MACOSX
     InitializeMacApp();
@@ -6578,7 +6547,7 @@ nsresult XREMain::XRE_mainRun() {
     mozilla::FilePreferences::InitPrefs();
 
     nsCString userAgentLocale;
-    LocaleService::GetInstance()->GetAppLocaleAsBCP47(userAgentLocale);
+    LocaleService::GetInstance()->GetAppLocale(userAgentLocale);
     CrashReporter::RecordAnnotationNSCString(
         CrashReporter::Annotation::useragent_locale, userAgentLocale);
 
@@ -7137,7 +7106,7 @@ int XRE_main(int argc, char* argv[], const BootstrapConfig& aConfig) {
   mozilla::RecordShutdownEndTimeStamp();
 #ifdef MOZ_BACKGROUNDTASKS
   // This is well after the profile has been unlocked, so it's okay if this does
-  // delete this background task's temporary profile.
+  // delete this background task's profile if it is ephemeral.
   mozilla::BackgroundTasks::Shutdown();
 #endif
   return result;

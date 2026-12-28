@@ -130,7 +130,7 @@ export const AutoTabGroupingSuggestions = {
   },
 
   get isEnglishLocale() {
-    return Services.locale.appLocaleAsBCP47.startsWith("en");
+    return Services.locale.appLocale.startsWith("en");
   },
 
   /**
@@ -303,6 +303,31 @@ export const AutoTabGroupingSuggestions = {
   },
 
   /**
+   * Names a new group the way the suggestions are named, apart from the
+   * window's other groups.
+   *
+   * @param {MozTabbrowserTabGroup} group
+   * @returns {Promise<string>} The name, or "" when the model gives none.
+   */
+  async nameGroup(group) {
+    const win = group.documentGlobal;
+    // Grouped tabs aren't candidates, so these are the window's others.
+    const label = await this._labelForGroup(
+      group.tabs,
+      this.getCandidateTabs(win)
+    );
+    if (!label?.trim()) {
+      return "";
+    }
+    const taken = new Set(
+      win.gBrowser.tabGroups
+        .filter(other => other != group)
+        .map(other => normalizeLabel(other.label))
+    );
+    return this.uniqueLabel(label.trim(), taken);
+  },
+
+  /**
    * Predicted label for a group, cached by its source tabs' URLs.
    *
    * @param {MozTabbrowserTab[]} tabs
@@ -371,7 +396,7 @@ export const AutoTabGroupingSuggestions = {
       ]);
     conversation.setSystemMessage(
       lazy.renderPrompt(systemPrompt, {
-        locale: Services.locale.appLocaleAsBCP47,
+        locale: Services.locale.appLocale,
       })
     );
     conversation.addUserMessage(lazy.renderPrompt(userTemplate, { titles }));

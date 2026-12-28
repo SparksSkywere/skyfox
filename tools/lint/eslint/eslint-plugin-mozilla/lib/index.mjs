@@ -44,6 +44,9 @@ let plugin = {
       .default,
     "balanced-observers": (await import("./rules/balanced-observers.mjs"))
       .default,
+    "console-prefix-requires-log-module": (
+      await import("./rules/console-prefix-requires-log-module.mjs")
+    ).default,
     "import-browser-window-globals": (
       await import("./rules/import-browser-window-globals.mjs")
     ).default,
@@ -83,6 +86,8 @@ let plugin = {
     "no-redeclare-with-import-autofix": (
       await import("./rules/no-redeclare-with-import-autofix.mjs")
     ).default,
+    "no-test-only-hooks": (await import("./rules/no-test-only-hooks.mjs"))
+      .default,
     "no-throw-cr-literal": (await import("./rules/no-throw-cr-literal.mjs"))
       .default,
     "no-useless-parameters": (await import("./rules/no-useless-parameters.mjs"))
@@ -164,6 +169,7 @@ let plugin = {
       .default,
     "valid-ci-uses": (await import("./rules/valid-ci-uses.mjs")).default,
     "valid-lazy": (await import("./rules/valid-lazy.mjs")).default,
+    "valid-log-module": (await import("./rules/valid-log-module.mjs")).default,
     "valid-services": (await import("./rules/valid-services.mjs")).default,
     "valid-services-property": (
       await import("./rules/valid-services-property.mjs")

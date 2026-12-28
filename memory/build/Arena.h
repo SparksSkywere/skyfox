@@ -21,7 +21,11 @@
 
 // ***************************************************************************
 // Statistics data structures.
-
+//
+// Note that some fields are read without a lock.  They are relaxed atomics
+// which is enough for correctness, but not consistency as reads may race
+// with stores,  this is intentional.  There's also no consistency between
+// gathering stats across arenas or huge allocations.
 struct arena_stats_t {
   // Number of bytes currently mapped.
   size_t mapped = 0;
@@ -29,13 +33,49 @@ struct arena_stats_t {
   // Current number of committed pages (non madvised/decommitted)
   size_t committed = 0;
 
+ private:
   // Per-size-category statistics.
-  size_t allocated_small = 0;
+  mozilla::Atomic<size_t, mozilla::Relaxed> allocated_small;
 
-  size_t allocated_large = 0;
+  mozilla::Atomic<size_t, mozilla::Relaxed> allocated_large;
 
   // The number of "memory operations" aka mallocs/frees.
-  uint64_t operations = 0;
+  mozilla::Atomic<uint64_t, mozilla::Relaxed> operations;
+
+ public:
+  size_t AllocatedBytes() const { return allocated_small + allocated_large; }
+
+  uint64_t Operations() const { return operations; }
+
+  // Because these values are only updated with the lock the
+  // read-modify-write operations provided by atomics are unnecessary.
+  // So operations like:
+  //
+  //  operations++;
+  //
+  // Are instead written as:
+  //
+  //  operations = operations + 1;
+  //
+  // So the read and write are not in the same atomic operation.  On x86_64
+  // they will be compiled to a single non-locked instruction.
+  //
+  // That is why the atomic variables themselves are private class members
+  // and only accessed through these methods.
+
+  void AllocateSmall(ptrdiff_t aSize) {
+    allocated_small = allocated_small + aSize;
+    operations = operations + 1;
+  }
+
+  void AllocateLarge(ptrdiff_t aSize) {
+    allocated_large = allocated_large + aSize;
+    operations = operations + 1;
+  }
+
+  void FreeSmall(size_t aSize) { AllocateSmall(-ptrdiff_t(aSize)); }
+
+  void FreeLarge(size_t aSize) { AllocateLarge(-ptrdiff_t(aSize)); }
 };
 
 // Describe size classes to which allocations are rounded up to.
@@ -273,12 +313,12 @@ struct arena_t : public BaseAllocClass {
 
   // We can read the allocated counts from mStats without a lock:
   size_t AllocatedBytes() const MOZ_NO_THREAD_SAFETY_ANALYSIS {
-    return mStats.allocated_small + mStats.allocated_large;
+    return mStats.AllocatedBytes();
   }
 
   // We can read the operations field from mStats without a lock:
   uint64_t Operations() const MOZ_NO_THREAD_SAFETY_ANALYSIS {
-    return mStats.operations;
+    return mStats.Operations();
   }
 
  private:
@@ -311,6 +351,7 @@ struct arena_t : public BaseAllocClass {
   // counted in mNumDirty and other counters.
   mozilla::DoublyLinkedList<arena_chunk_t, mozilla::DirtyChunkListTrait> mSpares
       MOZ_GUARDED_BY(mLock);
+  size_t mNumSpares MOZ_GUARDED_BY(mLock) = 0;
 
   // A per-arena opt-in to randomize the offset of small allocations
   // Needs no lock, read-only.
@@ -364,11 +405,10 @@ struct arena_t : public BaseAllocClass {
   // A page reuse is when a dirty page is used for a new allocation, it has the
   // CHUNK_MAP_DIRTY bit cleared and CHUNK_MAP_ALLOCATED set.
   //
-  // Timestamp of the last time we saw a page reuse (in ns).
-  // Note that this variable is written very often from many threads and read
-  // only sparsely on the main thread, but when we read it we need to see the
-  // chronologically latest write asap (so we cannot use Relaxed).
-  mozilla::Atomic<uint64_t> mLastPageReuseNS;
+  // Timestamp of the last time we saw a page reuse (in ns).  This variable
+  // is written while holding the lock but may be read without it.
+  mozilla::Atomic<uint64_t, mozilla::Relaxed> mLastPageReuseNS
+      MOZ_GUARDED_BY(mLock);
 
   // With deferred purge, every dirty page reuse postpones the arena's purge by
   // the reuse grace time, so an arena that keeps reusing a few pages would
@@ -702,7 +742,10 @@ struct arena_t : public BaseAllocClass {
   void RestartMaxPurgeDelay() MOZ_REQUIRES(mLock);
 
   // Update the last page reuse timestamp.
-  void NotifyPageReuse() MOZ_EXCLUDES(mLock);
+  void NotifyPageReuse() MOZ_REQUIRES(mLock);
+
+  // Read mLastPageReuseNS without a lock.
+  uint64_t LastPageReuseNS() const;
 
   bool IsMainThreadOnly() const { return !mLock.LockIsEnabled(); }
 

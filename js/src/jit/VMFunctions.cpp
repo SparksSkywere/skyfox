@@ -1619,7 +1619,9 @@ void JitShapePreWriteBarrier(JSRuntime* rt, Shape** shapep) {
 void JitWasmAnyRefPreWriteBarrier(JSRuntime* rt, wasm::AnyRef* refp) {
   AutoUnsafeCallWithABI unsafe;
   MOZ_ASSERT(refp->isGCThing());
+#ifndef JS_GC_CONCURRENT_MARKING
   MOZ_ASSERT(!(*refp).toGCThing()->isMarkedBlack());
+#endif
   gc::WasmAnyRefPreWriteBarrier(*refp);
 }
 
@@ -3520,7 +3522,7 @@ void WeakMapValueReadBarrier(js::gc::TenuredCell* cell, Zone* mapZone) {
 
     if (!cell->isMarkedBlack()) {
       Zone* cellZone = cell->zone();
-      if (cellZone->needsMarkingBarrier()) {
+      if (cellZone->needsIncrementalBarrier()) {
         gc::PerformIncrementalReadBarrier(cell);
       } else if (!cellZone->isGCPreparing() &&
                  gc::detail::NonBlackCellIsMarkedGray(cell)) {
@@ -3539,6 +3541,13 @@ void WeakMapValueReadBarrier(js::gc::TenuredCell* cell, Zone* mapZone) {
 void AssumeUnreachable(const char* output) {
   MOZ_ReportAssertionFailure(output, __FILE__, __LINE__);
 }
+
+#ifdef JS_GC_ZEAL
+void MaybeSleepForConcurrentMarkingMutatorDelays(JSContext* cx) {
+  AutoUnsafeCallWithABI unsafe;
+  gc::MaybeSleepForConcurrentMarkingMutatorDelays(cx->runtime());
+}
+#endif
 
 void Printf0(const char* output) {
   AutoUnsafeCallWithABI unsafe;

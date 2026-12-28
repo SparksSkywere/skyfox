@@ -8,6 +8,7 @@
  * @import { PipelineOptions } from "chrome://global/content/ml/EngineProcess.sys.mjs"
  */
 
+import { AccessService } from "moz-src:///browser/components/aiwindow/models/AccessService.sys.mjs";
 import { AuthProvider } from "moz-src:///browser/components/aiwindow/models/AuthProvider.sys.mjs";
 import { createEngine } from "chrome://global/content/ml/EngineProcess.sys.mjs";
 import { MLTelemetry } from "chrome://global/content/ml/MLTelemetry.sys.mjs";
@@ -16,8 +17,16 @@ import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 const APIKEY_PREF = "browser.smartwindow.apiKey";
 const ENDPOINT_PREF = "browser.smartwindow.endpoint";
 const CUSTOM_ENDPOINT_PREF = "browser.smartwindow.customEndpoint";
+const MLPA_MOCK_ERROR_PREF = "browser.smartwindow.mlpa.mockError";
+const MLPA_FASTLY_KEY_PREF = "browser.smartwindow.mlpa.fastlyKey";
 const CUSTOM_MODEL_CHOICE_ID = "0";
 const DEFAULT_ENGINE_ID = "smart-openai";
+
+const BACKEND = Object.freeze({
+  MLPA: "mlpa",
+  CUSTOM: "custom",
+  ON_DEVICE: "on_device",
+});
 
 /**
  * Transport for AI Window LLM calls against an OpenAI-style backend.
@@ -107,6 +116,13 @@ export class openAIEngine {
   #onDevice = false;
 
   /**
+   * Number of retry attempts the API client makes.
+   *
+   * @type {number | null}
+   */
+  #maxRetries = null;
+
+  /**
    * Checks whether a custom endpoint is configured via pref.
    *
    * @returns {boolean} True if the endpoint pref has a user-set value.
@@ -125,6 +141,27 @@ export class openAIEngine {
   }
 
   /**
+   * Where this engine runs inference. An on-device engine reports on_device
+   * even when built with a custom endpoint.
+   *
+   * @returns {"mlpa"|"custom"|"on_device"}
+   */
+  get backend() {
+    if (this.#onDevice) {
+      return BACKEND.ON_DEVICE;
+    }
+    return this.isCustomEndpoint ? BACKEND.CUSTOM : BACKEND.MLPA;
+  }
+
+  /**
+   * @param {string} modelChoiceId
+   * @returns {boolean} Whether the model choice uses the custom endpoint.
+   */
+  static isCustomModelChoice(modelChoiceId) {
+    return modelChoiceId === CUSTOM_MODEL_CHOICE_ID;
+  }
+
+  /**
    * Returns the endpoint and API key for a model choice.
    *
    * @param {string} [modelChoiceId] - Selected model choice id
@@ -132,7 +169,7 @@ export class openAIEngine {
    * @throws {Error} If the custom model choice is selected but not configured.
    */
   static resolveEndpointConfig(modelChoiceId) {
-    if (modelChoiceId === CUSTOM_MODEL_CHOICE_ID) {
+    if (openAIEngine.isCustomModelChoice(modelChoiceId)) {
       const baseURL = Services.prefs.getStringPref(CUSTOM_ENDPOINT_PREF, "");
       if (!baseURL) {
         throw new Error("Custom model choice selected but not configured");
@@ -162,6 +199,7 @@ export class openAIEngine {
    *   `engineInstance` when finished.
    * @param {AbortSignal} [options.signal] - Abandons creating the engine, for
    *   example when the window that asked for it closes
+   * @param {number | null} [options.maxRetries]
    * @returns {Promise<openAIEngine>}
    */
   static async build({
@@ -175,6 +213,7 @@ export class openAIEngine {
     apiKey = "",
     onDeviceOptions,
     signal,
+    maxRetries = null,
   }) {
     const engine = new openAIEngine();
     const engineId = `${DEFAULT_ENGINE_ID}-${feature}-${onDeviceOptions?.modelId ?? model}`;
@@ -188,6 +227,7 @@ export class openAIEngine {
     engine.#baseURL = baseURL;
     engine.#apiKey = apiKey;
     engine.#onDevice = !!onDeviceOptions;
+    engine.#maxRetries = maxRetries;
     engine.engineInstance = onDeviceOptions
       ? await openAIEngine._createEngine(
           {
@@ -208,6 +248,7 @@ export class openAIEngine {
           feature,
           baseURL,
           apiKey,
+          maxRetries,
           signal
         );
     return engine;
@@ -225,6 +266,17 @@ export class openAIEngine {
       return false;
     }
     return error.status === 429 || !!error.message?.includes("429 status code");
+  }
+
+  /**
+   * Reads the delta-seconds form of Retry-After.
+   *
+   * @param {Error} error
+   * @returns {number | null} Milliseconds until the next retry.
+   */
+  static retryAfterMs(error) {
+    const seconds = Number.parseFloat(error.retryAfter);
+    return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : null;
   }
 
   /**
@@ -272,6 +324,7 @@ export class openAIEngine {
    * @param {string | null} featureId - Feature name passed to PipelineOptions
    * @param {string} baseURL - The endpoint base URL for this engine instance
    * @param {string} apiKey - The API key for this engine instance
+   * @param {number | null} maxRetries - Retries the API client makes on its own
    * @param {AbortSignal} [signal] - Abandons creating the engine
    * @returns {Promise<object>} - The configured engine instance
    */
@@ -284,6 +337,7 @@ export class openAIEngine {
     featureId = null,
     baseURL,
     apiKey,
+    maxRetries = null,
     signal
   ) {
     const extraHeadersPref = Services.prefs.getStringPref(
@@ -313,6 +367,7 @@ export class openAIEngine {
           serviceType,
           purpose,
           extraHeaders,
+          maxRetries,
         },
         null,
         signal
@@ -344,17 +399,15 @@ export class openAIEngine {
    * @returns {object}                  LLM response
    */
   async _runWithAuth(content) {
-    const { signal, ...engineContent } = content;
+    const { signal, ...rest } = content;
+    const engineContent = this.#withMockError(rest);
     try {
-      return await this.engineInstance.run(engineContent, {
-        signal,
-        flowId: this.#runFlowId,
-      });
+      return await this.#runEngine(engineContent, signal);
     } catch (ex) {
       // Skip the token retry flow on device or with a custom endpoint,
       // as the retry logic only applies to AuthProvider tokens.
       const rejection = openAIEngine.#getAuthRejection(ex);
-      if (!rejection || this.isCustomEndpoint || this.#onDevice) {
+      if (!rejection || !this.#usesMLPA) {
         throw ex;
       }
 
@@ -375,10 +428,7 @@ export class openAIEngine {
       const updatedContent = { ...engineContent, token: newToken };
 
       try {
-        return await this.engineInstance.run(updatedContent, {
-          signal,
-          flowId: this.#runFlowId,
-        });
+        return await this.#runEngine(updatedContent, signal);
       } catch (retryEx) {
         const retryRejection = openAIEngine.#getAuthRejection(retryEx);
         if (signal?.aborted || !retryRejection) {
@@ -419,8 +469,110 @@ export class openAIEngine {
       this.#flowId,
       this.feature,
       this.#baseURL,
-      this.#apiKey
+      this.#apiKey,
+      this.#maxRetries
     );
+  }
+
+  /**
+   * Asks MLPA to answer with the error code from the mock error pref, for
+   * testing error handling end to end.
+   *
+   * @param {object} request
+   * @returns {object}
+   */
+  #withMockError(request) {
+    const mockErrorHeaders = openAIEngine.mockErrorHeaders("chat");
+    if (!Object.keys(mockErrorHeaders).length || !this.#usesMLPA) {
+      return request;
+    }
+    return {
+      ...request,
+      requestHeaders: { ...request.requestHeaders, ...mockErrorHeaders },
+    };
+  }
+
+  /**
+   * The mock error pref is a JSON object mapping a target to the error code
+   * sent to MLPA as is, e.g. {"chat": 12, "refresh": "upstream-501"}.
+   *
+   * @param {"chat"|"refresh"|"issue"} target The kind of MLPA request
+   * @returns {object} The Fastly key header when one is set, plus a header
+   *   asking MLPA to answer with the error code the pref sets for target
+   */
+  static mockErrorHeaders(target) {
+    const headers = {};
+    if (openAIEngine.mlpaFastlyKey) {
+      headers["x-fastly-request"] = openAIEngine.mlpaFastlyKey;
+    }
+    const code = openAIEngine.mlpaMockError[target];
+    if (code) {
+      headers["x-mlpa-mock-error"] = String(code);
+    }
+    return headers;
+  }
+
+  /**
+   * Whether requests go to MLPA, so their outcome is reported to AccessService.
+   *
+   * @returns {boolean}
+   */
+  get #usesMLPA() {
+    return this.backend === BACKEND.MLPA;
+  }
+
+  /**
+   * Runs one request and reports its outcome to AccessService, unless the
+   * request doesn't go to MLPA or the user stopped it first.
+   *
+   * @param {object} engineContent The request, without its AbortSignal
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<object>} The LLM response
+   */
+  async #runEngine(engineContent, signal) {
+    let result;
+    try {
+      result = await this.engineInstance.run(engineContent, {
+        signal,
+        flowId: this.#runFlowId,
+      });
+    } catch (error) {
+      if (this.#usesMLPA) {
+        AccessService.reportError(error, this.#serviceType);
+      }
+      throw error;
+    }
+    if (this.#usesMLPA && !signal?.aborted) {
+      AccessService.reportSuccess(this.#serviceType);
+    }
+    return result;
+  }
+
+  /**
+   * Streams one request and reports its outcome to AccessService, unless the
+   * request doesn't go to MLPA or the user stopped it first.
+   *
+   * @param {object} engineOptions The request, without its AbortSignal
+   * @param {AbortSignal} [signal]
+   * @yields {object} LLM streaming response chunks
+   */
+  async *#streamEngine(engineOptions, signal) {
+    try {
+      yield* yieldUntilAborted(
+        this.engineInstance.runWithGenerator(engineOptions, {
+          flowId: this.#runFlowId,
+        }),
+        signal
+      );
+    } catch (error) {
+      if (this.#usesMLPA) {
+        AccessService.reportError(error, this.#serviceType);
+      }
+      throw error;
+    }
+    if (this.#usesMLPA && !signal?.aborted) {
+      AccessService.reportSuccess(this.#serviceType);
+    }
   }
 
   /**
@@ -443,19 +595,15 @@ export class openAIEngine {
    */
   async *_runWithGeneratorAuth(options) {
     // AbortSignal cannot be cloned via postMessage (structured clone algorithm).
-    const { signal, ...engineOptions } = options;
+    const { signal, ...rest } = options;
+    const engineOptions = this.#withMockError(rest);
     try {
-      yield* yieldUntilAborted(
-        this.engineInstance.runWithGenerator(engineOptions, {
-          flowId: this.#runFlowId,
-        }),
-        signal
-      );
+      yield* this.#streamEngine(engineOptions, signal);
     } catch (ex) {
       // Skip the token retry flow on device or with a custom endpoint,
       // as the retry logic only applies to AuthProvider tokens.
       const rejection = openAIEngine.#getAuthRejection(ex);
-      if (!rejection || this.isCustomEndpoint || this.#onDevice) {
+      if (!rejection || !this.#usesMLPA) {
         throw ex;
       }
 
@@ -476,12 +624,7 @@ export class openAIEngine {
       const updatedOptions = { ...engineOptions, token: newToken };
 
       try {
-        yield* yieldUntilAborted(
-          this.engineInstance.runWithGenerator(updatedOptions, {
-            flowId: this.#runFlowId,
-          }),
-          signal
-        );
+        yield* this.#streamEngine(updatedOptions, signal);
       } catch (retryEx) {
         const retryRejection = openAIEngine.#getAuthRejection(retryEx);
         if (!retryRejection) {
@@ -560,3 +703,25 @@ async function* yieldUntilAborted(generator, signal) {
 XPCOMUtils.defineLazyPreferenceGetter(openAIEngine, "endpoint", ENDPOINT_PREF);
 
 XPCOMUtils.defineLazyPreferenceGetter(openAIEngine, "apiKey", APIKEY_PREF);
+
+XPCOMUtils.defineLazyPreferenceGetter(
+  openAIEngine,
+  "mlpaFastlyKey",
+  MLPA_FASTLY_KEY_PREF,
+  ""
+);
+
+XPCOMUtils.defineLazyPreferenceGetter(
+  openAIEngine,
+  "mlpaMockError",
+  MLPA_MOCK_ERROR_PREF,
+  "{}",
+  null,
+  value => {
+    try {
+      return JSON.parse(value) ?? {};
+    } catch {
+      return {};
+    }
+  }
+);

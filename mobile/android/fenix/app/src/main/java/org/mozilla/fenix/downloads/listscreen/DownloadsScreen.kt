@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -52,7 +51,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.PreviewParameter
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import mozilla.components.compose.base.annotation.FlexibleWindowLightDarkPreview
@@ -62,6 +60,7 @@ import mozilla.components.compose.base.button.RadioButton
 import mozilla.components.compose.base.button.TextButton
 import mozilla.components.compose.base.menu.DropdownMenu
 import mozilla.components.compose.base.menu.MenuItem
+import mozilla.components.compose.base.modifier.safeImePadding
 import mozilla.components.compose.base.snackbar.Snackbar
 import mozilla.components.compose.base.snackbar.displaySnackbar
 import mozilla.components.compose.base.text.Text
@@ -234,7 +233,7 @@ fun DownloadsScreen(
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier.imePadding(),
+                modifier = Modifier.safeImePadding(),
             ) {
                 Snackbar(snackbarData = it)
             }
@@ -382,7 +381,7 @@ private fun DownloadsScreenContent(
     onCloseChangeFileExtensionDialog: () -> Unit,
 ) {
     Column(
-        modifier = Modifier.padding(paddingValues).imePadding(),
+        modifier = Modifier.padding(paddingValues).safeImePadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (uiState.filtersToDisplay.isNotEmpty()) {
@@ -535,6 +534,7 @@ private fun NoSearchResults(modifier: Modifier = Modifier) {
             text = stringResource(id = R.string.download_search_no_results_found),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = FirefoxTheme.typography.body2,
+            textAlign = TextAlign.Center,
         )
     }
 }
@@ -557,6 +557,7 @@ private fun EmptyState(modifier: Modifier = Modifier) {
             text = stringResource(id = R.string.download_empty_message_2),
             color = MaterialTheme.colorScheme.onSurface,
             style = FirefoxTheme.typography.headline6,
+            textAlign = TextAlign.Center,
         )
 
         Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static100))
@@ -565,6 +566,7 @@ private fun EmptyState(modifier: Modifier = Modifier) {
             text = stringResource(id = R.string.download_empty_description),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = FirefoxTheme.typography.body2,
+            textAlign = TextAlign.Center,
         )
     }
 }
@@ -665,14 +667,14 @@ private fun DeleteOptionRow(
                     onClick = onClick,
                     role = Role.RadioButton,
                 )
-                .padding(vertical = 12.dp),
+                .padding(vertical = FirefoxTheme.layout.space.static150),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(
             selected = selected,
             onClick = onClick,
         )
-        Spacer(modifier = Modifier.width(16.dp))
+        Spacer(modifier = Modifier.width(FirefoxTheme.layout.space.static200))
         Column {
             Text(
                 text = title,

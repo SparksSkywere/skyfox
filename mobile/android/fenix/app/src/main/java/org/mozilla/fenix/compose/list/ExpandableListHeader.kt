@@ -26,7 +26,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import mozilla.components.ui.icons.R as iconsR
 import org.mozilla.fenix.theme.FirefoxTheme
 
@@ -51,7 +50,8 @@ fun ExpandableListHeader(
     headerTextStyle: TextStyle = FirefoxTheme.typography.headline8,
     headerTextColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
     iconTint: Color = MaterialTheme.colorScheme.onPrimaryContainer,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+    contentPadding: PaddingValues =
+        PaddingValues(horizontal = FirefoxTheme.layout.space.static200, vertical = FirefoxTheme.layout.space.static100),
     expanded: Boolean? = null,
     expandActionContentDescription: String? = null,
     collapseActionContentDescription: String? = null,
@@ -84,7 +84,7 @@ fun ExpandableListHeader(
             }
 
             expanded?.let {
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(FirefoxTheme.layout.space.static100))
 
                 Icon(
                     painter =
@@ -102,7 +102,7 @@ fun ExpandableListHeader(
                         } else {
                             expandActionContentDescription
                         },
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(FirefoxTheme.layout.size.static250),
                     tint = iconTint,
                 )
             }
@@ -147,12 +147,15 @@ private fun HeaderWithClickableIconPreview() {
                 Box(
                     modifier =
                         Modifier.clickable(onClick = { println("delete clicked") })
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .padding(
+                                horizontal = FirefoxTheme.layout.space.static200,
+                                vertical = FirefoxTheme.layout.space.static100,
+                            )
                 ) {
                     Icon(
                         painter = painterResource(iconsR.drawable.mozac_ic_delete_24),
                         contentDescription = "click me",
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(FirefoxTheme.layout.size.static250),
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                 }
@@ -173,12 +176,15 @@ private fun CollapsibleHeaderWithClickableIconPreview() {
                 Box(
                     modifier =
                         Modifier.clickable(onClick = { println("delete clicked") })
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .padding(
+                                horizontal = FirefoxTheme.layout.space.static200,
+                                vertical = FirefoxTheme.layout.space.static100,
+                            )
                 ) {
                     Icon(
                         painter = painterResource(iconsR.drawable.mozac_ic_delete_24),
                         contentDescription = "click me",
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(FirefoxTheme.layout.size.static250),
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                 }

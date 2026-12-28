@@ -33,7 +33,12 @@ const val MESSAGING_FEATURE_ID = "messaging"
 /** The maximum number of times to retry [NimbusMessagingInterface.createMessageHelper]. */
 private const val MAX_RETRY_ATTEMPTS = 5
 
-/** Provides messages from [messagingFeature] and combine with the metadata store on [metadataStorage]. */
+/**
+ * Provides messages from [messagingFeature] and combine with the metadata store on [metadataStorage].
+ *
+ * @param surfaceKeys The keys of the message surfaces of the app. A message that the key of its surface cannot decode
+ *   is malformed.
+ */
 class NimbusMessagingStorage(
     private val context: Context,
     private val metadataStorage: MessageMetadataStorage,
@@ -43,6 +48,7 @@ class NimbusMessagingStorage(
     private val nimbus: NimbusMessagingInterface,
     private val messagingFeature: FeatureHolder<Messaging>,
     private val attributeProvider: JexlAttributeProvider? = null,
+    surfaceKeys: Collection<MessageSurfaceKey<*, *>> = emptyList(),
     private val now: () -> Long = { System.currentTimeMillis() },
 ) {
     /**
@@ -50,6 +56,7 @@ class NimbusMessagingStorage(
      * message id.
      */
     @VisibleForTesting val malFormedMap = mutableMapOf<String, String>()
+    private val surfaceDecoders = surfaceKeys.associate { it.id to it.decoder }
     private val logger = Logger("MessagingStorage")
 
     /**
@@ -92,26 +99,35 @@ class NimbusMessagingStorage(
     suspend fun getMessage(key: String): Message? = createMessage(messagingFeature.value(), key)
 
     private suspend fun createMessage(featureValue: Messaging, key: String): Message? {
-        val message = createMessageOrNull(featureValue, key)
+        val message = createMessageOrNull(featureValue, key)?.takeIf { canShow(it) }
         if (message == null) {
             reportMalformedMessage(key)
         }
         return message
     }
 
+    /**
+     * Returns true if the surface of [message] can show it. A control message, and a message for a surface that has no
+     * key, are not decoded.
+     */
+    private fun canShow(message: Message): Boolean {
+        if (message.data.isControl) {
+            return true
+        }
+        val decoder = surfaceDecoders[message.surface] ?: return true
+        return decoder.decode(message) != null
+    }
+
     @Suppress("ReturnCount")
     private suspend fun createMessageOrNull(featureValue: Messaging, key: String): Message? {
         val message = featureValue.messages[key] ?: return null
 
-        val action =
-            if (!message.isControl) {
-                if (message.text.isBlank()) {
-                    return null
-                }
-                sanitizeAction(message.action, featureValue.actions) ?: return null
-            } else {
-                "CONTROL_ACTION"
+        if (!message.isControl) {
+            if (message.text.isBlank()) {
+                return null
             }
+            sanitizeAction(message.action, featureValue.actions) ?: return null
+        }
 
         val triggerIfAll = sanitizeTriggers(message.triggerIfAll, featureValue.triggers) ?: return null
         val excludeIfAny = sanitizeTriggers(message.excludeIfAny, featureValue.triggers) ?: return null
@@ -122,15 +138,12 @@ class NimbusMessagingStorage(
         return Message(
             id = key,
             data = message,
-            action = action,
-            style = style,
-            triggerIfAll = triggerIfAll,
-            excludeIfAny = excludeIfAny,
+            envelope = Message.Envelope(style = style, triggerIfAll = triggerIfAll, excludeIfAny = excludeIfAny),
             metadata = storageMetadata[key] ?: addMetadata(key),
         )
     }
 
-    @VisibleForTesting(otherwise = PRIVATE)
+    /** Records that the message with the given [key] is malformed. */
     internal fun reportMalformedMessage(key: String) {
         messagingFeature.recordMalformedConfiguration(key)
         onMalformedMessage(key)
@@ -159,7 +172,7 @@ class NimbusMessagingStorage(
                 createMessage(featureValue, key)
             }
             .sortedByDescending {
-                it.style.priority
+                it.priority
             }
     }
 
@@ -189,7 +202,7 @@ class NimbusMessagingStorage(
                     it.surface == surface
                 }
                 .filter {
-                    !it.isExpired && !it.metadata.dismissed && !it.metadata.pressed
+                    it.data.enabled && !it.isExpired && !it.metadata.dismissed && !it.metadata.pressed
                 }
         return createMessagingHelper(triggerContext).use {
             getNextMessage(
@@ -279,37 +292,41 @@ class NimbusMessagingStorage(
     }
 
     /**
-     * Returns a pair of uuid and valid action for the provided [message].
+     * Returns a pair of uuid and valid action for the provided [messageAction], or null if its action is not one of the
+     * actions of the [messagingFeature].
      *
-     * The message's action-params are appended as query parameters to the action URI, URI encoding the values as it
-     * goes.
+     * The action is first resolved to its URI using the actions of the [messagingFeature].
+     *
+     * The action-params are appended as query parameters to the action URI, URI encoding the values as it goes.
      *
      * Uses Nimbus' targeting attributes to do basic string interpolation.
      *
      * e.g. `https://example.com/{locale}/whats-new.html?version={app_version}`
      *
-     * If the string `{uuid}` is detected in the [message]'s action, then it is replaced with a random UUID. This is
+     * If the string `{uuid}` is detected in the [messageAction], then it is replaced with a random UUID. This is
      * returned as the first value of the returned [Pair].
      *
      * The fully resolved (with all substitutions) action is returned as the second value of the [Pair].
      */
-    internal fun generateUuidAndFormatMessage(message: Message): Pair<String?, String> =
+    internal fun generateUuidAndFormatAction(messageAction: MessageAction): Pair<String?, String>? =
         createMessagingHelper().use { helper ->
-            generateUuidAndFormatMessage(message, helper)
+            generateUuidAndFormatAction(messageAction, helper)
         }
 
     @VisibleForTesting(otherwise = PRIVATE)
-    internal fun generateUuidAndFormatMessage(
-        message: Message,
+    internal fun generateUuidAndFormatAction(
+        messageAction: MessageAction,
         helper: NimbusMessagingHelperInterface,
-    ): Pair<String?, String> {
+    ): Pair<String?, String>? {
+        val unformattedAction = sanitizeAction(messageAction.action, messagingFeature.value().actions) ?: return null
+
         // The message action is part or all of a valid URL, likely to be a deeplink.
         // If it's an internal deeplink, we don't yet know the scheme, so
         // we'll prepend it later: these should just have a :// prefix right now.
         // e.g. market://details?id=org.mozilla.blah or ://open
 
         // We need to construct it from the parts coming in from the message:
-        // the message.action, the message.actionParams and the attribute context.
+        // the messageAction.action, the messageAction.actionParams and the attribute context.
         //
         // Any part of the action may have string params taken from the attribute
         // context, and a special {uuid}.
@@ -325,7 +342,7 @@ class NimbusMessagingStorage(
 
         // We also want to do any string substitutions e.g. locale
         // or UUID for the action.
-        val action = formatWithUuid(message.action)
+        val action = formatWithUuid(unformattedAction)
 
         // Now we use a string builder to add the actionParams as query params to the URL.
         val sb = StringBuilder(action)
@@ -339,7 +356,7 @@ class NimbusMessagingStorage(
                 '?'
             }
 
-        for ((queryParamName, queryParamValue) in message.data.actionParams) {
+        for ((queryParamName, queryParamValue) in messageAction.actionParams) {
             val v = formatWithUuid(queryParamValue)
             sb.append(separator).append(queryParamName).append('=').append(Uri.encode(v))
 
@@ -389,10 +406,10 @@ class NimbusMessagingStorage(
         message: Message,
         helper: NimbusMessagingHelperInterface,
     ): Boolean {
-        return message.triggerIfAll.all { condition ->
+        return message.envelope.triggerIfAll.all { condition ->
             evalJexl(message, helper, condition)
         } &&
-            !message.excludeIfAny.any { condition ->
+            !message.envelope.excludeIfAny.any { condition ->
                 evalJexl(message, helper, condition)
             }
     }

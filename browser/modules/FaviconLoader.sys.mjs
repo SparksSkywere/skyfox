@@ -197,11 +197,18 @@ class FaviconLoad {
         Ci.nsILoadInfo.SEC_ALLOW_CROSS_ORIGIN_INHERITS_SEC_CONTEXT;
     }
 
+    const loadingPrincipal =
+      iconInfo.overrideLoadingPrincipal ?? iconInfo.node.nodePrincipal;
+    // LoadInfo requires a loading node to have the loading principal.
+    const loadingNode = iconInfo.overrideLoadingPrincipal
+      ? null
+      : iconInfo.node;
+
     this.channel = Services.io.newChannelFromURI(
       iconInfo.iconUri,
-      iconInfo.node,
-      iconInfo.node.nodePrincipal,
-      iconInfo.node.nodePrincipal,
+      loadingNode,
+      loadingPrincipal,
+      loadingPrincipal,
       securityFlags |
         Ci.nsILoadInfo.SEC_ALLOW_CHROME |
         Ci.nsILoadInfo.SEC_DISALLOW_SCRIPT,
@@ -345,26 +352,12 @@ class FaviconLoad {
     // By default we don't store icons added after the `pageshow` event as they
     // may be used to show a badge, indicate a service status, or other form
     // of icon animations.
-    let canStoreIcon = this.icon.beforePageShow;
     // We make an exception for root icons, as they are unlikely to be used
     // as status indicators, and in general they are always usable.
-    if (this.icon.iconUri.filePath == "/favicon.ico") {
-      canStoreIcon = true;
-    } else {
-      // Do not store non-root icons if `Cache-Control: no-store` header is set.
-      try {
-        if (
-          this.channel instanceof Ci.nsIHttpChannel &&
-          this.channel.isNoStoreResponse()
-        ) {
-          canStoreIcon = false;
-        }
-      } catch (ex) {
-        if (ex.result != Cr.NS_ERROR_NOT_AVAILABLE) {
-          throw ex;
-        }
-      }
-    }
+    // `Cache-Control: no-store` is intentionally ignored, as sites often serve
+    // their regular icons with it.
+    let canStoreIcon =
+      this.icon.beforePageShow || this.icon.iconUri.filePath == "/favicon.ico";
 
     // Attempt to get an expiration time from the cache.  If this fails, we'll
     // use this default.
@@ -605,6 +598,39 @@ class IconLoader {
     this.actor = actor;
   }
 
+  /**
+   * Sends a TRUSTED_FAVICON_SCHEMES URL to the parent after checking that the
+   * node's principal may load it.
+   *
+   * @param {nsIURI} iconURI
+   * @param {object} iconInfo
+   */
+  #setIconForTrustedSchemeURL(
+    iconURI,
+    { node, beforePageShow, isRichIcon, isTabIcon }
+  ) {
+    // We need to do a manual security check because the channel won't do
+    // it for us.
+    try {
+      Services.scriptSecurityManager.checkLoadURIWithPrincipal(
+        node.nodePrincipal,
+        iconURI,
+        Services.scriptSecurityManager.ALLOW_CHROME
+      );
+    } catch (ex) {
+      return;
+    }
+    this.actor.sendAsyncMessage("Link:SetIcon", {
+      originalURL: iconURI.spec,
+      expiration: undefined,
+      iconURL: iconURI.spec,
+      canStoreIcon: beforePageShow && iconURI.schemeIs("data"),
+      beforePageShow,
+      isRichIcon,
+      isTabIcon,
+    });
+  }
+
   async load(iconInfo) {
     if (this._loader) {
       // If we're already loading this icon, just let it finish.
@@ -615,27 +641,7 @@ class IconLoader {
     }
 
     if (TRUSTED_FAVICON_SCHEMES.includes(iconInfo.iconUri.scheme)) {
-      // We need to do a manual security check because the channel won't do
-      // it for us.
-      try {
-        Services.scriptSecurityManager.checkLoadURIWithPrincipal(
-          iconInfo.node.nodePrincipal,
-          iconInfo.iconUri,
-          Services.scriptSecurityManager.ALLOW_CHROME
-        );
-      } catch (ex) {
-        return;
-      }
-      this.actor.sendAsyncMessage("Link:SetIcon", {
-        originalURL: iconInfo.iconUri.spec,
-        expiration: undefined,
-        iconURL: iconInfo.iconUri.spec,
-        canStoreIcon:
-          iconInfo.beforePageShow && iconInfo.iconUri.schemeIs("data"),
-        beforePageShow: iconInfo.beforePageShow,
-        isRichIcon: iconInfo.isRichIcon,
-        isTabIcon: iconInfo.isTabIcon,
-      });
+      this.#setIconForTrustedSchemeURL(iconInfo.iconUri, iconInfo);
       return;
     }
 
@@ -673,6 +679,12 @@ class IconLoader {
           isRichIcon: iconInfo.isRichIcon,
           isTabIcon: iconInfo.isTabIcon,
         });
+        if (
+          iconInfo.fallbackIconURI &&
+          TRUSTED_FAVICON_SCHEMES.includes(iconInfo.fallbackIconURI.scheme)
+        ) {
+          this.#setIconForTrustedSchemeURL(iconInfo.fallbackIconURI, iconInfo);
+        }
       }
     } finally {
       this._loader = null;
@@ -756,10 +768,20 @@ export class FaviconLoader {
     return false;
   }
 
-  addDefaultIcon(pageUri) {
+  /**
+   * @param {nsIURI} pageUri
+   * @param {object} [options]
+   * @param {nsIURI} [options.fallbackIconURI] A URL using one of
+   *   TRUSTED_FAVICON_SCHEMES, used if the load fails without being aborted.
+   * @param {nsIPrincipal} [options.overrideLoadingPrincipal] Principal to use
+   *   for the favicon channel. Supplying it omits the loading node.
+   */
+  addDefaultIcon(pageUri, { fallbackIconURI, overrideLoadingPrincipal } = {}) {
     // Currently ImageDocuments will just load the default favicon, see bug
     // 403651 for discussion.
     this.iconInfos.push({
+      fallbackIconURI,
+      overrideLoadingPrincipal,
       iconUri: pageUri.mutate().setPathQueryRef("/favicon.ico").finalize(),
       width: -1,
       isRichIcon: false,

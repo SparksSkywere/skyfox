@@ -1,10 +1,10 @@
 .ad-banner-wrapper {
   --banner-padding: var(--space-large);
   --billboard-width: 970px;
-  --billboard-container-width: calc( var(--billboard-width) + ( var(--banner-padding) * 2 ));
+  --billboard-container-width: calc(var(--billboard-width) + (var(--banner-padding) * 2));
   --billboard-height: 250px;
   --leaderboard-width: 728px;
-  --leaderboard-container-width: calc(var(--leaderboard-width) + ( var(--banner-padding) * 2 ));
+  --leaderboard-container-width: calc(var(--leaderboard-width) + (var(--banner-padding) * 2));
   --leaderboard-height: 90px;
 
   position: relative;
@@ -79,7 +79,8 @@
       pointer-events: none;
       height: 100%;
 
-      &:hover, &:focus-within {
+      &:hover,
+      &:focus-within {
         opacity: 1;
       }
 
@@ -110,6 +111,8 @@
     }
 
     &.billboard {
+      --billboard-container-width: var(--col-span-12);
+
       width: var(--billboard-container-width);
 
       .ad-banner-content {
@@ -123,6 +126,14 @@
 
       .ad-banner-sponsored {
         width: var(--billboard-width);
+        height: 19px;
+      }
+
+      .ad-banner-link {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding-block-start: var(--space-small);
       }
 
       @media (width <= 1015px) {
@@ -148,21 +159,5 @@
     }
 
     z-index: 1;
-  }
-}
-
-// @nova-cleanup(remove-conditional): Remove .nova-enabled selector, make default behavior for .ad-banner-inner.billboard
-.nova-enabled .ad-banner-wrapper .ad-banner-inner.billboard {
-  --billboard-container-width: var(--col-span-12);
-
-  .ad-banner-link {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding-block-start: var(--space-small);
-
-    .ad-banner-sponsored {
-      height: 19px;
-    }
   }
 }

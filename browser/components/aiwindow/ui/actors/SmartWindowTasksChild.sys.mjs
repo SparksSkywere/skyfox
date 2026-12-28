@@ -6,6 +6,11 @@
  * Child actor for SmartWindowTasks to handle communication with the parent process.
  */
 export class SmartWindowTasksChild extends JSWindowActorChild {
+  static #EVENTS_TO_CONTENT = new Set([
+    "SmartWindowTasks:BlockedStateChanged",
+    "SmartWindowTasks:ResearchChanged",
+  ]);
+
   static #VALID_EVENTS_FROM_CONTENT = new Set([
     "SmartWindowTasks:RequestListMonitors",
     "SmartWindowTasks:RequestCreateMonitor",
@@ -15,6 +20,9 @@ export class SmartWindowTasksChild extends JSWindowActorChild {
     "SmartWindowTasks:RequestPauseMonitor",
     "SmartWindowTasks:RequestConstants",
     "SmartWindowTasks:RequestOpenUrl",
+    "SmartWindowTasks:RequestListResearch",
+    "SmartWindowTasks:RequestOpenResearchReport",
+    "SmartWindowTasks:RequestDeleteResearchReport",
   ]);
 
   #eventToMessageMap = new Map([
@@ -26,6 +34,15 @@ export class SmartWindowTasksChild extends JSWindowActorChild {
     ["SmartWindowTasks:RequestPauseMonitor", "SmartWindowTasks:PauseMonitor"],
     ["SmartWindowTasks:RequestConstants", "SmartWindowTasks:GetConstants"],
     ["SmartWindowTasks:RequestOpenUrl", "SmartWindowTasks:OpenUrl"],
+    ["SmartWindowTasks:RequestListResearch", "SmartWindowTasks:ListResearch"],
+    [
+      "SmartWindowTasks:RequestOpenResearchReport",
+      "SmartWindowTasks:OpenResearchReport",
+    ],
+    [
+      "SmartWindowTasks:RequestDeleteResearchReport",
+      "SmartWindowTasks:DeleteResearchReport",
+    ],
   ]);
 
   /**
@@ -35,7 +52,7 @@ export class SmartWindowTasksChild extends JSWindowActorChild {
    * @param {string} message.name
    */
   receiveMessage({ name }) {
-    if (name === "SmartWindowTasks:BlockedStateChanged") {
+    if (SmartWindowTasksChild.#EVENTS_TO_CONTENT.has(name)) {
       this.contentWindow?.dispatchEvent(
         new this.contentWindow.CustomEvent(name)
       );

@@ -15,6 +15,7 @@
 #include "mozilla/SyncRunnable.h"
 #include "mozilla/TaskQueue.h"
 #include "mozilla/gfx/2D.h"
+#include "mozilla/gfx/BuildConstants.h"
 #include "mozilla/gfx/CanvasManagerParent.h"
 #include "mozilla/gfx/CanvasRenderThread.h"
 #include "mozilla/gfx/DataSourceSurfaceWrapper.h"
@@ -69,10 +70,12 @@ UniquePtr<TextureData> CanvasTranslator::CreateTextureData(
 
 CanvasTranslator::CanvasTranslator(
     layers::SharedSurfacesHolder* aSharedSurfacesHolder,
-    const dom::ContentParentId& aContentId, uint32_t aManagerId)
+    const dom::ContentParentId& aContentId, GeckoChildID aChildID,
+    uint32_t aManagerId)
     : mSharedSurfacesHolder(aSharedSurfacesHolder),
       mMaxSpinCount(StaticPrefs::gfx_canvas_remote_max_spin_count()),
       mContentId(aContentId),
+      mChildID(aChildID),
       mManagerId(aManagerId),
       mCanvasTranslatorEventsLock(
           "CanvasTranslator::mCanvasTranslatorEventsLock") {
@@ -139,7 +142,6 @@ mozilla::ipc::IPCResult CanvasTranslator::RecvInitTranslator(
   mTextureType = aTextureType;
   mWebglTextureType = aWebglTextureType;
   mBackendType = aBackendType;
-  mOtherChildID = OtherChildID();
 
   mHeaderShmem = aReadHandle.Map();
   if (!mHeaderShmem) {
@@ -444,6 +446,14 @@ bool CanvasTranslator::SetDataSurfaceBuffer(
 void CanvasTranslator::GetDataSurface(uint32_t aId, uint64_t aSurfaceRef) {
   MOZ_RELEASE_ASSERT(IsInTaskQueue());
 
+  auto clearOnFailure = MakeScopeExit([&] {
+    DataSurfaceBufferWillChange(aId);
+    auto it = mDataSurfaceShmems.find(aId);
+    if (it != mDataSurfaceShmems.end() && it->second.mShmem.IsValid()) {
+      memset(it->second.mShmem.DataAs<uint8_t>(), 0, it->second.mShmem.Size());
+    }
+  });
+
   ReferencePtr surfaceRef = reinterpret_cast<void*>(aSurfaceRef);
   RefPtr<gfx::DataSourceSurface> dataSurface = LookupDataSurface(surfaceRef);
   if (!dataSurface) {
@@ -486,6 +496,7 @@ void CanvasTranslator::GetDataSurface(uint32_t aId, uint64_t aSurfaceRef) {
     it->second.mOwner = dataSurface;
     dataSurface->AddUserData(&mDataSurfaceShmemIdKey,
                              reinterpret_cast<void*>(aId), nullptr);
+    clearOnFailure.release();
     return;
   }
 
@@ -498,6 +509,7 @@ void CanvasTranslator::GetDataSurface(uint32_t aId, uint64_t aSurfaceRef) {
 
   gfx::SwizzleData(map.GetData(), map.GetStride(), format, dst,
                    dstStride.value(), format, dstSize);
+  clearOnFailure.release();
 }
 
 already_AddRefed<gfx::SourceSurface>
@@ -1486,7 +1498,7 @@ bool CanvasTranslator::PresentTexture(
 
 void CanvasTranslator::EnsureRemoteTextureOwner(RemoteTextureOwnerId aOwnerId) {
   if (!mRemoteTextureOwner) {
-    mRemoteTextureOwner = new RemoteTextureOwnerClient(mOtherChildID);
+    mRemoteTextureOwner = new RemoteTextureOwnerClient(mChildID);
   }
   if (aOwnerId.IsValid() && !mRemoteTextureOwner->IsRegistered(aOwnerId)) {
     mRemoteTextureOwner->RegisterTextureOwner(aOwnerId,
@@ -1983,8 +1995,21 @@ already_AddRefed<gfx::SourceSurface> CanvasTranslator::ImportSharedSnapshot(
     return nullptr;
   }
 
+  // For a surface with a keyed mutex, BeginRead acquires the mutex for the
+  // producer until EndRead. The import acquires the same mutex to read the
+  // texture, so it would time out while the producer holds it. The producer
+  // released the mutex when it finished writing the snapshot, so the import
+  // can safely acquire it on its own.
+  const bool importLocks =
+      kIsWindows && aSnapshot.mDescriptor &&
+      aSnapshot.mDescriptor->type() ==
+          SurfaceDescriptor::TSurfaceDescriptorD3D10 &&
+      aSnapshot.mDescriptor->get_SurfaceDescriptorD3D10().hasKeyedMutex();
+
   RefPtr<gfx::SourceSurface> resolved;
-  aSnapshot.mSharedSurface->BeginRead();
+  if (!importLocks) {
+    aSnapshot.mSharedSurface->BeginRead();
+  }
   if (aSnapshot.mDescriptor) {
     if (aDT) {
       resolved =
@@ -1997,7 +2022,9 @@ already_AddRefed<gfx::SourceSurface> CanvasTranslator::ImportSharedSnapshot(
           nullptr, *aSnapshot.mDescriptor, aSize, aFormat);
     }
   }
-  aSnapshot.mSharedSurface->EndRead();
+  if (!importLocks) {
+    aSnapshot.mSharedSurface->EndRead();
+  }
   // Return the surface to the source context after releasing read access.
   // This also applies when a shared surface was captured without a descriptor.
   if (aSnapshot.mWebgl) {

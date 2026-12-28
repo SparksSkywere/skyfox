@@ -9,11 +9,13 @@
 
 #include <limits>
 
+#include "mozilla/Maybe.h"
 #include "mozilla/gfx/2D.h"
 #include "mozilla/webrender/WebRenderTypes.h"
 #include "nsTArray.h"
 
 namespace mozilla {
+class CachedWrPath;
 namespace wr {
 class DisplayListBuilder;
 }
@@ -52,17 +54,40 @@ class WrPathRecorder final : public gfx::PathBuilder {
   // inside of such a path.
   bool IsEmptyOrNonFinite() const { return mPoints.IsEmpty() || !mAllFinite; }
 
-  // The rect that positions the clip defined by DefineClip. It contains the
-  // path and its anti-aliasing. Only valid if !IsEmptyOrNonFinite().
-  wr::LayoutRect ClipRect() const;
+  // The rect that positions a clip to the inside of the recorded path. It
+  // contains the path and aAntialiasOutset around it for the anti-aliasing,
+  // with a separate outset on each axis.
+  // Only valid if !IsEmptyOrNonFinite().
+  wr::LayoutRect ClipRect(const gfx::Size& aAntialiasOutset) const {
+    return InflatedClipRect(Bounds(), 0.0f, aAntialiasOutset);
+  }
 
-  // Defines a clip to the inside of the recorded path. Makes the points
-  // relative to the clip rect's origin in place, so that a path that only
-  // moves keeps interning to the same WebRender path.
-  wr::WrClipId DefineClip(wr::DisplayListBuilder& aBuilder,
-                          wr::FillRule aFillRule);
+  // The rect that positions a path or stroke clip around points within
+  // aBounds, inflated by aOutset on both axes plus aAntialiasOutset.
+  static wr::LayoutRect InflatedClipRect(const wr::LayoutRect& aBounds,
+                                         float aOutset,
+                                         const gfx::Size& aAntialiasOutset);
+
+  // The anti-aliasing outset for a path whose points are mapped to device
+  // pixels by aToDevice: on each axis, how far one device pixel can reach in
+  // the space of the points, rounded up to a power of two. The rounding lets
+  // cached paths survive small scale changes, such as a pinch-zoom.
+  static gfx::Size AntialiasOutset(const gfx::Matrix& aToDevice);
+
+  // Applies aTransform to the recorded path and moves it into a CachedWrPath,
+  // with the points relative to the origin of ClipRect(aAntialiasOutset).
+  // aAntialiasOutset is in the space that aTransform maps to.
+  already_AddRefed<CachedWrPath> TakeCachedPath(
+      const gfx::Matrix& aTransform, const gfx::Size& aAntialiasOutset);
 
  private:
+  wr::LayoutRect Bounds() const {
+    return wr::LayoutRect{wr::LayoutPoint{mMin.x, mMin.y},
+                          wr::LayoutPoint{mMax.x, mMax.y}};
+  }
+  // Makes the points relative to aRect's origin, and returns their bounds
+  // relative to it.
+  wr::LayoutRect MakeRelativeTo(const wr::LayoutRect& aRect);
   void BeginSubPath(const gfx::Point& aPoint);
   // Drawing after a Close() resumes from the closed sub-path's first point.
   void EnsureSubPath();

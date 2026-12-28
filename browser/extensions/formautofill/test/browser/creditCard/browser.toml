@@ -54,6 +54,8 @@ skip-if = [
 
 ["browser_creditCard_doorhanger_sync.js"]
 
+["browser_creditCard_dropdown_label.js"]
+
 ["browser_creditCard_dropdown_layout.js"]
 skip-if = [
   "true",
@@ -68,6 +70,8 @@ skip-if = [
 
 ["browser_creditCard_heuristics.js"]
 
+["browser_creditCard_nss_init_failure.js"]
+
 ["browser_creditCard_osAuth.js"]
 skip-if = [
   "os == 'linux' && os_version == '22.04' && arch == 'x86_64'",
@@ -75,8 +79,6 @@ skip-if = [
 ]
 
 ["browser_creditCard_preview_cleared_on_pointer_leave.js"]
-
-["browser_creditCard_programmatic_focus.js"]
 
 ["browser_creditCard_submission_autodetect_type.js"]
 
@@ -89,6 +91,9 @@ support-files = ["../creditCard/browser_telemetry_utils.js"]
 support-files = ["../creditCard/browser_telemetry_utils.js"]
 
 ["browser_creditCard_telemetry_cvv_prompt.js"]
+
+["browser_creditCard_telemetry_label.js"]
+support-files = ["../creditCard/browser_telemetry_utils.js"]
 
 ["browser_creditCard_telemetry_manage.js"]
 support-files = ["../creditCard/browser_telemetry_utils.js"]
@@ -109,6 +114,8 @@ skip-if = [
 
 ["browser_editCreditCardDialog_cvv.js"]
 
+["browser_editCreditCardDialog_label.js"]
+
 ["browser_insecure_form.js"]
 skip-if = [
   "true", # perma-fail see Bug 1456284
@@ -122,3 +129,5 @@ skip-if = [
 ["browser_manageCreditCardsDialog_cvv.js"]
 
 ["browser_paymentsList_cvv.js"]
+
+["browser_paymentsList_label.js"]

@@ -4,8 +4,10 @@
 
 package org.mozilla.fenix
 
+import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.Application
+import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -43,6 +45,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
 import mozilla.appservices.autofill.AutofillApiException
 import mozilla.components.browser.state.action.SearchAction.SearchConfigurationAvailabilityChanged
@@ -68,6 +71,7 @@ import mozilla.components.feature.tab.settings.migration.LegacyTabSettings
 import mozilla.components.lib.crash.CrashReporter
 import mozilla.components.service.fxa.manager.SyncEnginesStorage
 import mozilla.components.service.merino.sports.GlobalMerinoSportsDependencyProvider
+import mozilla.components.service.nimbus.messaging.FxNimbusMessaging
 import mozilla.components.service.sync.autofill.GlobalAutofillDependencyProvider
 import mozilla.components.service.sync.logins.GlobalLoginsDependencyProvider
 import mozilla.components.service.sync.logins.LoginsApiException
@@ -117,10 +121,10 @@ import org.mozilla.fenix.browser.browsingmode.BrowsingMode
 import org.mozilla.fenix.components.Components
 import org.mozilla.fenix.components.Core
 import org.mozilla.fenix.components.SharedPreferencesLegacyTabSettings
-import org.mozilla.fenix.components.appstate.AppAction
 import org.mozilla.fenix.components.initializeGlean
 import org.mozilla.fenix.components.metrics.MozillaProductDetector
 import org.mozilla.fenix.components.startMetricsIfEnabled
+import org.mozilla.fenix.components.toolbar.ToolbarPosition
 import org.mozilla.fenix.experiments.maybeFetchExperiments
 import org.mozilla.fenix.ext.application
 import org.mozilla.fenix.ext.components
@@ -130,6 +134,7 @@ import org.mozilla.fenix.home.collections.migration.CollectionsToTabGroupsMigrat
 import org.mozilla.fenix.home.topsites.getTopSitesConfig
 import org.mozilla.fenix.lifecycle.PowerSaveModeFeature
 import org.mozilla.fenix.lifecycle.StoreLifecycleObserver
+import org.mozilla.fenix.messaging.MessagingNimbusObserver
 import org.mozilla.fenix.nimbus.FxNimbus
 import org.mozilla.fenix.onboarding.MARKETING_CHANNEL_ID
 import org.mozilla.fenix.onboarding.reconcileOnboardingCompletionState
@@ -149,6 +154,7 @@ import org.mozilla.fenix.startupCrash.StartupCrashActivity
 import org.mozilla.fenix.theme.ThemeProvider
 import org.mozilla.fenix.theme.getTheme
 import org.mozilla.fenix.utils.Settings
+import org.mozilla.fenix.utils.canShowAddSearchWidgetPrompt
 import org.mozilla.fenix.utils.isLargeScreenSize
 import org.mozilla.fenix.wallpapers.Wallpaper
 import org.mozilla.fenix.widget.SearchWidgets
@@ -161,7 +167,8 @@ private const val BYTES_TO_MEGABYTES_CONVERSION = 1024.0 * 1024.0
  * The main application class for Fenix. Records data to measure initialization performance. Installs [CrashReporter],
  * initializes [Glean] in fenix builds and setup [Megazord] in the main process.
  */
-@Suppress("Registered", "TooManyFunctions", "LargeClass")
+@Suppress("TooManyFunctions", "LargeClass")
+@SuppressLint("Registered")
 open class FenixApplication : Application(), Provider, ThemeProvider, LegacyTabSettings.Provider, FaviconProvider {
     init {
         // [TIMER] Record startup timestamp as early as reasonable with some degree of consistency.
@@ -204,6 +211,14 @@ open class FenixApplication : Application(), Provider, ThemeProvider, LegacyTabS
         private set
 
     protected val ioDispatcher = IO
+
+    internal val messagingNimbusObserver =
+        MessagingNimbusObserver(
+            controller = lazy { components.nimbus.messaging },
+            appStore = lazy { components.appStore },
+            scope = applicationScope + ioDispatcher,
+            isExperimentationEnabled = { components.settings.isExperimentationEnabled },
+        )
 
     override fun onCreate() {
         super.onCreate()
@@ -282,7 +297,7 @@ open class FenixApplication : Application(), Provider, ThemeProvider, LegacyTabS
             // glean will queue this if the backend is still starting up.
             val stop = SystemClock.elapsedRealtimeNanos()
             val durationMillis = TimeUnit.NANOSECONDS.toMillis(stop - start)
-            PerfStartup.applicationOnCreate.accumulateSamples(listOf(durationMillis))
+            PerfStartup.applicationOnCreate.accumulateSamples(listOf(durationMillis.toULong()))
         }
     }
 
@@ -407,9 +422,15 @@ open class FenixApplication : Application(), Provider, ThemeProvider, LegacyTabS
 
         initializeRemoteSettingsSupport()
 
+        // Initialize the [AppStore] to make explicit that the first consumer is [restoreMessaging].  In the future, we
+        // might choose to enforce this invariant, i.e., enforce that [components.appStore] is not lazily instantiated
+        // before this point.  However, at this time, it is possible (although unlikely) that our Nimbus observer will
+        // be invoked before this point and we don't try to prevent that.
+        components.appStore
+
         restoreBrowserState()
         restoreDownloads()
-        restoreMessaging()
+        applicationScope.launch(ioDispatcher) { maybeRestoreMessaging() }
 
         maybeReconcileOnboardingCompletionState()
 
@@ -786,6 +807,8 @@ open class FenixApplication : Application(), Provider, ThemeProvider, LegacyTabS
         val nimbus = components.nimbus.sdk
         // … which we then can populate the feature configuration.
         FxNimbus.initialize { nimbus }
+
+        FxNimbusMessaging.features.messaging.addUpdateCallback(messagingNimbusObserver::onFeatureUpdated)
     }
 
     /**
@@ -816,9 +839,9 @@ open class FenixApplication : Application(), Provider, ThemeProvider, LegacyTabS
     }
 
     @VisibleForTesting
-    internal fun restoreMessaging() {
+    internal suspend fun maybeRestoreMessaging() {
         if (components.settings.isExperimentationEnabled) {
-            components.appStore.dispatch(AppAction.MessagingAction.Restore)
+            messagingNimbusObserver.restore(source = MessagingNimbusObserver.SOURCE_STARTUP)
         }
     }
 
@@ -1012,18 +1035,18 @@ open class FenixApplication : Application(), Provider, ThemeProvider, LegacyTabS
             val openTabsCount = settings.openTabsCount
             hasOpenTabs.set(openTabsCount > 0)
             if (openTabsCount > 0) {
-                tabsOpenCount.add(openTabsCount)
+                tabsOpenCount.add(openTabsCount.toUInt())
             }
 
             val openPrivateTabsCount = settings.openPrivateTabsCount
             if (openPrivateTabsCount > 0) {
-                privateTabsOpenCount.add(openPrivateTabsCount)
+                privateTabsOpenCount.add(openPrivateTabsCount.toUInt())
             }
 
             val topSitesSize = settings.topSitesSize
             hasTopSites.set(topSitesSize > 0)
             if (topSitesSize > 0) {
-                topSitesCount.add(topSitesSize)
+                topSitesCount.add(topSitesSize.toUInt())
             }
 
             val installedAddonSize = settings.installedAddonsCount
@@ -1041,13 +1064,13 @@ open class FenixApplication : Application(), Provider, ThemeProvider, LegacyTabS
             val desktopBookmarksSize = settings.desktopBookmarksSize
             hasDesktopBookmarks.set(desktopBookmarksSize > 0)
             if (desktopBookmarksSize > 0) {
-                desktopBookmarksCount.add(desktopBookmarksSize)
+                desktopBookmarksCount.add(desktopBookmarksSize.toUInt())
             }
 
             val mobileBookmarksSize = settings.mobileBookmarksSize
             hasMobileBookmarks.set(mobileBookmarksSize > 0)
             if (mobileBookmarksSize > 0) {
-                mobileBookmarksCount.add(mobileBookmarksSize)
+                mobileBookmarksCount.add(mobileBookmarksSize.toUInt())
             }
 
             tabViewSetting.set(settings.getTabViewPingString())
@@ -1064,7 +1087,7 @@ open class FenixApplication : Application(), Provider, ThemeProvider, LegacyTabS
             )
 
             ramMoreThanThreshold.set(isDeviceRamAboveThreshold)
-            deviceTotalRam.set(deviceTotalRAM)
+            deviceTotalRam.set(deviceTotalRAM.toULong())
 
             isLargeDevice.set(isLargeScreenSize())
             isAndroidAutomotive.set(isAutomotiveDevice)
@@ -1142,7 +1165,7 @@ open class FenixApplication : Application(), Provider, ThemeProvider, LegacyTabS
     }
 
     private fun setTermsOfUseStartUpMetrics(settings: Settings) {
-        TermsOfUse.version.set(settings.termsOfUseAcceptedVersion.toLong())
+        TermsOfUse.version.set(settings.termsOfUseAcceptedVersion.toULong())
         TermsOfUse.date.set(Date(settings.termsOfUseAcceptedTimeInMillis))
     }
 
@@ -1162,6 +1185,18 @@ open class FenixApplication : Application(), Provider, ThemeProvider, LegacyTabS
         deviceRamApproxMegabytes() > RAM_THRESHOLD_MEGABYTES
     }
 
+    internal val isPinWidgetSupported by lazy {
+        canShowAddSearchWidgetPrompt(AppWidgetManager.getInstance(applicationContext))
+    }
+
+    @VisibleForTesting
+    internal fun getHomepageSearchPositionMetricValue(settings: Settings) =
+        when {
+            settings.isHomepageMiddleSearchEnabled -> "middle"
+            settings.toolbarPosition == ToolbarPosition.BOTTOM -> "bottom"
+            else -> "top"
+        }
+
     @Suppress("CyclomaticComplexMethod")
     private fun setPreferenceMetrics(
         settings: Settings,
@@ -1180,6 +1215,7 @@ open class FenixApplication : Application(), Provider, ThemeProvider, LegacyTabS
             voiceSearchEnabled.set(settings.shouldShowVoiceSearch)
             googleLensEnabled.set(settings.googleLensIntegrationEnabled && settings.googleLensIntegrationUserEnabled)
             openLinksInAppEnabled.set(settings.openLinksInExternalApp)
+            openLinksInVideoSharing.set(settings.openLinksInVideoSharing)
             signedInSync.set(settings.signedInFxaAccount)
             isolatedContentProcessesEnabled.set(settings.isIsolatedProcessEnabled)
             appZygoteIsolatedContentProcessesEnabled.set(settings.isAppZygoteEnabled)
@@ -1202,6 +1238,8 @@ open class FenixApplication : Application(), Provider, ThemeProvider, LegacyTabS
                     else -> "top"
                 }
             )
+
+            homepageSearchPosition.set(getHomepageSearchPositionMetricValue(settings))
 
             toolbarModeSetting.set(
                 when {
@@ -1266,15 +1304,15 @@ open class FenixApplication : Application(), Provider, ThemeProvider, LegacyTabS
         applicationScope.launch(IO) {
             try {
                 val autoFillStorage = applicationContext.components.core.autofillStorage
-                Addresses.savedAll.set(autoFillStorage.countAllAddresses())
-                CreditCards.savedAll.set(autoFillStorage.countAllCreditCards())
+                Addresses.savedAll.set(autoFillStorage.countAllAddresses().toULong())
+                CreditCards.savedAll.set(autoFillStorage.countAllCreditCards().toULong())
             } catch (e: AutofillApiException) {
                 logger.error("Failed to fetch autofill data", e)
             }
 
             try {
                 val passwordsStorage = applicationContext.components.core.passwordsStorage
-                Logins.savedAll.set(passwordsStorage.count())
+                Logins.savedAll.set(passwordsStorage.count().toULong())
             } catch (e: LoginsApiException) {
                 logger.error("Failed to fetch list of logins", e)
             }

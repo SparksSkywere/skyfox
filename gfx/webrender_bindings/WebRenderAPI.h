@@ -31,6 +31,7 @@
 #include "nsString.h"
 
 class gfxContext;
+class nsIFrame;
 
 #undef None
 
@@ -174,9 +175,6 @@ class TransactionBuilder final {
                     uint16_t aTileSize, wr::Vec<uint8_t>& aBytes,
                     const wr::DeviceIntRect& aVisibleRect);
 
-  void AddExternalImageBuffer(ImageKey key, const ImageDescriptor& aDescriptor,
-                              ExternalImageId aHandle);
-
   void AddExternalImage(ImageKey key, const ImageDescriptor& aDescriptor,
                         ExternalImageId aExtID,
                         wr::ExternalImageType aImageType,
@@ -306,7 +304,6 @@ class WebRenderAPI final {
                 const gfx::SurfaceFormat& aFormat,
                 const mozilla::Range<uint8_t>& aBuffer, bool* aNeedsYFlip);
 
-  void ClearAllCaches();
   void SetBatchingLookback(uint32_t aCount);
   void SetBool(wr::BoolParameter, bool value);
   void SetInt(wr::IntParameter, int32_t value);
@@ -673,15 +670,20 @@ class DisplayListBuilder final {
   wr::WrClipId DefineRectClip(Maybe<wr::WrSpatialId> aSpace,
                               wr::LayoutRect aClipRect,
                               bool aAntiAliased = false);
-  // Clips to the inside of a path in the current space. See PathCommand for
-  // the number of points each command consumes. The points are relative to
-  // aRect's origin, aAabb contains all of them, and aRect also clips the
-  // path's content.
-  wr::WrClipId DefinePathClip(Span<const wr::PathCommand> aCommands,
-                              Span<const wr::LayoutPoint> aPoints,
-                              const wr::LayoutRect& aAabb,
+  // Clips to the inside of a path that the caller keeps across builds, in the
+  // current space. The points of the path are relative to aOrigin, and aRect
+  // also clips the path's content.
+  wr::WrClipId DefinePathClip(const wr::WrPath& aPath,
                               const wr::LayoutRect& aRect,
+                              const wr::LayoutPoint& aOrigin,
                               wr::FillRule aFillRule);
+  // Clips to the stroke of a path that the caller keeps across builds. The
+  // arguments are as for DefinePathClip, and aRect must also contain the
+  // stroke.
+  wr::WrClipId DefineStrokeClip(const wr::WrPath& aPath,
+                                const wr::LayoutRect& aRect,
+                                const wr::LayoutPoint& aOrigin,
+                                const wr::StrokeStyle& aStyle);
 
   // Like the ASR version below, without registering the node for an ASR.
   wr::WrSpatialId DefineStickyFrame(wr::WrSpatialId aParentSpatialId,
@@ -919,7 +921,6 @@ class DisplayListBuilder final {
     return mCurrentSpaceAndClipChain;
   }
 
-  const wr::PipelineId& CurrentPipelineId() const { return mPipelineId; }
   layers::WebRenderBackend GetBackendType() const { return mBackend; }
 
   // Checks to see if the innermost enclosing fixed pos item has the same
@@ -933,8 +934,8 @@ class DisplayListBuilder final {
   gfxContext* GetTextContext(wr::IpcResourceUpdateQueue& aResources,
                              const layers::StackingContextHelper& aSc,
                              layers::RenderRootStateManager* aManager,
-                             nsDisplayItem* aItem, nsRect& aBounds,
-                             const gfx::Point& aDeviceOffset);
+                             nsIFrame* aFrame, bool aBackfaceHidden,
+                             nsRect& aBounds, const gfx::Point& aDeviceOffset);
 
   // Try to avoid using this when possible.
   wr::WrState* Raw() { return mWrState; }

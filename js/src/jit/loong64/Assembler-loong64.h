@@ -130,6 +130,8 @@ static constexpr FloatRegister ReturnDoubleReg = f0;
 #if defined(ENABLE_JIT_SIMD)
 static constexpr FloatRegister ReturnSimd128Reg{FloatRegisters::f0,
                                                 FloatRegisters::Simd128};
+#else
+static constexpr FloatRegister ReturnSimd128Reg = InvalidFloatReg;
 #endif
 
 // Scratch register used for runtime call patching.
@@ -147,6 +149,9 @@ static constexpr FloatRegister ScratchSimd128Reg{FloatRegisters::f23,
                                                  FloatRegisters::Simd128};
 static constexpr FloatRegister ScratchSimd128Reg2{FloatRegisters::f22,
                                                   FloatRegisters::Simd128};
+#else
+static constexpr FloatRegister ScratchSimd128Reg = InvalidFloatReg;
+static constexpr FloatRegister ScratchSimd128Reg2 = InvalidFloatReg;
 #endif
 
 struct ScratchFloat32Scope : public AutoFloatRegisterScope {
@@ -255,6 +260,7 @@ static constexpr Register RegExpExecTestStringReg = CallTempReg1;
 static constexpr Register RegExpSearcherRegExpReg = CallTempReg0;
 static constexpr Register RegExpSearcherStringReg = CallTempReg1;
 static constexpr Register RegExpSearcherLastIndexReg = CallTempReg2;
+static constexpr Register RegExpUseGlobalModeCacheReg = CallTempReg4;
 
 // Register used by the bailout tail and bailout stubs during stack
 // reconstruction.
@@ -2207,7 +2213,6 @@ class AssemblerLOONG64 : public AssemblerShared {
     return false;
 #endif
   }
-  static bool SupportsUnalignedAccesses() { return true; }
   static bool SupportsFastUnalignedFPAccesses() { return true; }
   static bool SupportsWasmSimd() { return LOONG64Flags::HasLsxExtension(); }
   static bool SupportsFloat64To16() { return false; }

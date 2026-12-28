@@ -10,8 +10,8 @@ import java.util.Locale
 import org.junit.Rule
 import org.junit.Test
 import org.mozilla.fenix.customannotations.Converted
+import org.mozilla.fenix.customannotations.Critical
 import org.mozilla.fenix.customannotations.SkipLeaks
-import org.mozilla.fenix.customannotations.SmokeTest
 import org.mozilla.fenix.helpers.AppAndSystemHelper.clickSystemHomeScreenShortcutAddButton
 import org.mozilla.fenix.helpers.AppAndSystemHelper.runWithAppLocaleChanged
 import org.mozilla.fenix.helpers.DataGenerationHelper.setTextToClipBoard
@@ -203,57 +203,6 @@ class SettingsSearchTest {
             }
             .dismissSearchBar {
                 verifyHomeComponent()
-            }
-    }
-
-    // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/2203309
-    // Verifies setting as default a customized search engine name and URL
-    @Converted(
-        replacedBy =
-            [
-                "org.mozilla.fenix.ui.efficiency.tests.SettingsSearchTest#verifyCustomSearchEngineCanBeAddedFromSearchEngineMenuTest"
-            ],
-        bug = 2062943,
-        since = "2026-08",
-        notes =
-            "Legacy also asserted the default-engine radio is checked inline; covered indirectly by the ported Settings > Search summary and search-selector-icon assertions.",
-    )
-    @SmokeTest
-    @Test
-    fun verifyCustomSearchEngineCanBeAddedFromSearchEngineMenuTest() {
-        val customSearchEngine =
-            object {
-                val title = "TestSearchEngine"
-                val url = "http://localhost:${searchMockServerRule.server.port}/searchResults.html?search=%s"
-            }
-
-        homeScreen(composeTestRule) {}
-            .openThreeDotMenu {}
-            .clickSettingsButton {}
-            .openSearchSubMenu {
-                openDefaultSearchEngineMenu()
-                openAddSearchEngineMenu()
-                verifySaveSearchEngineButtonEnabled(false)
-                typeCustomEngineDetails(customSearchEngine.title, customSearchEngine.url)
-                verifySaveSearchEngineButtonEnabled(true)
-                saveNewSearchEngine()
-                verifyEngineListContains(customSearchEngine.title, shouldExist = true)
-                openEngineOverflowMenu(customSearchEngine.title)
-                pressBack()
-                changeDefaultSearchEngine(customSearchEngine.title)
-                pressBack()
-                openManageShortcutsMenu()
-                verifyEngineListContains(customSearchEngine.title, shouldExist = false)
-                pressBack()
-            }
-            .goBack {
-                verifySettingsOptionSummary("Search", customSearchEngine.title)
-            }
-            .goBack(composeTestRule) {}
-            .openSearch {
-                verifySearchEngineIcon(customSearchEngine.title)
-                clickSearchSelectorButton()
-                verifySearchShortcutList(customSearchEngine.title, isSearchEngineDisplayed = true)
             }
     }
 
@@ -554,7 +503,17 @@ class SettingsSearchTest {
     }
 
     // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/3351400
+    @Converted(
+        replacedBy = ["org.mozilla.fenix.ui.efficiency.tests.SettingsSearchTest#verifyTheHomeScreenWidgetOptionTest"],
+        bug = 2106272,
+        since = "2026-12",
+        notes =
+            "The voice-search button tap + voice-dialog dismissal was not carried over (no assertion, drives the " +
+                "external Google app). The replacement instead clicks the widget to open the search fragment, and " +
+                "adds the cancel-then-re-add path and the widget removal that the legacy automation omitted.",
+    )
     @SkipLeaks(reasons = ["https://bugzilla.mozilla.org/show_bug.cgi?id=2040236"])
+    @Critical
     @Test
     fun verifyTheHomeScreenWidgetOptionTest() {
         homeScreen(composeTestRule) {}

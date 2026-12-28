@@ -243,6 +243,10 @@ class ScrollContainerFrame : public nsContainerFrame,
     return result;
   }
 
+  nsScrollbarFrame* GetScrollbarBox(bool aVertical) const {
+    return aVertical ? mVScrollbarBox : mHScrollbarBox;
+  }
+
   /**
    * Returns the directions in which scrolling is allowed (if the scroll range
    * is at least one device pixel in that direction).
@@ -809,6 +813,27 @@ class ScrollContainerFrame : public nsContainerFrame,
                                  nullptr);
   }
 
+  struct PaintedScrollableLayer {
+    // The visible rect, adjusted to the display port if there is one, or
+    // without the resolution for a root scroll frame without one.
+    nsRect mVisibleRect;
+    bool mHasDisplayPort = false;
+  };
+
+  /**
+   * DecideScrollableLayer when painting to a window, without a display list
+   * builder.
+   */
+  PaintedScrollableLayer DecideScrollableLayerForPainting(
+      const nsRect& aVisibleRect, bool aSetBase, bool aActivateAll,
+      bool aInViewTransitionCapture);
+
+  /**
+   * Whether this scroll frame builds a scrollable layer for a reason other
+   * than a minimal display port.
+   */
+  bool BuildsLayerWithNonMinimalDisplayPort() const;
+
   /**
    * Like DecideScrollableLayer but skips computing dirty/visible rects and
    * setting the base rect. In addition, this always ensures a display port is
@@ -980,9 +1005,7 @@ class ScrollContainerFrame : public nsContainerFrame,
                   nscoord aNewPos) final;
   void ScrollbarReleased(nsScrollbarFrame* aScrollbar) final;
   void VisibilityChanged(bool aVisible) final {}
-  nsScrollbarFrame* GetScrollbarBox(bool aVertical) final {
-    return aVertical ? mVScrollbarBox : mHScrollbarBox;
-  }
+  void ScrollbarActivityChanged() final;
   void ScrollbarActivityStarted() const final;
   void ScrollbarActivityStopped() const final;
   bool IsScrollbarOnRight() const final;
@@ -1166,6 +1189,11 @@ class ScrollContainerFrame : public nsContainerFrame,
   void UpdateSticky();
   void UpdatePrevScrolledRect();
 
+  // Call when the scroll range may have changed. Marks this frame modified if
+  // it will become active on the next paint and that requires rebuilding the
+  // display items of its descendants.
+  void MarkModifiedIfActivationNeedsRebuild();
+
   // adjust the scrollbar rectangle aRect to account for any visible resizer.
   // aHasResizer specifies if there is a content resizer, however this method
   // will also check if a widget resizer is present as well.
@@ -1218,6 +1246,7 @@ class ScrollContainerFrame : public nsContainerFrame,
                                 nscoord aMaxXY, nscoord aCurPosXY,
                                 nscoord aPageIncrement);
   void ActivityOccurred();
+  void UpdateScrollbarActivity();
 
   nsRect GetLayoutScrollRange() const;
   // Get the scroll range assuming the viewport has size (aWidth, aHeight).
@@ -1357,6 +1386,12 @@ class ScrollContainerFrame : public nsContainerFrame,
   void RemoveObservers();
 
  private:
+  /**
+   * The displayport base for aVisibleRect (relative to this frame).
+   */
+  nsRect ComputeDisplayPortBase(const nsRect& aVisibleRect,
+                                bool aHasDisplayPort);
+
   static StyleDirection GetScrolledFrameDir(const nsIFrame*,
                                             bool aForTextInput);
 
@@ -1559,6 +1594,8 @@ class ScrollContainerFrame : public nsContainerFrame,
   // If true, need to actually update our scrollbar attributes in the
   // reflow callback.
   bool mUpdateScrollbarAttributes : 1;
+  // Synchronize overlay activity after a change in scrollbar visibility.
+  bool mPendingScrollbarActivityUpdate : 1;
   // If true, we should be prepared to scroll using this scrollframe
   // by placing descendant content into its own layer(s)
   bool mHasBeenScrolledRecently : 1;

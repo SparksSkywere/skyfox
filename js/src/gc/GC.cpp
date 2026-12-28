@@ -813,11 +813,6 @@ void GCRuntime::setZeal(uint8_t zeal, uint32_t frequency) {
     nursery().enterZealMode();
   }
 
-  if (zealMode == ZealMode::ConcurrentMarking &&
-      !isConcurrentMarkingEnabled()) {
-    return;
-  }
-
   zealModeBits |= 1 << zeal;
   zealFrequency = frequency;
 
@@ -985,7 +980,17 @@ bool GCRuntime::zealModeControlsYieldPoint() const {
   // Indicates whether a zeal mode is enabled that controls the point at which
   // the collector yields to the mutator. Yield can happen once per collection
   // or once per zone depending on the mode.
-  return hasAnyZealModeOf(YieldPointZealModes);
+
+  if (!hasAnyZealModeOf(YieldPointZealModes)) {
+    return false;
+  }
+
+  if (hasZealMode(ZealMode::ConcurrentMarking)) {
+    // There's no yield if we don't use concurrrent marking.
+    return isConcurrentMarkingEnabled();
+  }
+
+  return true;
 }
 
 bool GCRuntime::hasZealMode(ZealMode mode) const {
@@ -1191,7 +1196,7 @@ bool GCRuntime::freezeSharedAtomsZone() {
   MOZ_ASSERT(zones().length() == 1);
   MOZ_ASSERT(atomsZone());
   MOZ_ASSERT(!atomsZone()->wasGCStarted());
-  MOZ_ASSERT(!atomsZone()->needsMarkingBarrier());
+  MOZ_ASSERT(!atomsZone()->needsIncrementalBarrier());
 
   AutoAssertEmptyNursery nurseryIsEmpty(rt->mainContextFromOwnThread());
 
@@ -1649,13 +1654,7 @@ size_t GCRuntime::markingWorkerCount() const {
 
 #ifdef DEBUG
 
-void GCRuntime::assertNoMarkingWork() const {
-  for (const auto& marker : markers) {
-    MOZ_ASSERT(marker->isDrained());
-  }
-  MOZ_ASSERT(!hasDelayedMarking());
-  MOZ_ASSERT(!hasAnyDeferredWeakMaps());
-}
+void GCRuntime::assertNoMarkingWork() const { MOZ_ASSERT(!hasMarkingWork()); }
 
 void GCRuntime::assertNoMarkingWorkInSweepingZones() const {
   for (const auto& marker : markers) {
@@ -3415,6 +3414,20 @@ void GCRuntime::beginMarkPhase(AutoGCSession& session) {
   queueMarkColor.reset();
 #endif
 
+  updateSchedulingStateOnGCStart();
+  stats().measureInitialHeapSizes();
+
+  useParallelMarking = NoParallelMarking;
+  useConcurrentMarking = NoConcurrentMarking;
+  if (initMultiThreadedMarkers()) {
+    if (canMarkInParallel()) {
+      useParallelMarking = AllowParallelMarking;
+    }
+    if (canMarkConcurrently()) {
+      useConcurrentMarking = AllowConcurrentMarking;
+    }
+  }
+
   {
     BufferAllocator::MaybeLock lock;
     for (GCZonesIter zone(this); !zone.done(); zone.next()) {
@@ -3438,8 +3451,9 @@ void GCRuntime::beginMarkPhase(AutoGCSession& session) {
       }
 #endif
 
-      // Incremental marking barriers are enabled at this point.
+      // Marking barriers are enabled at this point.
       zone->changeGCState(this, Zone::Prepare, zone->initialMarkingState());
+      markingZoneCount++;
 
       // Merge arenas allocated during the prepare phase, then move all arenas
       // to the collecting arena lists.
@@ -3455,19 +3469,11 @@ void GCRuntime::beginMarkPhase(AutoGCSession& session) {
     }
   }
 
-  updateSchedulingStateOnGCStart();
-  stats().measureInitialHeapSizes();
-
-  useParallelMarking = NoParallelMarking;
-  useConcurrentMarking = NoConcurrentMarking;
-  if (initMultiThreadedMarkers()) {
-    if (canMarkInParallel()) {
-      useParallelMarking = AllowParallelMarking;
-    }
-    if (canMarkConcurrently()) {
-      useConcurrentMarking = AllowConcurrentMarking;
-    }
-  }
+  // Update the atom zone barriers to enable the concurrent marking flag in case
+  // this didn't happen in changeGCState() above.
+  atomsZone()->updateNeedsMarkingBarrier(this);
+  MOZ_ASSERT(atomsZone()->needsMarkingBarrier(Zone::Concurrent) ==
+             useConcurrentMarking);
 
   MOZ_ASSERT(!hasDelayedMarking());
   MOZ_ASSERT(!hasAnyDeferredWeakMaps());
@@ -3726,7 +3732,7 @@ bool GCRuntime::hasMarkingWork() const {
     }
   }
 
-  return hasDelayedMarking();
+  return hasDelayedMarking() || hasAnyDeferredWeakMaps();
 }
 
 void GCRuntime::drainMarkStack() {
@@ -3923,6 +3929,7 @@ void GCRuntime::finishCollection() {
   }
   stats().setStat(gcstats::STAT_MARK_STACK_MAX_CAPACITY,
                   uint32_t(maxMarkStackCapacity));
+  useConcurrentMarking = NoConcurrentMarking;
 
   maybeStopPretenuring();
 
@@ -3962,6 +3969,7 @@ void GCRuntime::checkGCStateNotInUse() {
   MOZ_ASSERT(!hasAnyDeferredWeakMaps());
   MOZ_ASSERT(!didYieldAtEndOfMarkPhase);
   MOZ_ASSERT(!(grayBitsInvalid & GrayBitsInvalidatedInCurrentGC));
+  MOZ_ASSERT(!useConcurrentMarking);
 
   MOZ_ASSERT(!disableBarriersForSweeping);
   MOZ_ASSERT(foregroundFinalizedArenas.ref().isNothing());
@@ -3982,6 +3990,7 @@ void GCRuntime::checkGCStateNotInUse() {
     zone->bufferAllocator.checkGCStateNotInUse();
     WeakMapBase::checkZoneUnmarked(zone);
   }
+  MOZ_ASSERT(markingZoneCount == 0);
 
   if (nursery().sweepTaskIsIdle()) {
     bufferRuntime().checkGCStateNotInUse();
@@ -4197,6 +4206,7 @@ GCRuntime::IncrementalResult GCRuntime::resetIncrementalGC(
 
     case State::MarkRoots:
       // We haven't done any marking yet at this point.
+      MOZ_ASSERT(markingZoneCount == 0);
       for (GCZonesIter zone(this); !zone.done(); zone.next()) {
         zone->changeGCState(this, zone->gcState(), Zone::NoGC);
         zone->clearGCSliceThresholds();
@@ -4226,11 +4236,7 @@ GCRuntime::IncrementalResult GCRuntime::resetIncrementalGC(
           markTask.unpause();
         }
       }
-      for (auto& marker : markers) {
-        marker->reset();
-      }
-      resetDelayedMarking();
-      resetDeferredWeakMaps();
+      resetMarkingWork();
 
       for (GCCompartmentsIter c(rt); !c.done(); c.next()) {
         resetGrayList(c);
@@ -4257,6 +4263,9 @@ GCRuntime::IncrementalResult GCRuntime::resetIncrementalGC(
 #endif
         }
       }
+
+      markingZoneCount = 0;
+      atomsZone()->updateNeedsMarkingBarrier(this);
 
       atomsUsedByUncollectedZones.ref().reset();
 
@@ -4325,6 +4334,15 @@ GCRuntime::IncrementalResult GCRuntime::resetIncrementalGC(
   return IncrementalResult::Reset;
 }
 
+void GCRuntime::resetMarkingWork() {
+  for (auto& marker : markers) {
+    marker->reset();
+  }
+  resetDelayedMarking();
+  resetDeferredWeakMaps();
+  assertNoMarkingWork();
+}
+
 void GCRuntime::setGrayBitsInvalidForReset() {
   MOZ_ASSERT(state() < State::MarkRoots || state() > State::Sweep);
   // Clear the GrayBitsInvalidatedInCurrentGC flag because we will skip
@@ -4348,20 +4366,23 @@ void GCRuntime::disableIncrementalBarriers() {
 
   for (GCZonesIter zone(this); !zone.done(); zone.next()) {
     if (zone->isGCMarking()) {
-      MOZ_ASSERT(zone->needsMarkingBarrier());
+      MOZ_ASSERT(zone->needsIncrementalBarrier());
       zone->setNeedsMarkingBarrier(this, false);
     }
-    MOZ_ASSERT(!zone->needsMarkingBarrier());
+    MOZ_ASSERT(!zone->needsIncrementalBarrier());
   }
 }
 
 void GCRuntime::enableIncrementalBarriers() {
   for (GCZonesIter zone(this); !zone.done(); zone.next()) {
-    MOZ_ASSERT(!zone->needsMarkingBarrier());
+    MOZ_ASSERT(!zone->needsIncrementalBarrier());
     if (zone->isGCMarking()) {
       zone->setNeedsMarkingBarrier(this, true);
     }
   }
+  atomsZone()->updateNeedsMarkingBarrier(this);
+  MOZ_ASSERT(atomsZone()->needsMarkingBarrier(Zone::Concurrent) ==
+             (isAnyZoneMarking() && useConcurrentMarking));
 }
 
 static bool NeedToCollectNursery(GCRuntime* gc) {
@@ -5914,6 +5935,13 @@ void GCRuntime::runDebugGC() {
 #ifdef JS_GC_ZEAL
   if (rt->mainContextFromOwnThread()->suppressGC) {
     return;
+  }
+
+  if (hasZealMode(ZealMode::ConcurrentMarking)) {
+    if (!isConcurrentMarkingEnabled() ||
+        (isIncrementalGCInProgress() && !hasForegroundWork())) {
+      return;
+    }
   }
 
   if (hasZealMode(ZealMode::VerifierPost) ||

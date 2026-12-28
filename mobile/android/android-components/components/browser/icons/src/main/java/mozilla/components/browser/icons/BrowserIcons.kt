@@ -39,7 +39,7 @@ import mozilla.components.browser.icons.compose.IconLoaderState
 import mozilla.components.browser.icons.compose.InternalIconLoaderScope
 import mozilla.components.browser.icons.compose.Placeholder
 import mozilla.components.browser.icons.compose.WithIcon
-import mozilla.components.browser.icons.decoder.ICOIconDecoder
+import mozilla.components.browser.icons.decoder.IcoIconDecoder
 import mozilla.components.browser.icons.decoder.SvgIconDecoder
 import mozilla.components.browser.icons.extension.IconMessageHandler
 import mozilla.components.browser.icons.generator.DefaultIconGenerator
@@ -129,7 +129,7 @@ class BrowserIcons(
     private val decoders: List<ImageDecoder> =
         listOf(
             AndroidImageDecoder(),
-            ICOIconDecoder(),
+            IcoIconDecoder(),
             SvgIconDecoder(),
         ),
     private val processors: List<IconProcessor> =
@@ -269,7 +269,7 @@ class BrowserIcons(
         }
 
         // Unhappy path: if the in-memory load didn't succeed, try the expensive IO loaders.
-        @SuppressLint("WrongThread") val deferredIcon = loadIconInternalAsync(request, desiredSize)
+        @SuppressLint("ThreadConstraint") val deferredIcon = loadIconInternalAsync(request, desiredSize)
         view.get()?.setTag(R.id.mozac_browser_icons_tag_job, deferredIcon)
         val onAttachStateChangeListener =
             CancelOnDetach(deferredIcon).also {

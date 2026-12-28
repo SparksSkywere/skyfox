@@ -55,22 +55,6 @@ class OnboardingTest {
         }
     }
 
-    // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/3349492
-    @SdkSuppress(minSdkVersion = 29)
-    @Test
-    fun verifyTheOnboardingCardOrderTest() {
-        runWithLauncherIntent(composeTestRule.activityRule) {
-            homeScreen(composeTestRule) {
-                verifyTheTermsOfUseOnboardingCard()
-                clickTheOnboardingCardContinueButton()
-
-                clickTheSetAsDefaultBrowserDialogCancelButton()
-                verifyTheSetAsDefaultBrowserOnboardingCard()
-                clickNotNowOnboardingCardButton()
-            }
-        }
-    }
-
     // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/3814666
     @SdkSuppress(minSdkVersion = 29)
     @Test
@@ -109,7 +93,7 @@ class OnboardingTest {
         }
     }
 
-    // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/3911762
+    // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/4703970
     @SdkSuppress(minSdkVersion = 29)
     @SmokeTest
     @Test

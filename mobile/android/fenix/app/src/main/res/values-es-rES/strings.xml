@@ -2147,20 +2147,20 @@
   <!-- Unsubmitted crash dialog negative button to never be asked for the submission -->
   <string name="unsubmitted_crash_requested_by_devs_dialog_never_button">No volver a mostrar</string>
   <!-- Unsubmitted crash dialog negative button to never be asked for the submission, displayed in all capital letters. -->
-  <string name="unsubmitted_crash_requested_by_devs_dialog_never_button_2" tools:ignore="UnusedResources">NO VOLVER A MOSTRAR</string>
+  <string name="unsubmitted_crash_requested_by_devs_dialog_never_button_2">NO VOLVER A MOSTRAR</string>
   <!-- Unsubmitted crash dialog positive button to submit crash report -->
   <string name="unsubmitted_crash_dialog_positive_button_2">ENVIAR</string>
   <!-- Unsubmitted crash dialog positive button to submit crash report -->
   <string name="unsubmitted_crash_dialog_positive_button">Enviar informe de fallo</string>
   <!-- Unsubmitted crash dialog positive button to submit crash report, displayed in all capital letters. -->
-  <string name="unsubmitted_crash_dialog_positive_button_3" tools:ignore="UnusedResources">ENVIAR INFORME DE FALLO</string>
+  <string name="unsubmitted_crash_dialog_positive_button_3">ENVIAR INFORME DE FALLO</string>
   <!-- Body text for crash report dialog. %s is the link text in the annotated string (ie. "Learn More") -->
   <string name="unsubmitted_crash_dialog_body">Los informes de fallos nos ayudan a diagnosticar y solucionar problemas con el navegador. Los informes pueden incluir datos personales o confidenciales. %s</string>
   <string name="unsubmitted_crash_dialog_learn_more">Saber más</string>
   <!-- Unsubmitted crash dialog button to open a web page with more details on the feature and privacy policy -->
   <string name="unsubmitted_crash_requested_by_devs_learn_more">Saber más</string>
   <!-- Unsubmitted crash dialog button to open a web page with more details on the feature and privacy policy, displayed in all capital letters. -->
-  <string name="unsubmitted_crash_requested_by_devs_learn_more_2" tools:ignore="UnusedResources">SABER MÁS</string>
+  <string name="unsubmitted_crash_requested_by_devs_learn_more_2">SABER MÁS</string>
   <!--
     Bookmarks
 
@@ -3286,7 +3286,7 @@
   <!-- Description for an unavailable VPN location in the location list. -->
   <string name="ip_protection_location_unavailable_description">No disponible</string>
   <!-- Error message shown when the selected browser VPN location is unavailable. -->
-  <string name="ip_protection_location_unavailable" tools:ignore="UnusedResources">Ubicación no disponible. Elige otra ubicación.</string>
+  <string name="ip_protection_location_unavailable">Ubicación no disponible. Elige otra ubicación.</string>
   <!-- Snackbar (in-app pop-up notification) text shown when the previously selected browser VPN location is unavailable and the recommended location was used instead. -->
   <string name="ip_protection_location_unavailable_recommended_snackbar" tools:ignore="UnusedResources">La ubicación VPN seleccionada no está disponible. Conectado a la ubicación recomendada.</string>
   <!-- Title for the card shown to the user when we are unable to fetch server locations -->

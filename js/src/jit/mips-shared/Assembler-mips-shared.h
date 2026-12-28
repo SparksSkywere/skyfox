@@ -128,6 +128,7 @@ static constexpr Register RegExpExecTestStringReg = CallTempReg1;
 static constexpr Register RegExpSearcherRegExpReg = CallTempReg0;
 static constexpr Register RegExpSearcherStringReg = CallTempReg1;
 static constexpr Register RegExpSearcherLastIndexReg = CallTempReg2;
+static constexpr Register RegExpUseGlobalModeCacheReg = CallTempReg4;
 
 // Register used by the bailout tail and bailout stubs during stack
 // reconstruction.
@@ -1247,7 +1248,6 @@ class AssemblerMIPSShared : public AssemblerShared {
     return false;
 #endif
   }
-  static bool SupportsUnalignedAccesses() { return true; }
   static bool SupportsFastUnalignedFPAccesses() { return false; }
   static bool SupportsFloat64To16() { return false; }
   static bool SupportsFloat32To16() { return false; }

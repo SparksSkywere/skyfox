@@ -14,7 +14,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
  * Fission-compatible JSProcess implementations.
  * Each actor options object takes the form of a ProcessActorOptions dictionary.
  * Detailed documentation of these options is in dom/docs/ipc/jsactors.rst,
- * available at https://firefox-source-docs.mozilla.org/dom/ipc/jsactors.html
+ * available at https://source.firefox.dev/docs/dom/ipc/jsactors.html
  */
 let JSPROCESSACTORS = {
   // Miscellaneous stuff that needs to be initialized per process.
@@ -76,7 +76,7 @@ let JSPROCESSACTORS = {
 /**
  * Fission-compatible JSWindowActor implementations.
  * Detailed documentation of these options is in dom/docs/ipc/jsactors.rst,
- * available at https://firefox-source-docs.mozilla.org/dom/ipc/jsactors.html
+ * available at https://source.firefox.dev/docs/dom/ipc/jsactors.html
  */
 let JSWINDOWACTORS = {
   Megalist: {
@@ -288,14 +288,18 @@ let JSWINDOWACTORS = {
         "moz-src:///browser/components/aiwindow/ui/actors/AITabChild.sys.mjs",
       events: {
         "AITab:GetPage": { wantUntrusted: true },
+        "AITab:GetPageInfo": { wantUntrusted: true },
+        "AITab:HydratePage": { wantUntrusted: true },
         "AITab:GetHeadingFont": { wantUntrusted: true },
         "AITab:DeletePage": { wantUntrusted: true },
         "AITab:OpenLink": { wantUntrusted: true },
         "AITab:RecordView": { wantUntrusted: true },
       },
     },
-    matches: ["about:smartpage", "about:smartpage?*"],
-    remoteTypes: ["privilegedabout"],
+    matches: ["about:smartpage", "about:smartpage?*", "ai://*/*"],
+    remoteTypes: ["privilegedabout", "webIsolated"],
+    // ai: AITab documents run in web content processes.
+    safeForUntrustedWebProcess: true,
     enablePreference: "browser.smartwindow.aitab.enabled",
   },
 
@@ -335,6 +339,9 @@ let JSWINDOWACTORS = {
         "SmartWindowTasks:RequestPauseMonitor": { wantUntrusted: true },
         "SmartWindowTasks:RequestConstants": { wantUntrusted: true },
         "SmartWindowTasks:RequestOpenUrl": { wantUntrusted: true },
+        "SmartWindowTasks:RequestListResearch": { wantUntrusted: true },
+        "SmartWindowTasks:RequestOpenResearchReport": { wantUntrusted: true },
+        "SmartWindowTasks:RequestDeleteResearchReport": { wantUntrusted: true },
       },
     },
     allFrames: true,

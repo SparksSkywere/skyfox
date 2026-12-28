@@ -27,7 +27,6 @@ const AUTOSTART_FEATURE_ENABLED_PREF =
   "browser.ipProtection.features.autoStart";
 const BANDWIDTH_FEATURE_ENABLED_PREF = "browser.ipProtection.bandwidth.enabled";
 const AUTOSTART_PREF = "browser.ipProtection.autoStartEnabled";
-const AUTOSTART_PRIVATE_PREF = "browser.ipProtection.autoStartPrivateEnabled";
 const ONBOARDING_MESSAGE_MASK_PREF =
   "browser.ipProtection.onboardingMessageMask";
 const ENTITLEMENT_CACHE_PREF = "browser.ipProtection.entitlementCache";
@@ -58,7 +57,6 @@ async function setupVpnPrefs({
   autostartFeatureEnabled = false,
   bandwidth = false,
   autostart = false,
-  autostartprivate = false,
   entitlementCache = "",
   usageCache = "",
   upgradeNotAvailable = false,
@@ -70,7 +68,6 @@ async function setupVpnPrefs({
     [AUTOSTART_FEATURE_ENABLED_PREF, autostartFeatureEnabled],
     [BANDWIDTH_FEATURE_ENABLED_PREF, bandwidth],
     [AUTOSTART_PREF, autostart],
-    [AUTOSTART_PRIVATE_PREF, autostartprivate],
     [ENTITLEMENT_CACHE_PREF, entitlementCache],
     [USAGE_CACHE_PREF, usageCache],
     [UPGRADE_NOT_AVAILABLE_PREF, upgradeNotAvailable],
@@ -88,28 +85,6 @@ function testSettingsGroupVisible(browser) {
   is_element_visible(settingGroup, "ipprotection setting group is shown");
 
   return settingGroup;
-}
-
-/**
- * Replaces the preferences window's shell service with a fake reporting
- * isDefault, and refreshes the VPN default-browser setting so it is re-read.
- *
- * @param {MozBrowser} browser
- * @param {object} sandbox
- * @param {boolean} isDefault
- * @returns {object} The fake shell service.
- */
-function stubDefaultBrowser(browser, sandbox, isDefault) {
-  let win = browser.contentWindow;
-  let fakeShellService = {
-    isDefaultBrowser: () => isDefault,
-    setDefaultBrowser: sandbox.stub().callsFake(async () => {
-      isDefault = true;
-    }),
-  };
-  sandbox.stub(win, "getShellService").returns(fakeShellService);
-  win.Preferences.getSetting("ipProtectionIsDefaultBrowser").onChange();
-  return fakeShellService;
 }
 
 async function assertVpnPromosVisibility(
@@ -147,11 +122,11 @@ add_task(async function test_vpn_promos_not_default_browser() {
     entitlementCache: '{"subscribed": false}',
   });
 
+  sandbox.stub(ShellService, "isDefaultBrowserAsync").resolves(false);
   await BrowserTestUtils.withNewTab(
     { gBrowser, url: "about:preferences#privacy" },
     async function (browser) {
       let settingGroup = testSettingsGroupVisible(browser);
-      stubDefaultBrowser(browser, sandbox, false);
       await assertVpnPromosVisibility(settingGroup, {
         vpnPromo: false,
         setDefaultPromo: true,
@@ -172,11 +147,11 @@ add_task(async function test_vpn_promos_default_browser() {
     entitlementCache: '{"subscribed": false}',
   });
 
+  sandbox.stub(ShellService, "isDefaultBrowserAsync").resolves(true);
   await BrowserTestUtils.withNewTab(
     { gBrowser, url: "about:preferences#privacy" },
     async function (browser) {
       let settingGroup = testSettingsGroupVisible(browser);
-      stubDefaultBrowser(browser, sandbox, true);
       await assertVpnPromosVisibility(settingGroup, {
         vpnPromo: true,
         setDefaultPromo: false,
@@ -198,11 +173,11 @@ add_task(async function test_vpn_promo_hidden_if_upgrade_not_available() {
     upgradeNotAvailable: true,
   });
 
+  sandbox.stub(ShellService, "isDefaultBrowserAsync").resolves(true);
   await BrowserTestUtils.withNewTab(
     { gBrowser, url: "about:preferences#privacy" },
     async function (browser) {
       let settingGroup = testSettingsGroupVisible(browser);
-      stubDefaultBrowser(browser, sandbox, true);
       await assertVpnPromosVisibility(settingGroup, {
         vpnPromo: false,
         setDefaultPromo: false,
@@ -224,11 +199,11 @@ add_task(async function test_vpn_promos_hidden_if_subscribed() {
 
   for (let isDefault of [true, false]) {
     let sandbox = sinon.createSandbox();
+    sandbox.stub(ShellService, "isDefaultBrowserAsync").resolves(isDefault);
     await BrowserTestUtils.withNewTab(
       { gBrowser, url: "about:preferences#privacy" },
       async function (browser) {
         let settingGroup = testSettingsGroupVisible(browser);
-        stubDefaultBrowser(browser, sandbox, isDefault);
         await assertVpnPromosVisibility(settingGroup, {
           vpnPromo: false,
           setDefaultPromo: false,
@@ -303,6 +278,10 @@ add_task(async function test_promo_seen_waits_for_promo_on_screen() {
     entitlementCache: '{"subscribed": false}',
   });
   Services.fog.testResetFOG();
+  let isDefault = false;
+  sandbox
+    .stub(ShellService, "isDefaultBrowserAsync")
+    .callsFake(async () => isDefault);
 
   await BrowserTestUtils.withNewTab(
     { gBrowser, url: "about:preferences#privacy" },
@@ -310,16 +289,23 @@ add_task(async function test_promo_seen_waits_for_promo_on_screen() {
       let win = browser.contentWindow;
       let doc = browser.contentDocument;
       let settingGroup = testSettingsGroupVisible(browser);
-      let fakeShellService = stubDefaultBrowser(browser, sandbox, false);
+      let poll = interceptDefaultBrowserPoll(win, sandbox);
       await waitForVpnPromos(settingGroup, { vpn: false, setDefault: true });
 
       let paneShown = BrowserTestUtils.waitForEvent(doc, "paneshown");
-      win.gotoPref("paneGeneral");
+      win.gotoPref("paneSync");
       await paneShown;
 
-      await fakeShellService.setDefaultBrowser();
+      // Firefox becomes the default outside Settings while Account and sync is shown.
+      isDefault = true;
+      await TestUtils.waitForCondition(
+        () => poll.armed,
+        "The shared default-browser poll never fired within its 10 second maximum interval",
+        100,
+        200
+      );
       let promoSetting = win.Preferences.getSetting("ipProtectionMozVPNPromo");
-      win.Preferences.getSetting("ipProtectionIsDefaultBrowser").onChange();
+      await poll.tick();
       await TestUtils.waitForCondition(
         () => promoSetting.visible,
         "Waiting for the Mozilla VPN promo setting to be visible"
@@ -371,13 +357,13 @@ add_task(async function test_vpn_promo_seen_and_clicked_telemetry() {
     entitlementCache: '{"subscribed": false}',
   });
   Services.fog.testResetFOG();
+  sandbox.stub(ShellService, "isDefaultBrowserAsync").resolves(true);
 
   await BrowserTestUtils.withNewTab(
     { gBrowser, url: "about:preferences#privacy" },
     async function (browser) {
       let win = browser.contentWindow;
       let settingGroup = testSettingsGroupVisible(browser);
-      stubDefaultBrowser(browser, sandbox, true);
       let promos = await waitForVpnPromos(settingGroup, {
         vpn: true,
         setDefault: false,
@@ -405,9 +391,7 @@ add_task(async function test_vpn_promo_seen_and_clicked_telemetry() {
         "promo_seen records the Mozilla VPN promo and the settings entrypoint"
       );
 
-      let isDefaultSetting = win.Preferences.getSetting(
-        "ipProtectionIsDefaultBrowser"
-      );
+      let isDefaultSetting = win.Preferences.getSetting("isDefaultBrowser");
       isDefaultSetting.onChange();
       await settingGroup.updateComplete;
       isDefaultSetting.onChange();
@@ -466,13 +450,21 @@ add_task(async function test_set_default_promo_seen_and_clicked_telemetry() {
     entitlementCache: '{"subscribed": false}',
   });
   Services.fog.testResetFOG();
+  let isDefault = false;
+  sandbox
+    .stub(ShellService, "isDefaultBrowserAsync")
+    .callsFake(async () => isDefault);
+  let setDefault = sandbox
+    .stub(ShellService, "setDefaultBrowser")
+    .callsFake(async () => {
+      isDefault = true;
+    });
 
   await BrowserTestUtils.withNewTab(
     { gBrowser, url: "about:preferences#privacy" },
     async function (browser) {
       let win = browser.contentWindow;
       let settingGroup = testSettingsGroupVisible(browser);
-      let fakeShellService = stubDefaultBrowser(browser, sandbox, false);
       let promos = await waitForVpnPromos(settingGroup, {
         vpn: false,
         setDefault: true,
@@ -504,7 +496,7 @@ add_task(async function test_set_default_promo_seen_and_clicked_telemetry() {
       button.scrollIntoView();
       EventUtils.synthesizeMouseAtCenter(button, {}, win);
       await TestUtils.waitForCondition(
-        () => fakeShellService.setDefaultBrowser.called,
+        () => setDefault.called,
         "Waiting for the set to default promo to set the default browser"
       );
 
@@ -567,12 +559,12 @@ add_task(async function test_no_promo_seen_telemetry_if_subscribed() {
     entitlementCache: '{"subscribed": true}',
   });
   Services.fog.testResetFOG();
+  sandbox.stub(ShellService, "isDefaultBrowserAsync").resolves(false);
 
   await BrowserTestUtils.withNewTab(
     { gBrowser, url: "about:preferences#privacy" },
     async function (browser) {
       let settingGroup = testSettingsGroupVisible(browser);
-      stubDefaultBrowser(browser, sandbox, false);
       let promos = await waitForVpnPromos(settingGroup, {
         vpn: false,
         setDefault: false,
@@ -599,7 +591,7 @@ add_task(async function test_no_promo_seen_telemetry_if_subscribed() {
  *
  * @param {Window} win
  * @param {object} sandbox
- * @returns {{ readonly armed: boolean, tick: () => void }}
+ * @returns {{ readonly armed: boolean, tick: () => Promise<void> }}
  */
 function interceptDefaultBrowserPoll(win, sandbox) {
   let nativeSetTimeout = win.setTimeout;
@@ -646,7 +638,7 @@ function interceptDefaultBrowserPoll(win, sandbox) {
       if (!poll) {
         throw new Error("The shared default-browser poll has no idle callback");
       }
-      poll();
+      return poll();
     },
   };
 }
@@ -697,11 +689,11 @@ add_task(async function test_promos_follow_external_default_browser_change() {
     is(win.document.visibilityState, "visible", "Settings document is visible");
 
     let isDefault = false;
-    sandbox.stub(win, "getShellService").returns({
-      isDefaultBrowser: () => isDefault,
-    });
+    let check = sandbox.stub().callsFake(async () => isDefault);
+    sandbox
+      .stub(win, "getShellService")
+      .returns({ isDefaultBrowserAsync: check });
     let poll = interceptDefaultBrowserPoll(win, sandbox);
-    win.Preferences.getSetting("ipProtectionIsDefaultBrowser").onChange();
 
     await TestUtils.waitForCondition(
       () => poll.armed,
@@ -709,7 +701,7 @@ add_task(async function test_promos_follow_external_default_browser_change() {
       100,
       200
     );
-    poll.tick();
+    await poll.tick();
     let before = await settlePromos(win, settingGroup, promos, {
       vpn: false,
       setDefault: true,
@@ -725,13 +717,15 @@ add_task(async function test_promos_follow_external_default_browser_change() {
       "Mozilla VPN promo is hidden while Firefox is not the default browser"
     );
 
+    check.resetHistory();
     isDefault = true;
-    poll.tick();
+    await poll.tick();
 
     let after = await settlePromos(win, settingGroup, promos, {
       vpn: true,
       setDefault: false,
     });
+    ok(check.calledOnce, "Both promos used the result of one shell check");
     is(win.location.hash, "#privacy", "Privacy is still the selected pane");
     is(
       after.setDefault,
@@ -762,11 +756,11 @@ async function withVpnPrivacyPane(fn) {
     entitlementCache: '{"subscribed": false}',
   });
   try {
+    sandbox.stub(ShellService, "isDefaultBrowserAsync").resolves(false);
     await BrowserTestUtils.withNewTab(
       { gBrowser, url: "about:preferences#privacy" },
       async function (browser) {
         let settingGroup = testSettingsGroupVisible(browser);
-        stubDefaultBrowser(browser, sandbox, false);
         await fn(browser.contentWindow, settingGroup);
       }
     );

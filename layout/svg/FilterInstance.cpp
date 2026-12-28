@@ -196,6 +196,12 @@ WrFiltersStatus FilterInstance::BuildWebRenderFiltersImpl(
     return WrFiltersStatus::DISABLED_FOR_PERFORMANCE;
   }
 
+  if (instance.mFilterDescription.mPrimitives.IsEmpty()) {
+    // A filter without any primitive paints nothing.
+    aWrFilters.post_filters_clip = Some(nsRect());
+    return WrFiltersStatus::CHAIN;
+  }
+
   size_t primitiveCount = instance.mFilterDescription.mPrimitives.Length();
 
   aWrFilters.filters.SetCapacity(primitiveCount * 2 + 1);
@@ -283,6 +289,12 @@ WrFiltersStatus FilterInstance::BuildWebRenderFiltersImpl(
             stdDev.width, stdDev.height, /* should_inflate */ true));
       } else {
         filterIsNoop = true;
+      }
+      if (blur.mEdgeMode != SVGEdgeMode::None &&
+          !StaticPrefs::
+              gfx_webrender_svg_filter_effects_fegaussianblur_edgemode()) {
+        // Not yet implemented, bug 2104444
+        return WrFiltersStatus::BLOB_FALLBACK;
       }
     } else if (attr.is<DropShadowAttributes>()) {
       if (finalClip) {
@@ -961,6 +973,12 @@ static WrFiltersStatus WrFilterOpSVGFEGaussianBlur(
     // Fallback if pref is disabled
     return WrFiltersStatus::BLOB_FALLBACK;
   }
+  if (aAttributes.mEdgeMode != SVGEdgeMode::None &&
+      !StaticPrefs::
+          gfx_webrender_svg_filter_effects_fegaussianblur_edgemode()) {
+    // Not yet implemented, bug 2104444
+    return WrFiltersStatus::BLOB_FALLBACK;
+  }
   aWrFilters.filters.AppendElement(wr::FilterOp::SVGFEGaussianBlur(
       aGraphNode, aAttributes.mStdDeviation.width,
       aAttributes.mStdDeviation.height));
@@ -1254,6 +1272,12 @@ WrFiltersStatus FilterInstance::BuildWebRenderSVGFiltersImpl(
   if (instance.mFilterDescription.mPrimitives.Length() >
       StaticPrefs::gfx_webrender_max_filter_ops_per_chain()) {
     return WrFiltersStatus::DISABLED_FOR_PERFORMANCE;
+  }
+
+  if (instance.mFilterDescription.mPrimitives.IsEmpty()) {
+    // A filter without any primitive paints nothing.
+    aWrFilters.post_filters_clip = Some(nsRect());
+    return WrFiltersStatus::SVGFE;
   }
 
   // We have to remap the input nodes to a possibly larger number of output
@@ -1655,14 +1679,8 @@ nsresult FilterInstance::BuildPrimitives(
       return NS_ERROR_FAILURE;
     }
     auto* filterFrame = filter.IsUrl() ? aFilterFrames[filterIndex++] : nullptr;
-    bool inputIsTainted = primitiveDescriptions.IsEmpty()
-                              ? aFilterInputIsTainted
-                              : primitiveDescriptions.LastElement().IsTainted();
-    nsresult rv = BuildPrimitivesForFilter(filter, filterFrame, inputIsTainted,
-                                           primitiveDescriptions);
-    if (NS_FAILED(rv)) {
-      return rv;
-    }
+    MOZ_TRY(BuildPrimitivesForFilter(filter, filterFrame, aFilterInputIsTainted,
+                                     primitiveDescriptions));
   }
 
   mFilterDescription = FilterDescription(std::move(primitiveDescriptions));

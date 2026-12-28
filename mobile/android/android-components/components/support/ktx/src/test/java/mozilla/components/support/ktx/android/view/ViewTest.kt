@@ -4,20 +4,16 @@
 
 package mozilla.components.support.ktx.android.view
 
+import android.annotation.SuppressLint
 import android.app.Activity
-import android.content.Context
 import android.os.Looper.getMainLooper
 import android.view.View
 import android.view.WindowManager
 import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.RelativeLayout
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
@@ -175,31 +171,8 @@ class ViewTest {
     }
 
     @Test
-    fun `correct view is found in the hierarchy matching the predicate`() {
-        val root = LinearLayout(testContext)
-        val layout = RelativeLayout(testContext)
-        val testView = TestView(testContext)
-
-        layout.addView(testView)
-        root.addView(layout)
-
-        val rootFound = root.findViewInHierarchy { it is LinearLayout }
-
-        assertNotNull(rootFound)
-        assertIs<LinearLayout>(rootFound)
-
-        val layoutFound = root.findViewInHierarchy { it is RelativeLayout }
-
-        assertNotNull(layoutFound)
-        assertIs<RelativeLayout>(layoutFound)
-
-        val testViewFound = root.findViewInHierarchy { it is TestView }
-
-        assertNotNull(testViewFound)
-        assertIs<TestView>(testViewFound)
-    }
-
-    @Test
+    // Checks pixelSizeFor against the call it replaces.
+    @SuppressLint("Resources.GetDimensionPixelSizeInsteadOfPixelSizeFor")
     fun `pixelSizeFor returns the same as getDimensionPixelSize`() {
         val view = View(testContext)
 
@@ -208,6 +181,4 @@ class ViewTest {
             view.pixelSizeFor(android.R.dimen.app_icon_size),
         )
     }
-
-    private class TestView(context: Context) : View(context)
 }

@@ -86,7 +86,12 @@ struct Actions {
 
 static MOZ_CAN_RUN_SCRIPT void ActivateItem(dom::Element& aElement) {
   if (Maybe<bool> checked = GetChecked(aElement)) {
-    if (!aElement.AttrValueIs(kNameSpaceID_None, nsGkAtoms::autocheck,
+    // A checked radio item stays checked, as in XULButtonElement::ExecuteMenu.
+    const bool isCheckedRadio =
+        *checked && aElement.AttrValueIs(kNameSpaceID_None, nsGkAtoms::type,
+                                         nsGkAtoms::radio, eCaseMatters);
+    if (!isCheckedRadio &&
+        !aElement.AttrValueIs(kNameSpaceID_None, nsGkAtoms::autocheck,
                               nsGkAtoms::_false, eCaseMatters)) {
       bool newValue = !*checked;
       if (newValue) {
@@ -122,11 +127,12 @@ static MOZ_CAN_RUN_SCRIPT void ActivateSignal(GSimpleAction* aAction,
   ActivateItem(*element);
 }
 
-static MOZ_CAN_RUN_SCRIPT void FireEvent(dom::Element* aTarget,
-                                         EventMessage aPopupMessage) {
+static MOZ_CAN_RUN_SCRIPT nsEventStatus FireEvent(dom::Element* aTarget,
+                                                  EventMessage aPopupMessage) {
   nsEventStatus status = nsEventStatus_eIgnore;
   WidgetMouseEvent event(true, aPopupMessage, nullptr, WidgetMouseEvent::eReal);
   EventDispatcher::Dispatch(aTarget, nullptr, &event, nullptr, &status);
+  return status;
 }
 
 static MOZ_CAN_RUN_SCRIPT void ChangeStateSignal(GSimpleAction* aAction,
@@ -299,8 +305,9 @@ void MenuModel::AttributeChanged(dom::Element* aElement, int32_t,
                                  const nsAttrValue*) {
   if (NodeIsRelevant(*aElement) &&
       (aAttribute == nsGkAtoms::label || aAttribute == nsGkAtoms::aria_label ||
-       aAttribute == nsGkAtoms::accesskey ||
-       aAttribute == nsGkAtoms::disabled || aAttribute == nsGkAtoms::hidden)) {
+       aAttribute == nsGkAtoms::accesskey || aAttribute == nsGkAtoms::type ||
+       aAttribute == nsGkAtoms::checked || aAttribute == nsGkAtoms::disabled ||
+       aAttribute == nsGkAtoms::hidden)) {
     DirtyModel();
   } else if ((aAttribute == nsGkAtoms::src ||
               aAttribute == nsGkAtoms::srcset) &&
@@ -730,7 +737,13 @@ class DBusMenuItemIcon final : public IconLoader::Listener {
   }
 
   void Update(dom::Element& aElement) {
-    NativeMenuIcon icon = NativeMenu::GetIcon(aElement);
+    // Checkbox and radio items are exported without icons, as in
+    // nsMenuItemX::SetupIcon(): a theme can use the icon for the item's check
+    // mark, which would be shown next to the check mark of the desktop.
+    NativeMenuIcon icon;
+    if (GetChecked(aElement).isNothing()) {
+      icon = NativeMenu::GetIcon(aElement);
+    }
     if (mURI == icon.mURI) {
       return;
     }
@@ -917,7 +930,10 @@ static MOZ_CAN_RUN_SCRIPT bool DBusEventCallback(DbusmenuMenuitem* aMenuItem,
     return false;
   }
   if (strcmp(name, "opened") == 0) {
-    FireEvent(element, eXULPopupShowing);
+    if (FireEvent(element, eXULPopupShowing) !=
+        nsEventStatus_eConsumeNoDefault) {
+      NativeMenu::DidFirePopupShowing(*element);
+    }
     FireEvent(element, eXULPopupShown);
   } else if (strcmp(name, "closed") == 0) {
     FireEvent(element, eXULPopupHiding);

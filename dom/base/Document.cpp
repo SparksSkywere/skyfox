@@ -35,7 +35,6 @@
 #include "domstubs.h"
 #include "gfxPlatform.h"
 #include "imgIContainer.h"
-#include "imgLoader.h"
 #include "imgRequestProxy.h"
 #include "js/TelemetryTimers.h"
 #include "js/Value.h"
@@ -126,6 +125,7 @@
 #include "mozilla/StaticPrefs_page_load.h"
 #include "mozilla/StaticPrefs_privacy.h"
 #include "mozilla/StaticPrefs_security.h"
+#include "mozilla/StaticPrefs_svg.h"
 #include "mozilla/StaticPrefs_widget.h"
 #include "mozilla/StaticPresData.h"
 #include "mozilla/StorageAccess.h"
@@ -207,6 +207,7 @@
 #include "mozilla/dom/IntegrityPolicyWAICT.h"
 #include "mozilla/dom/InteractiveWidget.h"
 #include "mozilla/dom/Link.h"
+#include "mozilla/dom/MediaList.h"
 #include "mozilla/dom/MediaQueryList.h"
 #include "mozilla/dom/MediaSource.h"
 #include "mozilla/dom/MutationObservers.h"
@@ -1494,6 +1495,14 @@ void Document::Shutdown() {
   }
 }
 
+struct Document::ThemeColorData {
+  // HTMLMetaElement unregisters itself in UnbindFromTree.
+  TreeOrderedArray<HTMLMetaElement*> mTags;
+  Maybe<nscolor> mColor;
+
+  Maybe<nscolor> ComputeColor(const Document&) const;
+};
+
 Document::Document(const char* aContentType,
                    mozilla::dom::LoadedAsData aLoadedAsData)
     : nsINode(nullptr),
@@ -1591,7 +1600,6 @@ Document::Document(const char* aContentType,
       mDisableCookieAccess(false),
       mDisableDocWrite(false),
       mTooDeepWriteRecursion(false),
-      mPendingMaybeEditingStateChanged(false),
       mHasBeenEditable(false),
       mIsRunningExecCommandByContent(false),
       mIsRunningExecCommandByChromeOrAddon(false),
@@ -4480,12 +4488,6 @@ nsresult Document::InitPermissionsPolicy(nsIChannel* aChannel) {
     InitPermissionsPolicy(AsVariant(Nothing{}));
   }
 
-  // We don't want to parse the http Permissions-Policy header if this pref is
-  // off.
-  if (!StaticPrefs::dom_security_permissionsPolicy_header_enabled()) {
-    return NS_OK;
-  }
-
   nsCOMPtr<nsIHttpChannel> httpChannel;
   nsresult rv = GetHttpChannelHelper(aChannel, getter_AddRefs(httpChannel));
   if (NS_WARN_IF(NS_FAILED(rv))) {
@@ -4500,8 +4502,11 @@ nsresult Document::InitPermissionsPolicy(nsIChannel* aChannel) {
   nsAutoCString value;
   rv = httpChannel->GetResponseHeader("Permissions-Policy"_ns, value);
   if (NS_SUCCEEDED(rv)) {
-    PermissionsPolicy()->SetDeclaredHeaderPolicy(
-        this, NS_ConvertUTF8toUTF16(value), NodePrincipal());
+    SetUseCounter(UseCounter::eUseCounter_custom_PermissionsPolicyHeader);
+    if (StaticPrefs::dom_security_permissionsPolicy_header_enabled()) {
+      PermissionsPolicy()->SetDeclaredHeaderPolicy(
+          this, NS_ConvertUTF8toUTF16(value), NodePrincipal());
+    }
   }
 
   return NS_OK;
@@ -4839,7 +4844,7 @@ void Document::SetPrincipals(nsIPrincipal* aNewPrincipal,
     mScriptLoader->DeregisterFromCache();
   }
   if (mCSSLoader) {
-    mCSSLoader->DeregisterFromSheetCache();
+    mCSSLoader->WillChangePrincipals();
   }
 
   mNodeInfoManager->SetDocumentPrincipal(aNewPrincipal);
@@ -4848,7 +4853,7 @@ void Document::SetPrincipals(nsIPrincipal* aNewPrincipal,
   mCachedURLData = nullptr;
 
   if (mCSSLoader) {
-    mCSSLoader->RegisterInSheetCache();
+    mCSSLoader->DidChangePrincipals();
   }
   if (mScriptLoader) {
     mScriptLoader->RegisterToCache();
@@ -4906,21 +4911,6 @@ void Document::NoteScriptTrackingStatus(const nsACString& aURL,
   // but there is a race so that it is not, when loading real sites in debug
   // builds. See bug 1925286.
   // MOZ_ASSERT_IF(!aIsTracking, !mTrackingScripts.Contains(aURL));
-}
-
-bool Document::IsScriptTracking(JSContext* aCx) const {
-  JS::AutoFilename filename;
-  if (!JS::DescribeScriptedCaller(&filename, aCx)) {
-    return false;
-  }
-
-  auto entry = mTrackingScripts.Lookup(nsDependentCString(filename.get()));
-  if (!entry) {
-    return false;
-  }
-
-  return net::ChannelClassifierUtils::IsTrackingClassificationFlag(
-      entry.Data().thirdPartyFlags, IsInPrivateBrowsing());
 }
 
 net::ClassificationFlags Document::GetScriptTrackingFlags() const {
@@ -5641,6 +5631,8 @@ Document::InternalCommandData Document::ConvertToInternalCommand(
   Maybe<nsAutoString> compliantStringHolder;
   const nsAString* compliantString = nullptr;
   if (commandData.mCommand == Command::InsertHTML) {
+    // Bug 2072122: Trusted Types readiness experiment only, to be removed.
+    RecordTrustedTypesHTMLSink(aValue->IsTrustedHTML());
     constexpr nsLiteralString sink = u"Document execCommand"_ns;
     compliantString = TrustedTypeUtils::GetTrustedTypesCompliantString(
         *aValue, sink, kTrustedTypesOnlySinkGroup, *this, aSubjectPrincipal,
@@ -6541,15 +6533,15 @@ void Document::QueryCommandValue(const nsAString& aHTMLCommandName,
 }
 
 void Document::MaybeEditingStateChanged() {
-  if (!mPendingMaybeEditingStateChanged && mMayStartLayout &&
-      mUpdateNestLevel == 0 && (mContentEditableCount > 0) != IsEditingOn()) {
-    if (nsContentUtils::IsSafeToRunScript()) {
-      EditingStateChanged();
-    } else if (!mInDestructor) {
-      nsContentUtils::AddScriptRunner(
-          NewRunnableMethod("Document::MaybeEditingStateChanged", this,
-                            &Document::MaybeEditingStateChanged));
-    }
+  if (!mMayStartLayout || (mContentEditableCount > 0) == IsEditingOn()) {
+    return;
+  }
+  if (nsContentUtils::IsSafeToRunScript()) {
+    EditingStateChanged();
+  } else if (!mInDestructor) {
+    nsContentUtils::AddScriptRunner(
+        NewRunnableMethod("Document::MaybeEditingStateChanged", this,
+                          &Document::MaybeEditingStateChanged));
   }
 }
 
@@ -6881,11 +6873,12 @@ class DeferredContentEditableCountChangeEvent : public Runnable {
         mElement(aElement) {}
 
   MOZ_CAN_RUN_SCRIPT_BOUNDARY NS_IMETHOD Run() override {
-    if (mElement && mElement->OwnerDoc() == mDoc) {
-      RefPtr<Document> doc = std::move(mDoc);
-      RefPtr<Element> element = std::move(mElement);
+    RefPtr<Document> doc = std::move(mDoc);
+    RefPtr<Element> element = std::move(mElement);
+    if (element && element->OwnerDoc() == doc) {
       doc->DeferredContentEditableCountChange(element);
     }
+    doc->MaybeEditingStateChanged();
     return NS_OK;
   }
 
@@ -6900,9 +6893,13 @@ void Document::ChangeContentEditableCount(Element* aElement, int32_t aChange) {
 
   mContentEditableCount += aChange;
 
+  RefPtr event =
+      MakeRefPtr<DeferredContentEditableCountChangeEvent>(this, aElement);
   if (aElement) {
-    nsContentUtils::AddScriptRunner(
-        MakeAndAddRef<DeferredContentEditableCountChangeEvent>(this, aElement));
+    nsContentUtils::AddScriptRunner(event.forget());
+  } else {
+    // The editor is on the stack, so we can't tear it down synchronously.
+    Dispatch(event.forget());
   }
 }
 
@@ -6938,8 +6935,7 @@ void Document::DeferredContentEditableCountChange(Element* aElement) {
     }
   }
 
-  if (mParser ||
-      (mUpdateNestLevel > 0 && (mContentEditableCount > 0) != IsEditingOn())) {
+  if (mParser) {
     return;
   }
 
@@ -8667,10 +8663,6 @@ void Document::SetScriptGlobalObject(
     }
 
     if (GetController().isSome()) {
-      if (imgLoader* loader = nsContentUtils::GetImgLoaderForDocument(this)) {
-        loader->ClearCacheForControlledDocument(this);
-      }
-
       // We may become controlled again if this document comes back out
       // of bfcache.  Clear our state to allow that to happen.  Only
       // clear this flag if we are actually controlled, though, so pages
@@ -8907,9 +8899,6 @@ void Document::BeginUpdate() {
 }
 
 void Document::EndUpdate() {
-  const bool reset = !mPendingMaybeEditingStateChanged;
-  mPendingMaybeEditingStateChanged = true;
-
   NS_DOCUMENT_NOTIFY_OBSERVERS(EndUpdate, (this));
 
   --mUpdateNestLevel;
@@ -8919,11 +8908,6 @@ void Document::EndUpdate() {
   if (mXULBroadcastManager) {
     mXULBroadcastManager->MaybeBroadcast();
   }
-
-  if (reset) {
-    mPendingMaybeEditingStateChanged = false;
-  }
-  MaybeEditingStateChanged();
 }
 
 void Document::BeginLoad() {
@@ -9258,7 +9242,7 @@ void Document::ImportRuleLoaded(StyleSheet& aSheet) {
   }
 }
 
-void Document::RuleRemoved(StyleSheet& aSheet, css::Rule& aRule) {
+void Document::RuleWillBeRemoved(StyleSheet& aSheet, css::Rule& aRule) {
   if (aSheet.IsApplicable()) {
     ApplicableStylesChanged();
   }
@@ -9608,6 +9592,22 @@ already_AddRefed<Element> Document::CreateElementNS(
   }
 
   return element.forget();
+}
+
+nsINode* Document::CreateElementAndAppendChildAt(
+    nsINode& aParentNode, const nsAString& aTagName,
+    const ElementCreationOptionsOrString& aOptions, ErrorResult& aRv) {
+  if (aParentNode.OwnerDoc() != this) {
+    aRv.Throw(NS_ERROR_INVALID_ARG);
+    return nullptr;
+  }
+
+  RefPtr<Element> element = CreateElement(aTagName, aOptions, aRv);
+  if (aRv.Failed()) {
+    return nullptr;
+  }
+
+  return aParentNode.AppendChild(*element, aRv);
 }
 
 already_AddRefed<Element> Document::CreateXULElement(
@@ -10604,17 +10604,32 @@ nsIPermissionDelegateHandler* Document::PermDelegateHandler() {
   return GetPermissionDelegateHandler();
 }
 
+bool Document::CanLoadExternalResource(nsIURI* aURI) const {
+  if (!mDisplayDocument) {
+    // If we're not an external resource ourselves, then everything is fair.
+    return true;
+  }
+  if (aURI->SchemeIs("data")) {
+    // data: uris are always fine.
+    return true;
+  }
+  return !StaticPrefs::svg_external_resource_document_only_allow_data_urls();
+}
+
 Document* Document::RequestExternalResource(
     nsIURI* aURI, nsIReferrerInfo* aReferrerInfo, nsINode* aRequestingNode,
     ExternalResourceLoad** aPendingLoad) {
   MOZ_ASSERT(aURI, "Must have a URI");
   MOZ_ASSERT(aRequestingNode, "Must have a node");
   MOZ_ASSERT(aReferrerInfo, "Must have a referrerInfo");
+  if (!CanLoadExternalResource(aURI)) {
+    *aPendingLoad = nullptr;
+    return nullptr;
+  }
   if (const RefPtr<Document> displayDoc = mDisplayDocument) {
     return displayDoc->RequestExternalResource(aURI, aReferrerInfo,
                                                aRequestingNode, aPendingLoad);
   }
-
   return mExternalResourceMap.RequestResource(
       aURI, aReferrerInfo, aRequestingNode, this, aPendingLoad);
 }
@@ -12258,6 +12273,68 @@ void Document::GetXMLDeclaration(nsAString& aVersion, nsAString& aEncoding,
   }
 }
 
+// https://html.spec.whatwg.org/#meta-theme-color
+Maybe<nscolor> Document::ThemeColorData::ComputeColor(
+    const Document& aDoc) const {
+  MOZ_ASSERT(NS_IsMainThread());
+  const auto* styleSet = aDoc.EnsureStyleSet().RawData();
+  for (const HTMLMetaElement* el : mTags.AsSpan()) {
+    nsAutoString content, media;
+    if (!el->GetAttr(nsGkAtoms::content, content)) {
+      continue;
+    }
+    if (el->GetAttr(nsGkAtoms::media, media) && !media.IsEmpty()) {
+      RefPtr<MediaList> list = MediaList::Create(NS_ConvertUTF16toUTF8(media));
+      if (!list->Matches(aDoc)) {
+        continue;
+      }
+    }
+    NS_ConvertUTF16toUTF8 value(content);
+    StyleAbsoluteColor color{};
+    if (Servo_ComputeColorWithoutElement(styleSet, &value, &color)) {
+      return Some(color.ToColor());
+    }
+  }
+  return Nothing();
+}
+
+void Document::AddThemeColorMeta(HTMLMetaElement& aMeta) {
+  if (!IsTopLevelContentDocument()) {
+    return;
+  }
+  if (!mThemeColor) {
+    mThemeColor = std::make_unique<ThemeColorData>();
+  }
+  mThemeColor->mTags.Insert(aMeta);
+  RecomputeThemeColor();
+}
+
+void Document::RemoveThemeColorMeta(HTMLMetaElement& aMeta) {
+  if (mThemeColor && mThemeColor->mTags.RemoveElement(aMeta)) {
+    RecomputeThemeColor();
+  }
+}
+
+void Document::RecomputeThemeColor() {
+  if (!mThemeColor) {
+    return;
+  }
+  const auto color = mThemeColor->ComputeColor(*this);
+  if (color == mThemeColor->mColor) {
+    return;
+  }
+  mThemeColor->mColor = color;
+  if (IsCurrentActiveDocument()) {
+    AsyncEventDispatcher::RunDOMEventWhenSafe(
+        *this, u"DOMMetaThemeColorChanged"_ns, CanBubble::eYes,
+        ChromeOnlyDispatch::eYes);
+  }
+}
+
+Maybe<nscolor> Document::GetThemeColor() const {
+  return mThemeColor ? mThemeColor->mColor : Nothing();
+}
+
 void Document::AddColorSchemeMeta(HTMLMetaElement& aMeta) {
   mColorSchemeMetaTags.Insert(aMeta);
   RecomputeColorScheme();
@@ -13252,10 +13329,11 @@ void Document::OnPageHide(bool aPersisted, EventTarget* aDispatchStartTarget,
 
   PointerLockManager::Unlock("Document::OnPageHide", this);
 
-  if (!mIsBeingUsedAsImage) {
+  // FIXME(emilio): We probably want IsResourceDoc()?
+  const bool fireEvents = !mIsBeingUsedAsImage;
+  if (fireEvents) {
     // Dispatch observer notification to notify observers page is hidden.
-    nsCOMPtr<nsIObserverService> os = mozilla::services::GetObserverService();
-    if (os) {
+    if (nsCOMPtr os = mozilla::services::GetObserverService()) {
       nsIPrincipal* principal = NodePrincipal();
       os->NotifyWhenScriptSafe(ToSupports(this),
                                principal->IsSystemPrincipal()
@@ -13269,11 +13347,9 @@ void Document::OnPageHide(bool aPersisted, EventTarget* aDispatchStartTarget,
     if (!target) {
       target = do_QueryInterface(GetWindow());
     }
-    {
-      PageUnloadingEventTimeStamp timeStamp(this);
-      DispatchPageTransition(target, u"pagehide"_ns, inFrameLoaderSwap,
-                             aPersisted, aOnlySystemGroup);
-    }
+    PageUnloadingEventTimeStamp timeStamp(this);
+    DispatchPageTransition(target, u"pagehide"_ns, inFrameLoaderSwap,
+                           aPersisted, aOnlySystemGroup);
   }
 
   if (!inFrameLoaderSwap) {
@@ -13320,8 +13396,10 @@ void Document::OnPageHide(bool aPersisted, EventTarget* aDispatchStartTarget,
                                                                   element);
   }
 
-  // Perform a microtask checkpoint at the end of this method
-  nsAutoMicroTask mt;
+  if (fireEvents) {
+    // Perform a microtask checkpoint at the end of this method
+    nsAutoMicroTask mt;
+  }
 }
 
 void Document::WillRemoveRoot() {
@@ -13769,7 +13847,7 @@ void Document::PreLoadImage(nsIURI* aUri, const nsAString& aCrossOriginAttr,
                               Element::StringToCORSMode(aCrossOriginAttr));
 
   nsContentPolicyType policyType =
-      aIsImgSet ? nsIContentPolicy::TYPE_IMAGESET
+      aIsImgSet ? nsIContentPolicy::TYPE_INTERNAL_IMAGESET_PRELOAD
                 : nsIContentPolicy::TYPE_INTERNAL_IMAGE_PRELOAD;
 
   nsCOMPtr<nsIReferrerInfo> referrerInfo =
@@ -14172,8 +14250,8 @@ bool Document::CanRewriteURL(nsIURI* aTargetURL, bool aReportErrors) const {
   // If the URI isn't allowed to change path with pushState, we know it doesn't
   // match (as we checked EqualsExceptRef above), so return immediately.
   if (scheme != "http"_ns && scheme != "https"_ns &&
-      scheme != "moz-extension"_ns && scheme != "chrome"_ns &&
-      scheme != "resource"_ns) {
+      scheme != "moz-extension"_ns && scheme != "ai"_ns &&
+      scheme != "chrome"_ns && scheme != "resource"_ns) {
     return false;
   }
 
@@ -14539,7 +14617,7 @@ void Document::ScrollToRef() {
       fragmentDirective->FindTextFragmentsInDocument();
   // 2. If ranges is non-empty, then:
   // 2.1 Let firstRange be the first item of ranges
-  const RefPtr<Range> textDirectiveToScroll =
+  const RefPtr<Range> firstRange =
       !textDirectives.IsEmpty() ? textDirectives[0] : nullptr;
   // 2.2 Visually indicate each range in ranges in an implementation-defined
   // way. The indication must not be observable from author script. See § 3.7
@@ -14558,7 +14636,7 @@ void Document::ScrollToRef() {
   }
   // 2. If fragment is the empty string and no text directives have been
   // scrolled to, then return the special value top of the document.
-  if (!textDirectiveToScroll && mScrollToRef.IsEmpty()) {
+  if (!firstRange && mScrollToRef.IsEmpty()) {
     return;
   }
 
@@ -14587,13 +14665,15 @@ void Document::ScrollToRef() {
     }
   }
 
-  const bool scrollToTextDirective =
-      textDirectiveToScroll
-          ? fragmentDirective->IsTextDirectiveAllowedToBeScrolledTo() && scroll
-          : scroll;
+  const RefPtr<Range> textDirectiveToScroll =
+      firstRange && fragmentDirective->IsTextDirectiveAllowedToBeScrolledTo()
+          ? firstRange
+          : nullptr;
+  if (!textDirectiveToScroll && ref.IsEmpty()) {
+    return;
+  }
 
-  auto rv =
-      presShell->GoToAnchor(ref, textDirectiveToScroll, scrollToTextDirective);
+  auto rv = presShell->GoToAnchor(ref, textDirectiveToScroll, scroll);
 
   // 4. If potentialIndicatedElement is not null, then return
   // potentialIndicatedElement.
@@ -15085,12 +15165,6 @@ ContentList* Document::ImageMapList() {
   return mImageMaps;
 }
 
-#define DEPRECATED_OPERATION(_op) #_op "Warning",
-static const char* kDeprecationWarnings[] = {
-#include "nsDeprecatedOperationList.inc"
-    nullptr};
-#undef DEPRECATED_OPERATION
-
 #define DOCUMENT_WARNING(_op) #_op "Warning",
 static const char* kDocumentWarnings[] = {
 #include "nsDocumentWarningList.inc"
@@ -15099,8 +15173,8 @@ static const char* kDocumentWarnings[] = {
 
 static UseCounter OperationToUseCounter(DeprecatedOperations aOperation) {
   switch (aOperation) {
-#define DEPRECATED_OPERATION(_op)    \
-  case DeprecatedOperations::e##_op: \
+#define DEPRECATED_OPERATION(_op, ...) \
+  case DeprecatedOperations::e##_op:   \
     return eUseCounter_##_op;
 #include "nsDeprecatedOperationList.inc"
 #undef DEPRECATED_OPERATION
@@ -15128,17 +15202,13 @@ void Document::WarnOnceAbout(
       asError ? nsIScriptError::errorFlag : nsIScriptError::warningFlag;
   nsAutoCString l10nId;
   AutoTArray<intl::FluentArg, 2> l10nArgs;
-  if (nsContentUtils::GetDeprecationFluentMessage(aOperation, aParams, l10nId,
-                                                  l10nArgs)) {
-    nsContentUtils::ReportToConsole(flags, "DOM Core"_ns, this,
-                                    FluentResourceFile::DOM_DEPRECATIONS,
-                                    l10nId, l10nArgs, aLocation);
+  if (!nsContentUtils::GetDeprecationFluentMessage(aOperation, aParams, l10nId,
+                                                   l10nArgs)) {
     return;
   }
-  nsContentUtils::ReportToConsole(
-      flags, "DOM Core"_ns, this, PropertiesFile::DOM_PROPERTIES,
-      kDeprecationWarnings[static_cast<size_t>(aOperation)], aParams,
-      aLocation);
+  nsContentUtils::ReportToConsole(flags, "DOM Core"_ns, this,
+                                  FluentResourceFile::DOM_DEPRECATIONS, l10nId,
+                                  l10nArgs, aLocation);
 }
 
 void Document::WarnOnceAndReportAbout(
@@ -15409,6 +15479,7 @@ void Document::DoUpdateSVGUseElementShadowTrees() {
 }
 
 void Document::NotifyMediaFeatureValuesChanged() {
+  RecomputeThemeColor();
   for (RefPtr<HTMLImageElement> imageElement : mResponsiveContent) {
     imageElement->MediaFeatureValuesChanged();
   }
@@ -16217,13 +16288,14 @@ size_t Document::CountFullscreenElements() const {
   return count;
 }
 
-MOZ_CAN_RUN_SCRIPT void Document::ProcessCloseRequest() {
+MOZ_CAN_RUN_SCRIPT bool Document::ProcessCloseRequest() {
   if (RefPtr win = GetInnerWindow()) {
     if (win->IsFullyActive()) {
       RefPtr manager = win->EnsureCloseWatcherManager();
-      manager->ProcessCloseRequest();
+      return manager->ProcessCloseRequest();
     }
   }
+  return false;
 }
 
 already_AddRefed<Promise> Document::ExitFullscreen(ErrorResult& aRv) {
@@ -17376,17 +17448,17 @@ static bool HasFullscreenSubDocument(Document& aDoc) {
 }
 
 // Returns nullptr if a request for Fullscreen API is currently enabled
-// in the given document. Returns a static string indicates the reason
+// in the given document. Returns the Fluent message identifier of the reason
 // why it is not enabled otherwise.
 const char* Document::GetFullscreenError(CallerType aCallerType) {
   if (!StaticPrefs::full_screen_api_enabled()) {
-    return "FullscreenDeniedDisabled";
+    return "dom-fullscreen-denied-disabled";
   }
 
   BrowsingContext* bc = GetBrowsingContext();
   // https://github.com/WICG/document-picture-in-picture/issues/133
   if (!bc || bc->Top()->GetIsDocumentPiP()) {
-    return "FullscreenDeniedPiP";
+    return "dom-fullscreen-denied-pip";
   }
 
   if (aCallerType == CallerType::System) {
@@ -17396,17 +17468,17 @@ const char* Document::GetFullscreenError(CallerType aCallerType) {
   }
 
   if (!IsVisible()) {
-    return "FullscreenDeniedHidden";
+    return "dom-fullscreen-denied-hidden";
   }
 
   if (!PermissionsPolicyUtils::IsFeatureAllowed(this, u"fullscreen"_ns)) {
-    return "FullscreenDeniedPermissionsPolicy";
+    return "dom-fullscreen-denied-permissions-policy";
   }
 
   // Ensure that all containing elements are <iframe> and have allowfullscreen
   // attribute set.
   if (!bc->FullscreenAllowed()) {
-    return "FullscreenDeniedContainerNotAllowed";
+    return "dom-fullscreen-denied-container-not-allowed";
   }
 
   return nullptr;
@@ -17469,19 +17541,19 @@ Document::ElementReadyCheckResult Document::FullscreenElementReadyCheck(
                : ElementReadyCheckResult::eKeyboardLockOnly;
   }
   if (!elem->IsInComposedDoc()) {
-    aRequest.Reject("FullscreenDeniedNotInDocument");
+    aRequest.Reject("dom-fullscreen-denied-not-in-document");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   if (elem->IsPopoverOpen()) {
-    aRequest.Reject("FullscreenDeniedPopoverOpen");
+    aRequest.Reject("dom-fullscreen-denied-popover-open");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   if (elem->OwnerDoc() != this) {
-    aRequest.Reject("FullscreenDeniedMovedDocument");
+    aRequest.Reject("dom-fullscreen-denied-moved-document");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   if (!GetWindow()) {
-    aRequest.Reject("FullscreenDeniedLostWindow");
+    aRequest.Reject("dom-fullscreen-denied-lost-window");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   if (const char* msg = GetFullscreenError(aRequest.mCallerType)) {
@@ -17489,15 +17561,15 @@ Document::ElementReadyCheckResult Document::FullscreenElementReadyCheck(
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   if (HasFullscreenSubDocument(*this)) {
-    aRequest.Reject("FullscreenDeniedSubDocFullScreen");
+    aRequest.Reject("dom-fullscreen-denied-subdocument-fullscreen");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   if (elem->IsHTMLElement(nsGkAtoms::dialog)) {
-    aRequest.Reject("FullscreenDeniedHTMLDialog");
+    aRequest.Reject("dom-fullscreen-denied-html-dialog");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   if (!nsContentUtils::IsChromeDoc(this) && !IsInFocusedTab(this)) {
-    aRequest.Reject("FullscreenDeniedNotFocusedTab");
+    aRequest.Reject("dom-fullscreen-denied-not-focused-tab");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   const bool isActiveDocumentChainConsistent = ([self = this]() {
@@ -17517,7 +17589,7 @@ Document::ElementReadyCheckResult Document::FullscreenElementReadyCheck(
     return true;
   })();
   if (!isActiveDocumentChainConsistent) {
-    aRequest.Reject("FullscreenDeniedHidden");
+    aRequest.Reject("dom-fullscreen-denied-hidden");
     return ElementReadyCheckResult::eErrorPromiseRejected;
   }
   return ElementReadyCheckResult::eOk;
@@ -17599,7 +17671,7 @@ void Document::RequestFullscreenInContentProcess(
     UniquePtr<FullscreenRequest> aRequest, bool aApplyFullscreenDirectly) {
   MOZ_ASSERT(XRE_IsContentProcess());
   if (!CheckFullscreenAllowedElementType(aRequest->Element())) {
-    aRequest->Reject("FullscreenDeniedNotHTMLSVGOrMathML");
+    aRequest->Reject("dom-fullscreen-denied-not-html-svg-or-mathml");
     return;
   }
 
@@ -17674,7 +17746,7 @@ void Document::RequestFullscreenInParentProcess(
   }
 
   if (!CheckFullscreenAllowedElementType(aRequest->Element())) {
-    aRequest->Reject("FullscreenDeniedNotHTMLSVGOrMathML");
+    aRequest->Reject("dom-fullscreen-denied-not-html-svg-or-mathml");
     return;
   }
 
@@ -17989,6 +18061,9 @@ void Document::UpdateVisibilityState(DispatchVisibilityChange aDispatchEvent) {
     // attribute initialized to true.
     nsContentUtils::DispatchTrustedEvent(this, this, u"visibilitychange"_ns,
                                          CanBubble::eYes, Cancelable::eNo);
+  }
+  if (!Hidden() && mSpeculationRules) {
+    mSpeculationRules->OnVisibilityChanged();
   }
   // TODO 4. Run the screen orientation change steps with document.
 
@@ -19007,6 +19082,14 @@ bool Document::RecomputeResistFingerprinting(bool aForceRefreshRTPCallerType) {
           ("Finished RecomputeResistFingerprinting with result %x",
            mShouldResistFingerprinting));
 
+  nsAtom* previousLanguage = mLanguageFromCharset;
+  RecomputeLanguageFromCharset();
+  if (mLanguageFromCharset != previousLanguage) {
+    if (nsPresContext* presContext = GetPresContext()) {
+      presContext->ContentLanguageChanged();
+    }
+  }
+
   bool changed = previous != mShouldResistFingerprinting;
   if (changed || aForceRefreshRTPCallerType) {
     if (auto win = nsGlobalWindowInner::Cast(GetInnerWindow())) {
@@ -19658,7 +19741,10 @@ void Document::ReportHasScrollLinkedEffect(
     // Report to console just once.
     nsContentUtils::ReportToConsole(
         nsIScriptError::warningFlag, "Async Pan/Zoom"_ns, this,
-        PropertiesFile::LAYOUT_PROPERTIES, "ScrollLinkedEffectFound3");
+        FluentResourceFile::LAYOUT, "layout-scroll-linked-effect-found"_ns,
+        {{"url"_ns,
+          "https://firefox-source-docs.mozilla.org/performance/"
+          "scroll-linked_effects.html"_ns}});
   }
 
   mLastScrollLinkedEffectDetectionTime = aTimeStamp;
@@ -20877,6 +20963,13 @@ void Document::StartLayoutAfterUnblocking() {
   // nothing has been scheduled since. Re-arm all rendering phases.
   MaybeScheduleRendering();
 
+  // Before the document is put in its window, for example while the previous
+  // document unloads, it has no presshell. Do not start layout now, because
+  // the content sink starts layout only one time.
+  if (!GetPresShell() && !mHasHadDefaultView) {
+    return;
+  }
+
   // Start layout if it was deferred while blocked. After parsing ends the
   // parser is gone, but EndLoad keeps the sink alive for this.
   nsCOMPtr<nsIContentSink> sink;
@@ -21800,7 +21893,8 @@ const LangGroupFontPrefs* Document::GetFontPrefsForLang(
 }
 
 void Document::RecomputeLanguageFromCharset() {
-  nsAtom* language = mozilla::intl::EncodingToLang::Lookup(mCharacterSet);
+  nsAtom* language = mozilla::intl::EncodingToLang::Lookup(
+      mCharacterSet, ShouldResistFingerprinting(RFPTarget::JSLocale));
 
   if (language == mLanguageFromCharset) {
     return;

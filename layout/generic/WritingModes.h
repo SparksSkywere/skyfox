@@ -10,6 +10,7 @@
 #include "fmt/ostream.h"
 #include "mozilla/ComputedStyle.h"
 #include "mozilla/EnumSet.h"
+#include "mozilla/EnumeratedArray.h"
 #include "mozilla/intl/BidiEmbeddingLevel.h"
 #include "nsRect.h"
 #include "nsStyleStruct.h"
@@ -47,6 +48,10 @@ enum class LogicalAxis : uint8_t {
   Block,
   Inline,
 };
+
+template <typename T>
+using PerLogicalAxis = EnumeratedArray<LogicalAxis, T, 2>;
+
 enum class LogicalEdge : uint8_t { Start, End };
 
 enum class LogicalSide : uint8_t {
@@ -647,20 +652,22 @@ class WritingMode {
   StyleWritingMode mWritingMode;
 };
 
+inline auto format_as(const WritingMode& aWM) {
+  return aWM.IsVertical()
+             ? aWM.IsVerticalLR()
+                   ? aWM.IsBidiLTR()
+                         ? aWM.IsSideways() ? "sw-lr-ltr" : "v-lr-ltr"
+                     : aWM.IsSideways() ? "sw-lr-rtl"
+                                        : "v-lr-rtl"
+               : aWM.IsBidiLTR()  ? aWM.IsSideways() ? "sw-rl-ltr" : "v-rl-ltr"
+               : aWM.IsSideways() ? "sw-rl-rtl"
+                                  : "v-rl-rtl"
+         : aWM.IsBidiLTR() ? "h-ltr"
+                           : "h-rtl";
+}
+
 inline std::ostream& operator<<(std::ostream& aStream, const WritingMode& aWM) {
-  return aStream << (aWM.IsVertical()
-                         ? aWM.IsVerticalLR() ? aWM.IsBidiLTR()
-                                                    ? aWM.IsSideways()
-                                                          ? "sw-lr-ltr"
-                                                          : "v-lr-ltr"
-                                                : aWM.IsSideways() ? "sw-lr-rtl"
-                                                                   : "v-lr-rtl"
-                           : aWM.IsBidiLTR()
-                               ? aWM.IsSideways() ? "sw-rl-ltr" : "v-rl-ltr"
-                           : aWM.IsSideways() ? "sw-rl-rtl"
-                                              : "v-rl-rtl"
-                     : aWM.IsBidiLTR() ? "h-ltr"
-                                       : "h-rtl");
+  return aStream << format_as(aWM);
 }
 
 /**

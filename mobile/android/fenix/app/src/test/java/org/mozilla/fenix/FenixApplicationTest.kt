@@ -9,6 +9,7 @@ import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.UserManager
+import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
 import io.mockk.Runs
@@ -136,10 +137,10 @@ class FenixApplicationTest {
         every { settings.adjustCreative } returns "creative"
         every { settings.adjustNetwork } returns "network"
         // Testing [settings.migrateSearchWidgetInstalledPrefIfNeeded]
-        settings.preferences.edit().putInt("pref_key_search_widget_installed", 5).apply()
+        settings.preferences.edit { putInt("pref_key_search_widget_installed", 5) }
         shadowOf(AppWidgetManager.getInstance(testContext))
             .bindAppWidgetId(1, ComponentName(testContext, SearchWidgetProvider::class.java))
-        settings.preferences.edit().putString("pref_key_current_wallpaper", "default").apply()
+        settings.preferences.edit { putString("pref_key_current_wallpaper", "default") }
         every { settings.openTabsCount } returns 1
         every { settings.topSitesSize } returns 2
         every { settings.installedAddonsCount } returns 3
@@ -167,6 +168,7 @@ class FenixApplicationTest {
         every { settings.shouldShowSearchSuggestionsInPrivate } returns true
         every { settings.shouldShowVoiceSearch } returns true
         every { settings.openLinksInExternalApp } returns "never"
+        every { settings.openLinksInVideoSharing } returns "always"
         every { settings.shouldUseFixedTopToolbar } returns true
         every { settings.useStandardTrackingProtection } returns true
         every { settings.switchServiceIsEnabled } returns true
@@ -189,6 +191,7 @@ class FenixApplicationTest {
         every { settings.getHttpsOnlyMode() } returns HttpsOnlyMode.ENABLED_PRIVATE_ONLY
         every { settings.shouldEnableGlobalPrivacyControl } returns true
         every { settings.isTabStripEnabled } returns true
+        every { settings.enableHomepageSearchBar } returns true
 
         assertTrue(settings.contileContextId.isNotEmpty())
         assertNotNull(TopSites.contextId.testGetValue())
@@ -214,9 +217,9 @@ class FenixApplicationTest {
         assertEquals("network", Metrics.adjustNetwork.testGetValue())
         assertEquals(true, Metrics.searchWidgetInstalled.testGetValue())
         assertEquals(true, Metrics.hasOpenTabs.testGetValue())
-        assertEquals(1, Metrics.tabsOpenCount.testGetValue())
+        assertEquals(1u, Metrics.tabsOpenCount.testGetValue())
         assertEquals(true, Metrics.hasTopSites.testGetValue())
-        assertEquals(2, Metrics.topSitesCount.testGetValue())
+        assertEquals(2u, Metrics.topSitesCount.testGetValue())
         assertEquals(true, Addons.hasInstalledAddons.testGetValue())
         assertEquals(listOf("test1", "test2", "test3"), Addons.installedAddons.testGetValue())
         assertEquals(true, Addons.hasEnabledAddons.testGetValue())
@@ -232,9 +235,11 @@ class FenixApplicationTest {
         assertEquals(true, Preferences.clipboardSuggestionsEnabled.testGetValue())
         assertEquals(true, Preferences.voiceSearchEnabled.testGetValue())
         assertEquals("never", Preferences.openLinksInAppEnabled.testGetValue())
+        assertEquals("always", Preferences.openLinksInVideoSharing.testGetValue())
         assertEquals(true, Preferences.signedInSync.testGetValue())
         assertEquals(emptyList<String>(), Preferences.syncItems.testGetValue())
         assertEquals("fixed_top", Preferences.toolbarPositionSetting.testGetValue())
+        assertEquals("bottom", Preferences.homepageSearchPosition.testGetValue())
         assertEquals("expanded", Preferences.toolbarModeSetting.testGetValue())
         assertEquals(ShortcutType.SHARE.value, Preferences.toolbarSimpleShortcut.testGetValue())
         assertEquals(ShortcutType.HOMEPAGE.value, Preferences.toolbarExpandedShortcut.testGetValue())
@@ -247,7 +252,7 @@ class FenixApplicationTest {
         assertEquals(true, Metrics.defaultWallpaper.testGetValue())
         assertEquals(true, Metrics.ramMoreThanThreshold.testGetValue())
         assertEquals(true, PowerSavingMode.activeAtStartup.testGetValue())
-        assertEquals(7L, Metrics.deviceTotalRam.testGetValue())
+        assertEquals(7uL, Metrics.deviceTotalRam.testGetValue())
         assertEquals(true, Metrics.isAndroidAutomotive.testGetValue())
         assertEquals("Max", Preferences.dohProtectionLevel.testGetValue())
         assertEquals("ENABLED_PRIVATE_ONLY", Preferences.httpsOnlyMode.testGetValue())
@@ -273,6 +278,27 @@ class FenixApplicationTest {
 
         assertEquals(contextId, TopSites.contextId.testGetValue())
         assertEquals(contextId.toString(), settings.contileContextId)
+    }
+
+    @Test
+    fun `GIVEN the toolbar is at the top WHEN getting the homepage search position THEN follow the setting`() {
+        val settings = spyk(Settings(testContext))
+        every { settings.toolbarPosition } returns ToolbarPosition.TOP
+
+        every { settings.enableHomepageSearchBar } returns true
+        assertEquals("middle", application.getHomepageSearchPositionMetricValue(settings))
+
+        every { settings.enableHomepageSearchBar } returns false
+        assertEquals("top", application.getHomepageSearchPositionMetricValue(settings))
+    }
+
+    @Test
+    fun `GIVEN the toolbar is at the bottom WHEN getting the homepage search position THEN report bottom`() {
+        val settings = spyk(Settings(testContext))
+        every { settings.toolbarPosition } returns ToolbarPosition.BOTTOM
+        every { settings.enableHomepageSearchBar } returns true
+
+        assertEquals("bottom", application.getHomepageSearchPositionMetricValue(settings))
     }
 
     @Test

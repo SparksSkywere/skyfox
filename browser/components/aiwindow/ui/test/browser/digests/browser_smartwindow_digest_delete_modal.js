@@ -3,17 +3,8 @@
 
 "use strict";
 
-const { DigestManager } = ChromeUtils.importESModule(
-  "moz-src:///browser/components/aiwindow/models/memories/digests/DigestManager.sys.mjs"
-);
 const { DigestStore } = ChromeUtils.importESModule(
   "moz-src:///browser/components/aiwindow/models/memories/digests/DigestStore.sys.mjs"
-);
-const { DIGEST_STATUS } = ChromeUtils.importESModule(
-  "moz-src:///browser/components/aiwindow/models/memories/digests/DigestConstants.sys.mjs"
-);
-const { AITabStore } = ChromeUtils.importESModule(
-  "moz-src:///browser/components/aiwindow/ui/modules/AITabStore.sys.mjs"
 );
 
 const MODAL_PAGE =
@@ -32,19 +23,23 @@ async function enabledDigestWithPage() {
     slug: PAGE_SLUG,
     title: "Updates on nutrition",
   });
+  const lastRunTime = Date.now();
   return DigestStore.addDigest({
     memory_id: "memory-health",
     title: "Updates on nutrition",
     description: "Nutrition research",
     schedule: { type: "daily", hour: 9, minute: 0 },
     status: DIGEST_STATUS.ENABLED,
-    ai_tab_slug: page.slug,
-    next_run_time: Date.now() + 60_000,
+    ai_tab_slug: [{ slug: page.slug, ran_at: lastRunTime }],
+    last_run_time: lastRunTime,
+    next_run_time: lastRunTime + 60_000,
   });
 }
 
 describe("smartwindow-digest-delete-modal", () => {
-  let tab, win, deleteModal, digest;
+  let win, deleteModal, digest;
+
+  const tabs = useTabs();
 
   const modal = () =>
     deleteModal.shadowRoot.querySelector("smartwindow-confirmation-modal");
@@ -82,7 +77,7 @@ describe("smartwindow-digest-delete-modal", () => {
 
   beforeEach(async () => {
     digest = await enabledDigestWithPage();
-    tab = await BrowserTestUtils.openNewForegroundTab(gBrowser, MODAL_PAGE);
+    const tab = await tabs.open(MODAL_PAGE);
     win = tab.linkedBrowser.contentWindow;
     await win.customElements.whenDefined("smartwindow-digest-delete-modal");
     deleteModal = win.document.createElement("smartwindow-digest-delete-modal");
@@ -91,8 +86,6 @@ describe("smartwindow-digest-delete-modal", () => {
   });
 
   afterEach(async () => {
-    BrowserTestUtils.removeTab(tab);
-    tab = win = deleteModal = digest = null;
     await AITabStore.deleteBySlug(PAGE_SLUG);
     await deleteAllDigests();
   });
@@ -146,6 +139,21 @@ describe("smartwindow-digest-delete-modal", () => {
       const [{ detail }] = await Promise.all([failed, closed]);
 
       ok(detail.error, "The event carries the error");
+    });
+
+    it("shows an error toast when deleting fails", async () => {
+      await DigestManager.deleteDigest(digest.id);
+
+      const failed = BrowserTestUtils.waitForEvent(
+        win.document,
+        "digest-delete:error"
+      );
+      await click(inCard(".confirm-button"));
+      await failed;
+
+      const toast = win.document.querySelector("smartwindow-digest-toast");
+      is(toast?.type, "error", "An error toast is shown");
+      is(toast.mode, "delete", "The toast is for deleting");
     });
   });
 });

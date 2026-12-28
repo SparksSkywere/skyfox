@@ -103,7 +103,7 @@ import mozilla.components.compose.base.text.Text
 import mozilla.components.compose.base.textfield.TextField
 import mozilla.components.compose.base.utils.BackInvokedHandler
 import mozilla.components.compose.browser.toolbar.concept.BrowserToolbarTestTags.ADDRESSBAR_SEARCH_BOX
-import mozilla.components.support.ktx.util.URLStringUtils
+import mozilla.components.support.ktx.util.UrlStringUtils
 import mozilla.components.ui.icons.R as iconsR
 import org.mozilla.fenix.R
 import org.mozilla.fenix.bookmarks.BookmarksTestTag.BOOKMARK_PLACEHOLDER
@@ -357,7 +357,7 @@ private fun BookmarksSearchListContent(
             FaviconListItem(
                 label = item.title,
                 url = item.previewImageUrl,
-                description = URLStringUtils.toLosslessDisplayUrl(item.url),
+                description = UrlStringUtils.toLosslessDisplayUrl(item.url),
                 onClick = { onBookmarkClicked(item) },
                 modifier = Modifier.width(FirefoxTheme.layout.size.containerMaxWidth).testTag(BOOKMARK_SEARCH_ITEM),
             )
@@ -380,7 +380,7 @@ private fun BookmarksListContent(
         LazyColumn(
             modifier =
                 Modifier.padding(paddingValues)
-                    .padding(vertical = 16.dp)
+                    .padding(vertical = FirefoxTheme.layout.space.static200)
                     .semantics {
                         collectionInfo = CollectionInfo(rowCount = state.bookmarkItems.size, columnCount = 1)
                     }
@@ -458,7 +458,7 @@ private fun BookmarksListContent(
                                         R.string.bookmark_item_menu_button_content_description,
                                         item.title,
                                     ),
-                                modifier = Modifier.size(24.dp),
+                                modifier = Modifier.size(FirefoxTheme.layout.size.static300),
                             ) {
                                 Icon(
                                     painter = painterResource(iconsR.drawable.mozac_ic_more_vertical_round_24),
@@ -491,7 +491,7 @@ private fun BookmarksListContent(
                     label = item.title,
                     url = item.previewImageUrl,
                     isSelected = isSelected,
-                    description = URLStringUtils.toLosslessDisplayUrl(item.url),
+                    description = UrlStringUtils.toLosslessDisplayUrl(item.url),
                     onClick = { dispatcher.invoke(BookmarkClicked(item)) },
                     onLongClick = { dispatcher.invoke(BookmarkLongClicked(item)) },
                     modifier =
@@ -517,7 +517,7 @@ private fun BookmarksListContent(
                                     R.string.bookmark_item_menu_button_content_description,
                                     item.title,
                                 ),
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier.size(FirefoxTheme.layout.size.static300),
                         ) {
                             Icon(
                                 painter = painterResource(iconsR.drawable.mozac_ic_more_vertical_round_24),
@@ -1024,7 +1024,7 @@ private fun EmptyList(
     modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = modifier.fillMaxSize().padding(horizontal = 32.dp),
+        modifier = modifier.fillMaxSize().padding(horizontal = FirefoxTheme.layout.space.static400),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -1054,7 +1054,7 @@ private fun NoSearchResults() {
     EmptyTabPage {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(FirefoxTheme.layout.space.static100),
         ) {
             Image(
                 modifier = Modifier.size(77.dp),
@@ -1123,6 +1123,7 @@ private fun FolderEmptyContent() {
         text = stringResource(R.string.bookmark_empty_list_title),
         color = MaterialTheme.colorScheme.onSurface,
         style = FirefoxTheme.typography.headline6,
+        textAlign = TextAlign.Center,
     )
 
     Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static100))
@@ -1356,7 +1357,8 @@ private fun EditBookmarkScreen(store: BookmarksStore) {
         }
     ) { paddingValues ->
         Box(
-            modifier = Modifier.padding(paddingValues).padding(all = 16.dp).fillMaxWidth(),
+            modifier =
+                Modifier.padding(paddingValues).padding(all = FirefoxTheme.layout.space.static200).fillMaxWidth(),
             contentAlignment = Alignment.TopCenter,
         ) {
             Column(modifier = Modifier.width(FirefoxTheme.layout.size.containerMaxWidth)) {
@@ -1364,9 +1366,9 @@ private fun EditBookmarkScreen(store: BookmarksStore) {
                     bookmarkItem = bookmark,
                     urlText = urlText,
                     onTitleChanged = { store.dispatch(EditBookmarkAction.TitleChanged(it)) },
-                    onURLChanged = { store.dispatch(EditBookmarkAction.URLChanged(it)) },
+                    onURLChanged = { store.dispatch(EditBookmarkAction.UrlChanged(it)) },
                 )
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(FirefoxTheme.layout.space.static300))
                 FolderInfo(
                     folderTitle = folder.title,
                     onFolderClicked = { store.dispatch(EditBookmarkAction.FolderClicked) },
@@ -1388,7 +1390,7 @@ private fun BookmarkEditor(
         focusRequester.requestFocus()
     }
     Row(
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(FirefoxTheme.layout.space.static200),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Favicon(url = bookmarkItem.previewImageUrl, size = 64.dp)
@@ -1409,7 +1411,7 @@ private fun BookmarkEditor(
                         .focusRequester(focusRequester),
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static200))
 
             ClearableTextField(
                 value = urlText,
@@ -1429,7 +1431,7 @@ private fun FolderInfo(
     folderTitle: String,
     onFolderClicked: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(FirefoxTheme.layout.space.static200)) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
             Text(
                 text = stringResource(R.string.bookmark_save_in_label),
@@ -1437,7 +1439,7 @@ private fun FolderInfo(
             )
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(FirefoxTheme.layout.space.static200),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.height(40.dp).fillMaxWidth().clickable { onFolderClicked() },
             ) {

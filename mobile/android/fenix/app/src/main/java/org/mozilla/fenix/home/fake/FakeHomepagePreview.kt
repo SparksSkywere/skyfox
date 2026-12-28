@@ -21,9 +21,7 @@ import mozilla.components.concept.sync.DeviceType
 import mozilla.components.feature.tab.collections.Tab
 import mozilla.components.feature.tab.collections.TabCollection
 import mozilla.components.feature.top.sites.TopSite
-import mozilla.components.service.nimbus.messaging.Message
-import mozilla.components.service.nimbus.messaging.MessageData
-import mozilla.components.service.nimbus.messaging.StyleData
+import mozilla.components.service.nimbus.messaging.MessageAction
 import mozilla.components.service.pocket.PocketStory
 import mozilla.components.service.pocket.PocketStory.ContentRecommendation
 import mozilla.components.service.pocket.PocketStory.SponsoredContent
@@ -58,6 +56,7 @@ import org.mozilla.fenix.home.termsofuse.PrivacyNoticeBannerInteractorNoOp
 import org.mozilla.fenix.home.topsites.AddShortcutEntryPoint
 import org.mozilla.fenix.home.topsites.AddShortcutSource
 import org.mozilla.fenix.home.topsites.interactor.TopSiteInteractor
+import org.mozilla.fenix.messaging.MessageController
 import org.mozilla.fenix.wallpapers.WallpaperState
 
 /** Utils for building fake data objects for use with compose previews. */
@@ -91,7 +90,11 @@ internal object FakeHomepagePreview {
                     /* no op */
                 }
 
-                override fun onMessageClicked(message: Message) {
+                override fun onMessageClicked(
+                    id: String,
+                    actionName: MessageController.ActionName,
+                    messageAction: MessageAction,
+                ) {
                     /* no op */
                 }
 
@@ -112,6 +115,10 @@ internal object FakeHomepagePreview {
                 }
 
                 override fun onPrivacyReportTapped() {
+                    /* no op */
+                }
+
+                override fun onPrivacyReportRemoved() {
                     /* no op */
                 }
 
@@ -139,7 +146,19 @@ internal object FakeHomepagePreview {
                     /* no op */
                 }
 
+                override fun onSportsWidgetFullCalendarClicked() {
+                    /* no op */
+                }
+
                 override fun onSportsWidgetShown() {
+                    /* no op */
+                }
+
+                override fun onSportsWidgetGetStartedClicked() {
+                    /* no op */
+                }
+
+                override fun onSportsWidgetOnboardingCloseClicked() {
                     /* no op */
                 }
             }
@@ -358,7 +377,8 @@ internal object FakeHomepagePreview {
     internal fun nimbusMessageState() =
         NimbusMessageState(
             cardState = messageCardState(),
-            message = message(),
+            messageId = "id",
+            action = MessageAction(action = "action", actionParams = emptyMap()),
         )
 
     @Composable
@@ -368,23 +388,6 @@ internal object FakeHomepagePreview {
             titleText = stringResource(id = R.string.default_browser_experiment_card_title),
             buttonText = "",
             bannerColors = BannerColors.bannerColors(),
-        )
-
-    internal fun message() =
-        Message(
-            id = "id",
-            data = MessageData(),
-            style = StyleData(),
-            action = "action",
-            triggerIfAll = emptyList(),
-            excludeIfAny = emptyList(),
-            metadata =
-                Message.Metadata(
-                    id = "id",
-                    displayCount = 0,
-                    pressed = false,
-                    dismissed = false,
-                ),
         )
 
     internal fun topSites(

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -40,6 +39,7 @@ import mozilla.components.compose.base.Dropdown
 import mozilla.components.compose.base.button.FilledButton
 import mozilla.components.compose.base.button.OutlinedButton
 import mozilla.components.compose.base.menu.MenuItem
+import mozilla.components.compose.base.modifier.safeImePadding
 import mozilla.components.compose.base.text.Text
 import mozilla.components.compose.base.textfield.SecureTextField
 import mozilla.components.compose.base.textfield.TextField
@@ -47,11 +47,11 @@ import mozilla.components.compose.base.textfield.rememberSyncedTextFieldState
 import mozilla.components.compose.base.theme.AcornTheme
 import mozilla.components.concept.storage.CreditCardEntry
 import mozilla.components.feature.prompts.R
-import mozilla.components.support.utils.AMEX_SECURITY_CODE_LENGTH
+import mozilla.components.feature.prompts.facts.CreditCardAutofillDialogFacts
+import mozilla.components.support.utils.CreditCardNetworkType
 import mozilla.components.support.utils.creditCardIIN
+import mozilla.components.support.utils.creditCardNetworkType
 import mozilla.components.support.utils.ext.toCreditCardNumber
-import mozilla.components.support.utils.isAmexCardNumber
-import mozilla.components.support.utils.requiredSecurityCodeLength
 import mozilla.components.support.utils.validateCreditCardNumber
 
 private const val EXPIRY_YEARS_AHEAD = 20
@@ -63,13 +63,14 @@ private const val CARD_NUMBER_GROUP_SIZE = 4
  * only returns the edited [CreditCardEntry] to the prompt.
  *
  * @param creditCard The [CreditCardEntry] to edit.
- * @param onSave Invoked with the edited [CreditCardEntry] when the user saves the edits.
+ * @param onSave Invoked when the user saves the edits, with the edited [CreditCardEntry] and the
+ *   [CreditCardAutofillDialogFacts.EditedField]s that the user changed.
  * @param onCancel Invoked when the user discards the edits.
  */
 @Composable
 internal fun CreditCardEditContent(
     creditCard: CreditCardEntry,
-    onSave: (CreditCardEntry) -> Unit,
+    onSave: (CreditCardEntry, List<CreditCardAutofillDialogFacts.EditedField>) -> Unit,
     onCancel: () -> Unit,
 ) {
     val currentYear = remember { Calendar.getInstance().get(Calendar.YEAR) }
@@ -89,7 +90,7 @@ internal fun CreditCardEditContent(
         Column(
             modifier =
                 Modifier.fillMaxWidth()
-                    .imePadding()
+                    .safeImePadding()
                     .verticalScroll(rememberScrollState())
                     .padding(AcornTheme.layout.space.static200),
             verticalArrangement = Arrangement.spacedBy(AcornTheme.layout.space.static200),
@@ -121,7 +122,7 @@ internal fun CreditCardEditContent(
                 SecurityCodeField(
                     securityCode = securityCode,
                     isInvalid = !isSecurityCodeValid,
-                    isAmexCard = number.isAmexCardNumber(),
+                    isAmexCard = number.creditCardNetworkType() == CreditCardNetworkType.AMEX,
                     onSecurityCodeChange = { securityCode = it },
                 )
             }
@@ -137,14 +138,13 @@ internal fun CreditCardEditContent(
                     ),
                 onCancel = onCancel,
                 onSave = {
-                    onSave(
-                        creditCard.withEdits(
-                            number = number,
-                            name = name,
-                            expiryMonth = month ?: return@EditButtonsRow,
-                            expiryYear = year ?: return@EditButtonsRow,
-                            securityCode = securityCode,
-                        )
+                    creditCard.saveEdits(
+                        number = number,
+                        name = name,
+                        expiryMonth = month ?: return@EditButtonsRow,
+                        expiryYear = year ?: return@EditButtonsRow,
+                        securityCode = securityCode,
+                        onSave = onSave,
                     )
                 },
             )
@@ -267,7 +267,7 @@ private fun SecurityCodeField(
             },
         inputTransformation =
             InputTransformation.byValue { _, proposed ->
-                proposed.filter { it.isDigit() }.take(AMEX_SECURITY_CODE_LENGTH)
+                proposed.filter { it.isDigit() }.take(CreditCardNetworkType.MAX_SECURITY_CODE_LENGTH)
             },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
     )
@@ -305,13 +305,13 @@ private fun String.groupedForDisplay(): String = filter {
     .joinToString(" ")
 
 /**
- * Returns whether [securityCode] can be saved: it is unchanged from [storedSecurityCode], it is empty, or it has the
- * length required for [cardNumber]. An unchanged security code is kept as stored, so it is not validated.
+ * Returns whether [securityCode] can be saved: it is unchanged from [storedSecurityCode], it is empty, or it is valid
+ * for the network of [cardNumber]. An unchanged security code is kept as stored, so it is not validated.
  */
 internal fun isSecurityCodeValid(securityCode: String, storedSecurityCode: String, cardNumber: String): Boolean =
     securityCode == storedSecurityCode ||
         securityCode.isEmpty() ||
-        securityCode.length == requiredSecurityCodeLength(cardNumber = cardNumber)
+        cardNumber.creditCardNetworkType().isValidSecurityCode(securityCode)
 
 /** Returns the years offered in the expiry year dropdown, always including [selectedYear]. */
 private fun expiryYears(currentYear: Int, selectedYear: Int): List<Int> =
@@ -348,6 +348,49 @@ internal fun CreditCardEntry.withEdits(
     )
 }
 
+/** Invokes [onSave] with the edited card and the fields that the user changed. */
+private fun CreditCardEntry.saveEdits(
+    number: String,
+    name: String,
+    expiryMonth: Int,
+    expiryYear: Int,
+    securityCode: String,
+    onSave: (CreditCardEntry, List<CreditCardAutofillDialogFacts.EditedField>) -> Unit,
+) {
+    onSave(
+        withEdits(number, name, expiryMonth, expiryYear, securityCode),
+        editedFields(number, name, expiryMonth, expiryYear, securityCode),
+    )
+}
+
+/**
+ * Returns the [CreditCardAutofillDialogFacts.EditedField]s whose values from the edit card sheet differ from this
+ * [CreditCardEntry].
+ */
+internal fun CreditCardEntry.editedFields(
+    number: String,
+    name: String,
+    expiryMonth: Int,
+    expiryYear: Int,
+    securityCode: String,
+): List<CreditCardAutofillDialogFacts.EditedField> = buildList {
+    if (number.filter { it.isDigit() } != this@editedFields.number.filter { it.isDigit() }) {
+        add(CreditCardAutofillDialogFacts.EditedField.CARD_NUMBER)
+    }
+    if (name.trim() != this@editedFields.name.trim()) {
+        add(CreditCardAutofillDialogFacts.EditedField.NAME_ON_CARD)
+    }
+    if (expiryMonth != this@editedFields.expiryMonth.toIntOrNull()) {
+        add(CreditCardAutofillDialogFacts.EditedField.EXPIRY_MONTH)
+    }
+    if (expiryYear != this@editedFields.expiryYear.toIntOrNull()) {
+        add(CreditCardAutofillDialogFacts.EditedField.EXPIRY_YEAR)
+    }
+    if (securityCode != cardCvv.orEmpty()) {
+        add(CreditCardAutofillDialogFacts.EditedField.SECURITY_CODE)
+    }
+}
+
 @PreviewLightDark
 @Composable
 private fun CreditCardEditContentPreview() {
@@ -367,7 +410,7 @@ private fun CreditCardEditContentPreview() {
                         cardType = "mastercard",
                         cardCvv = "123",
                     ),
-                onSave = {},
+                onSave = { _, _ -> },
                 onCancel = {},
             )
         }

@@ -20,6 +20,7 @@ import { UrlbarShared } from "chrome://browser/content/urlbar/UrlbarShared.mjs";
  * @import { UrlbarLoadRequest, LoadURLParams } from "chrome://browser/content/urlbar/UrlbarShared.mjs"
  * @import { UrlbarAutofillData } from "chrome://browser/content/urlbar/UrlbarResult.mjs"
  * @import { UrlbarSearchData } from "moz-src:///browser/components/urlbar/UrlbarParentController.sys.mjs"
+ * @import { OpenLinkInWhere } from "resource:///modules/URILoadingHelper.sys.mjs"
  */
 
 /**
@@ -296,6 +297,12 @@ ${
    */
   #popoverAllowed = false;
 
+  /**
+   * Bumped on every open and close of the popover, so a collapse that settles
+   * late can tell it has been superseded and leave the popover alone.
+   */
+  #popoverRun = 0;
+
   #gBrowserListenersAdded = false;
   #isAddressbar = false;
   /**
@@ -369,7 +376,9 @@ ${
   constructor() {
     super();
 
-    this.isPrivate = UrlbarContentUtils.isWindowPrivate(window);
+    this.isPrivate = UrlbarContentUtils.isWindowPrivate(
+      this.browserWindow ?? window
+    );
 
     UrlbarPrefs.addObserver(this);
     window.addEventListener("unload", () => {
@@ -592,11 +601,6 @@ ${
   sapInit() {}
 
   /**
-   * Hook for subclass-specific context-menu items. Default no-op.
-   */
-  initSapContextMenuItems() {}
-
-  /**
    * Hook for subclass-specific work at the end of connection. Default no-op.
    */
   sapConnectedCallback() {}
@@ -624,6 +628,16 @@ ${
     return !this.connectPref || UrlbarPrefs.get(this.connectPref);
   }
 
+  /**
+   * The window whose key and mouse events may focus this input or should
+   * close its view.
+   *
+   * @type {Window}
+   */
+  get eventWindow() {
+    return window;
+  }
+
   connectedCallback() {
     if (!this.#shouldConnect()) {
       return;
@@ -633,10 +647,13 @@ ${
       this.#init();
     }
 
-    try {
-      this.#initContextMenuItems();
-    } catch (e) {
-      console.error(e);
+    // After #init(), which creates the view AddSearchEngineHelper needs.
+    if (window.EditContextMenu) {
+      try {
+        this.initContextMenuItems();
+      } catch (e) {
+        console.error(e);
+      }
     }
     try {
       this.searchModeSwitcher?.connect?.();
@@ -665,14 +682,18 @@ ${
     }
 
     // These are on the window to detect focusing shortcuts like F6.
-    window.addEventListener("keydown", this);
-    window.addEventListener("keyup", this);
+    this.eventWindow.addEventListener("keydown", this);
+    this.eventWindow.addEventListener("keyup", this);
 
-    window.addEventListener("mousedown", this);
+    this.eventWindow.addEventListener("mousedown", this);
     if (UrlbarContentUtils.getPlatform() == "win") {
-      window.addEventListener("draggableregionleftmousedown", this);
+      this.eventWindow.addEventListener("draggableregionleftmousedown", this);
     }
     this.addEventListener("mousedown", this);
+    if (this.#isAddressbar) {
+      this.addEventListener("focusout", this);
+      this.addEventListener("hidden", this);
+    }
 
     // This listener handles clicks from our children too, included the search mode
     // indicator close button.
@@ -690,7 +711,7 @@ ${
     }
 
     if (this.controller.engineStore.initialized) {
-      this.searchModeSwitcher.updateSearchIcon();
+      this.searchModeSwitcher?.updateSearchIcon?.();
       this.updatePlaceholder();
     } else {
       this.#initPlaceholderFromPref();
@@ -730,14 +751,21 @@ ${
     }
 
     // These are on the window to detect focusing shortcuts like F6.
-    window.removeEventListener("keydown", this);
-    window.removeEventListener("keyup", this);
+    this.eventWindow.removeEventListener("keydown", this);
+    this.eventWindow.removeEventListener("keyup", this);
 
-    window.removeEventListener("mousedown", this);
+    this.eventWindow.removeEventListener("mousedown", this);
     if (UrlbarContentUtils.getPlatform() == "win") {
-      window.removeEventListener("draggableregionleftmousedown", this);
+      this.eventWindow.removeEventListener(
+        "draggableregionleftmousedown",
+        this
+      );
     }
     this.removeEventListener("mousedown", this);
+    if (this.#isAddressbar) {
+      this.removeEventListener("focusout", this);
+      this.removeEventListener("hidden", this);
+    }
 
     // This listener handles clicks from our children too, included the search mode
     // indicator close button.
@@ -774,25 +802,20 @@ ${
   #contextMenuItemSets = [];
 
   /**
-   * Contributes this input's own items to the text context menu. A window
-   * without one, i.e. any but a chrome window, gets no items.
+   * Contributes this input's own items to the text context menu. Only called
+   * in a window that has one, i.e. a chrome window.
    */
-  #initContextMenuItems() {
-    if (!window.EditContextMenu) {
-      return;
-    }
-
-    this.#initPasteAndGo();
-    if (this.#isAddressbar && UrlbarContentUtils.getPlatform() == "macosx") {
-      // The share group handles the strip-on-share item on macOS.
-      this.#initShareURL();
-    } else {
-      this._initStripOnShare();
-    }
+  initContextMenuItems() {
+    this.initPasteAndGo();
     if (this.#isAddressbar) {
+      if (UrlbarContentUtils.getPlatform() == "macosx") {
+        // The share group handles the strip-on-share item on macOS.
+        this.#initShareURL();
+      } else {
+        this._initStripOnShare();
+      }
       this._initAutofillDismiss();
     }
-    this.initSapContextMenuItems();
     this.#initAddSearchEngines();
   }
 
@@ -910,6 +933,30 @@ ${
    */
   get variantB() {
     return this.hasAttribute("variant-b");
+  }
+
+  /**
+   * Hook called right before the main load of a picked result in pickResult()
+   * and right before the direct typed-URL load in handleNavigation(). It is not
+   * called for every load: the canonized pick in pickResult() (e.g. Ctrl+Enter
+   * on "example"), the fixup load after resolveFallbackNavigation() in
+   * handleNavigation(), and result menu commands all skip it. Overrides must
+   * not assume they see every load. Default no-op.
+   *
+   * @param {Event} _event
+   * @param {?UrlbarResult} _result
+   *   The picked result, or null when the typed URL is loaded directly.
+   */
+  sapBeforeLoad(_event, _result) {}
+
+  /**
+   * Whether picking and deleting autofilled values record and clear adaptive
+   * history autofill entries.
+   *
+   * @type {boolean}
+   */
+  get adaptiveHistoryAutofillEnabled() {
+    return UrlbarPrefs.get("autoFill.adaptiveHistory.enabled");
   }
 
   /**
@@ -1084,21 +1131,25 @@ ${
   }
 
   /**
+   * @typedef {object} SetURIOptions
+   * @property {?nsIURI} [uri]
+   *   If this is unspecified, the current URI will be used.
+   * @property {boolean} [dueToTabSwitch=false]
+   *   Whether this is being called due to switching tabs.
+   * @property {boolean} [dueToSessionRestore=false]
+   *   Whether this is being called due to session restore.
+   * @property {boolean} [hideSearchTerms=false]
+   *   True if overrideValue should not be overridden by search terms and false
+   *   otherwise.
+   * @property {boolean} [isSameDocument=false]
+   *   Whether the caller loaded a new document or not (e.g. location change
+   *   from an anchor scroll or a pushState event).
+   */
+
+  /**
    * Sets the URI to display in the location bar.
    *
-   * @param {object} [options]
-   * @param {?nsIURI} [options.uri]
-   *        If this is unspecified, the current URI will be used.
-   * @param {boolean} [options.dueToTabSwitch=false]
-   *        Whether this is being called due to switching tabs.
-   * @param {boolean} [options.dueToSessionRestore=false]
-   *        Whether this is being called due to session restore.
-   * @param {boolean} [options.hideSearchTerms=false]
-   *        True if overrideValue should not be overridden by search terms
-   *        and false otherwise.
-   * @param {boolean} [options.isSameDocument=false]
-   *        Whether the caller loaded a new document or not (e.g. location
-   *        change from an anchor scroll or a pushState event).
+   * @param {SetURIOptions} [options]
    */
   setURI({
     uri = null,
@@ -1121,11 +1172,25 @@ ${
       throw new Error("Document PiP should show its opener URL");
     }
 
+    if (
+      this.#maybeDeferLocationChange({
+        uri,
+        dueToTabSwitch,
+        dueToSessionRestore,
+        hideSearchTerms,
+        isSameDocument,
+      })
+    ) {
+      return;
+    }
+
     // A load finishing behind the open view must not overwrite the value the
     // user's selection put in the input, otherwise Enter won't pick it.
     if (uri && !dueToTabSwitch && this.view?.selectedResult) {
       return;
     }
+
+    this.#updateEditSessionForLocationChange({ uri, dueToTabSwitch });
 
     // We only need to update the searchModeUI on tab switch conditionally
     // as we only persist searchMode with ScotchBonnet enabled.
@@ -1147,73 +1212,12 @@ ${
       isSameDocument,
     });
 
-    let value = this.overrideValue;
-    let valid = false;
     let isReverting = !uri;
-
-    // If `value` is null or if it's an empty string and we're switching tabs
-    // set value to the browser's current URI. When a user empties the input,
-    // switches tabs, and switches back, we want the URI to become visible again
-    // so the user knows what URI they're viewing.
-    // An exception to this is made in case of an auth request from a different
-    // base domain. To avoid auth prompt spoofing we already display the url of
-    // the cross domain resource, although the page is not loaded yet.
-    // This url will be set/unset by PromptParent. See bug 791594 for reference.
-    if (value === null || (!value && dueToTabSwitch)) {
-      let pendingLoadURI = this.#isOpenedPageInBlankTargetLoading;
-      uri =
-        this.browserWindow.gBrowser.selectedBrowser.currentAuthPromptURI ||
-        uri ||
-        pendingLoadURI ||
-        this.browserWindow.gBrowser.currentURI;
-      let showingPendingLoad = uri == pendingLoadURI;
-      // Strip off usernames and passwords for the location bar
-      try {
-        uri = Services.io.createExposableURI(uri);
-      } catch (e) {}
-
-      let isInitialPageControlledByWebContent = false;
-
-      // Replace initial page URIs with an empty string
-      // only if there's no opener (bug 370555).
-      if (
-        this.browserWindow.isInitialPage(uri) &&
-        lazy.BrowserUIUtils.checkEmptyPageOrigin(
-          this.browserWindow.gBrowser.selectedBrowser,
-          uri
-        )
-      ) {
-        value = "";
-      } else {
-        isInitialPageControlledByWebContent = true;
-
-        // We should deal with losslessDecodeDisplaySpec throwing for exotic URIs
-        try {
-          value = losslessDecodeDisplaySpec(uri.displaySpec);
-        } catch (ex) {
-          value = "about:blank";
-        }
-      }
-      valid =
-        // If we update the URI while restoring a session, set the proxyState to
-        // invalid, because we don't have a valid security state to show via site
-        // identity yet. See Bug 1746383.
-        !dueToSessionRestore &&
-        // If we are showing the URI of a pending load, set proxystate to
-        // invalid because the site identity refers to the currently loaded site.
-        !showingPendingLoad &&
-        (!this.#canHandleAsBlankPage(uri.spec) ||
-          lazy.ExtensionUtils.isExtensionUrl(uri) ||
-          isInitialPageControlledByWebContent);
-    } else if (
-      this.browserWindow.isInitialPage(value) &&
-      lazy.BrowserUIUtils.checkEmptyPageOrigin(
-        this.browserWindow.gBrowser.selectedBrowser
-      )
-    ) {
-      value = "";
-      valid = true;
-    }
+    let { value, valid } = this.#getValueForLocationChange({
+      uri,
+      dueToTabSwitch,
+      dueToSessionRestore,
+    });
 
     const previousUntrimmedValue = this.untrimmedValue;
     // When calculating the selection indices we must take into account any
@@ -1279,6 +1283,100 @@ ${
           .isUnifiedSearchButtonAvailable
     );
 
+    this.#updateSearchModeForLocationChange(state, valid, dueToTabSwitch);
+
+    // Dispatch URIUpdate event to synchronize the tab status when switching.
+    let event = new CustomEvent("SetURI", { bubbles: true });
+    this.inputField.dispatchEvent(event);
+  }
+
+  /**
+   * Computes the value to display for a location change and whether it is the
+   * valid page address.
+   *
+   * @param {SetURIOptions} options
+   * @returns {{ value: string, valid: boolean }}
+   */
+  #getValueForLocationChange({ uri, dueToTabSwitch, dueToSessionRestore }) {
+    let value = this.overrideValue;
+    let valid = false;
+
+    // If `value` is null or if it's an empty string and we're switching tabs
+    // set value to the browser's current URI. When a user empties the input,
+    // switches tabs, and switches back, we want the URI to become visible again
+    // so the user knows what URI they're viewing.
+    // An exception to this is made in case of an auth request from a different
+    // base domain. To avoid auth prompt spoofing we already display the url of
+    // the cross domain resource, although the page is not loaded yet.
+    // This url will be set/unset by PromptParent. See bug 791594 for reference.
+    if (value === null || (!value && dueToTabSwitch)) {
+      let pendingLoadURI = this.#isOpenedPageInBlankTargetLoading;
+      uri =
+        this.browserWindow.gBrowser.selectedBrowser.currentAuthPromptURI ||
+        uri ||
+        pendingLoadURI ||
+        this.browserWindow.gBrowser.currentURI;
+      let showingPendingLoad = uri == pendingLoadURI;
+      // Strip off usernames and passwords for the location bar
+      try {
+        uri = Services.io.createExposableURI(uri);
+      } catch (e) {}
+
+      let isInitialPageControlledByWebContent = false;
+
+      // Replace initial page URIs with an empty string
+      // only if there's no opener (bug 370555).
+      if (
+        this.browserWindow.isInitialPage(uri) &&
+        lazy.BrowserUIUtils.checkEmptyPageOrigin(
+          this.browserWindow.gBrowser.selectedBrowser,
+          uri
+        )
+      ) {
+        value = "";
+      } else {
+        isInitialPageControlledByWebContent = true;
+
+        // We should deal with losslessDecodeDisplaySpec throwing for exotic URIs
+        try {
+          value = losslessDecodeDisplaySpec(uri.displaySpec);
+        } catch (ex) {
+          value = "about:blank";
+        }
+      }
+      valid =
+        // If we update the URI while restoring a session, set the proxyState to
+        // invalid, because we don't have a valid security state to show via site
+        // identity yet. See Bug 1746383.
+        !dueToSessionRestore &&
+        // If we are showing the URI of a pending load, set proxystate to
+        // invalid because the site identity refers to the currently loaded site.
+        !showingPendingLoad &&
+        (!this.#canHandleAsBlankPage(uri.spec) ||
+          lazy.ExtensionUtils.isExtensionUrl(uri) ||
+          isInitialPageControlledByWebContent);
+    } else if (
+      this.browserWindow.isInitialPage(value) &&
+      lazy.BrowserUIUtils.checkEmptyPageOrigin(
+        this.browserWindow.gBrowser.selectedBrowser
+      )
+    ) {
+      value = "";
+      valid = true;
+    }
+    return { value, valid };
+  }
+
+  /**
+   * Updates search mode for a location change, after the page proxy state.
+   *
+   * @param {object} state
+   *   The browser state of the selected browser.
+   * @param {boolean} valid
+   *   Whether the value is the valid page address.
+   * @param {boolean} dueToTabSwitch
+   */
+  #updateSearchModeForLocationChange(state, valid, dueToTabSwitch) {
     if (
       state.persist?.shouldPersist &&
       !lazy.UrlbarSearchTermsPersistence.searchModeMatchesState(
@@ -1302,14 +1400,201 @@ ${
       // If we're switching tabs, restore the tab's search mode.
       this.restoreSearchModeState();
     } else if (valid) {
-      // If the URI is valid, exit search mode.  This must happen
-      // after setting proxystate above because search mode depends on it.
+      // If the URI is valid, exit search mode.
       this.searchMode = null;
     }
+  }
 
-    // Dispatch URIUpdate event to synchronize the tab status when switching.
-    let event = new CustomEvent("SetURI", { bubbles: true });
-    this.inputField.dispatchEvent(event);
+  /**
+   * A location change must not replace the value while the user is editing it,
+   * so it is applied once focus leaves the input and its popups. Until then,
+   * the value no longer describes the loaded page.
+   *
+   * @param {SetURIOptions} options
+   * @returns {boolean}
+   *   Whether the location change was deferred.
+   */
+  #maybeDeferLocationChange({
+    uri,
+    dueToTabSwitch,
+    dueToSessionRestore,
+    hideSearchTerms,
+    isSameDocument,
+  }) {
+    if (
+      !uri ||
+      dueToTabSwitch ||
+      !this.#isAddressbar ||
+      !this.willDeferLocationChange(
+        this.browserWindow.gBrowser.selectedBrowser,
+        { isSameDocument, dueToSessionRestore }
+      )
+    ) {
+      return false;
+    }
+    this.#setDeferredLocationChange({
+      hideSearchTerms,
+      isSameDocument:
+        isSameDocument &&
+        (this.#deferredLocationChange?.isSameDocument ?? true),
+    });
+    this.setPageProxyState("invalid", true);
+    return true;
+  }
+
+  /**
+   * Ends the edit session for a location change that setURI() applies.
+   *
+   * @param {SetURIOptions} options
+   */
+  #updateEditSessionForLocationChange({ uri, dueToTabSwitch }) {
+    if (
+      uri &&
+      !dueToTabSwitch &&
+      this.#deferredLocationChange &&
+      !this.#focusWithin
+    ) {
+      // The edit session ended without us noticing, so this location change
+      // applies.
+      this.overrideValue = null;
+    }
+    // Like setURI(), show the page address when switching back to a tab where
+    // the user emptied the input.
+    if (
+      dueToTabSwitch &&
+      this.overrideValue === "" &&
+      UrlbarPrefs.get("stickyEdit.featureGate")
+    ) {
+      this.overrideValue = null;
+    }
+    if (this.overrideValue === null) {
+      this.#setDeferredLocationChange(null);
+    }
+  }
+
+  /**
+   * Whether a location change in a browser waits until the user is done
+   * editing the value they typed into the address bar, so that it must not
+   * replace the value. Tabbrowser asks this to keep the value for the tab.
+   *
+   * @param {MozBrowser} browser
+   * @param {SetURIOptions} options
+   * @returns {boolean}
+   */
+  willDeferLocationChange(browser, { isSameDocument, dueToSessionRestore }) {
+    return (
+      !dueToSessionRestore &&
+      this.#isAddressbar &&
+      browser == this.browserWindow.gBrowser.selectedBrowser &&
+      browser.urlbarOverrideValueTyped &&
+      this.#focusWithin &&
+      UrlbarPrefs.get("stickyEdit.featureGate") &&
+      // Tabbrowser keeps the typed value for a same-document change, unless a
+      // load is pending, so only then does such a change wait.
+      !(
+        isSameDocument &&
+        this.overrideValue &&
+        !this.#deferredLocationChange &&
+        !browser.loadStartedSinceUrlbarOverride &&
+        !browser.isNavigating
+      )
+    );
+  }
+
+  /**
+   * Whether focus is in the input or in one of its popups.
+   */
+  get #focusWithin() {
+    return this.#isInEditSession(document.activeElement);
+  }
+
+  /**
+   * Whether a node is in the input or in one of its popups, e.g. the result
+   * menu or the search mode switcher. Other buttons in the address bar, e.g.
+   * the page actions, are outside of the edit session.
+   *
+   * @param {?EventTarget} node
+   */
+  #isInEditSession(node) {
+    let element = /** @type {?Element} */ (node);
+    return (
+      !!element &&
+      (this.inputField.contains(element) ||
+        this.panel.contains(element) ||
+        (this.contains(element) &&
+          !!element.closest(
+            ".searchmode-switcher, .searchmode-switcher-panel-list"
+          )))
+    );
+  }
+
+  /**
+   * Ends the edit session if focus has left the input and its popups. Focus
+   * moving into or out of a popup has no related target, so a popup's hidden
+   * event repeats the check.
+   *
+   * @param {?EventTarget} [newFocus]
+   *   The element receiving focus, if known.
+   */
+  #maybeEndEditSession(newFocus = null) {
+    if (
+      !this.#isInEditSession(newFocus) &&
+      // A window deactivation doesn't move focus.
+      !this.#focusWithin &&
+      !this.querySelector("panel-list[open]")
+    ) {
+      this.#endEditSession();
+    }
+  }
+
+  /**
+   * Ends the edit session after focus left the input and its popups. A
+   * location change deferred during the session replaces the typed value.
+   */
+  #endEditSession() {
+    let change = this.#deferredLocationChange;
+    if (change) {
+      this.overrideValue = null;
+      // The user is done with the selection, so it must not keep setURI()
+      // from applying the location change.
+      this.view.clearSelection();
+      this.setURI({
+        ...change,
+        uri: this.browserWindow.gBrowser.currentURI,
+      });
+    }
+  }
+
+  /**
+   * The setURI() options of the latest location change in the selected tab
+   * that arrived while the user was editing the value, to be applied on blur
+   * with the tab's current URI.
+   *
+   * @returns {?SetURIOptions}
+   */
+  get #deferredLocationChange() {
+    if (!this.#isAddressbar) {
+      return null;
+    }
+    return (
+      this.getBrowserState(this.browserWindow.gBrowser.selectedBrowser)
+        .deferredLocationChange ?? null
+    );
+  }
+
+  /**
+   * Stores a deferred location change for the selected tab. While there is
+   * one, the page address shows in a footer of the tab's panel.
+   *
+   * @param {?SetURIOptions} change
+   */
+  #setDeferredLocationChange(change) {
+    let gBrowser = this.browserWindow.gBrowser;
+    let state = this.getBrowserState(gBrowser.selectedBrowser);
+    if (!state.deferredLocationChange != !change) {
+      gBrowser.toggleAddressFooter(gBrowser.selectedTab, !!change);
+    }
+    state.deferredLocationChange = change;
   }
 
   /**
@@ -1402,7 +1687,7 @@ ${
   /**
    * @typedef {object} HandleNavigationOneOffParams
    *
-   * @property {string} openWhere
+   * @property {OpenLinkInWhere} openWhere
    *   Where we expect the result to be opened.
    * @property {object} openParams
    *   The parameters related to where the result will be opened.
@@ -1434,13 +1719,6 @@ ${
       !this.searchMode?.engineName ||
       (result &&
         !(result.heuristic && result.type == UrlbarShared.RESULT_TYPE.SEARCH))
-    ) {
-      return null;
-    }
-    if (
-      !result &&
-      this._resultForCurrentValue?.type == UrlbarShared.RESULT_TYPE.URL &&
-      UrlbarShared.navigationInSearchModeEnabled(this.#sapName, this.searchMode)
     ) {
       return null;
     }
@@ -1499,7 +1777,7 @@ ${
    *
    * @param {PartialSearchEngine|SearchEngine} engine The engine to search.
    * @param {string} searchString The string to search for.
-   * @param {string} where Where the SERP will open.
+   * @param {OpenLinkInWhere} where Where the SERP will open.
    * @param {LoadURLParams} openParams The load's params.
    * @param {object} details
    * @param {?Event} details.event The triggering event.
@@ -1587,7 +1865,7 @@ ${
   handleNavigation({ event, oneOffParams, triggeringPrincipal }) {
     let engineHome = this.#engineHomeIfBareName(this.value);
     if (engineHome && !this.searchMode && !oneOffParams?.engine) {
-      this.#loadURL({
+      this.loadURL({
         loadRequest: { urlLoad: { url: engineHome, postData: null } },
         event,
         where: oneOffParams?.openWhere || this.controller.whereToOpen(event),
@@ -1738,12 +2016,15 @@ ${
     // leaves the target to the parent (its own tab).
     let browserId = this.#selectedBrowserId;
 
-    if (this.#isAddressbar && URL.canParse(url)) {
+    // Search bars force keyword lookup in the heuristic, so a value URIFixup
+    // would turn into a search must not be loaded directly.
+    if (this.#navigationEnabled && !this.isSearchbarSAP && URL.canParse(url)) {
       // Annotate if the untrimmed value contained a scheme, to later potentially
       // be upgraded by schemeless HTTPS-First.
       openParams.schemelessInput = this.#getSchemelessInput(
         this.untrimmedValue
       );
+      this.sapBeforeLoad(event, null);
       this.loadURL({
         loadRequest: { urlLoad: { url, postData: null } },
         event,
@@ -1970,7 +2251,7 @@ ${
     }
 
     if (
-      UrlbarPrefs.get("autoFill.adaptiveHistory.enabled") &&
+      this.adaptiveHistoryAutofillEnabled &&
       result.autofill &&
       result.payload?.url &&
       !this.isPrivate
@@ -2032,6 +2313,7 @@ ${
     let resultUrl = element?.dataset.url;
     let originalUntrimmedValue = this.untrimmedValue;
 
+    /** @type {OpenLinkInWhere} */
     let where;
     let openParams = {
       allowInheritPrincipal: false,
@@ -2175,7 +2457,10 @@ ${
         // and button is provided to switch to tab.
         if (
           this.hasAttribute("action-override") ||
-          (UrlbarPrefs.get("secondaryActions.switchToTab") &&
+          ((UrlbarPrefs.get("secondaryActions.switchToTab") ||
+            // TODO (Bug 2085909): Remove this smartbar-only split view check.
+            (this.#sapName == "smartbar" &&
+              this.browserWindow.gBrowser.selectedTab.splitview)) &&
             element?.dataset.action !== "tabswitch")
         ) {
           where = "current";
@@ -2427,7 +2712,7 @@ ${
       ) {
         input = result.autofill.adaptiveHistoryInput;
       } else if (
-        UrlbarPrefs.get("autoFill.adaptiveHistory.enabled") &&
+        this.adaptiveHistoryAutofillEnabled &&
         result.autofill?.type == "origin" &&
         // Bug: 2026227: Investigate if we want to use a higher threshold
         this._lastSearchString?.length > 0
@@ -2449,7 +2734,7 @@ ${
       // autofill from manually typing the URL for a blocked origin, clear the
       // block.
       if (
-        UrlbarPrefs.get("autoFill.adaptiveHistory.enabled") &&
+        this.adaptiveHistoryAutofillEnabled &&
         (!result.autofill || result.autofill.type == "url") &&
         result.type == UrlbarShared.RESULT_TYPE.URL
       ) {
@@ -2466,6 +2751,7 @@ ${
       windowMode: this.windowMode,
     });
 
+    this.sapBeforeLoad(event, result);
     this.loadURL({
       loadRequest,
       event,
@@ -2949,7 +3235,7 @@ ${
    * @param {object} options
    * @param {PartialSearchEngine|SearchEngine} options.searchEngine
    * @param {Event} options.event
-   * @param {string} options.where
+   * @param {OpenLinkInWhere} options.where
    * @param {boolean} [options.inBackground]
    */
   openSearchEnginePage(
@@ -3387,34 +3673,93 @@ ${
   }
 
   #openPopover() {
-    if (this.panel.matches(":popover-open")) {
-      return;
-    }
+    // A collapse already in flight only has to be called off: the clip
+    // transitions back out from wherever it got to, so there is no run to
+    // restart and no starting value to pin.
+    this.#popoverRun++;
+    this.removeAttribute("popover-closing");
 
-    this.panel.showPopover();
+    if (!this.panel.matches(":popover-open")) {
+      this.panel.showPopover();
+    }
   }
 
-  #closePopover() {
+  /**
+   * Collapses the view, then takes it out of the top layer once it has
+   * finished. Hiding the popover removes it from the top layer synchronously,
+   * so hiding first would leave the exit transition nothing to paint.
+   */
+  async #closePopover() {
     if (!this.panel.matches(":popover-open")) {
+      this.removeAttribute("popover-open");
       return;
     }
+
+    if (this.hasAttribute("popover-closing")) {
+      // Already collapsing.
+      return;
+    }
+
+    this.toggleAttribute("popover-closing");
+    let run = ++this.#popoverRun;
+
+    // Find the closing clip-path transition.
+    let transitions = this.panel
+      .getAnimations()
+      .filter(
+        animation =>
+          /** @type {CSSTransition} */ (animation).transitionProperty ==
+          "clip-path"
+      );
+    if (!transitions.length) {
+      this.#finishClosingPopover();
+      return;
+    }
+
+    // Settle rather than throw: the transition is also cancelled when the view
+    // stops being rendered part-way through, and the popover still has to be
+    // hidden then.
+    await Promise.allSettled(
+      transitions.map(transition => transition.finished)
+    );
+    if (run == this.#popoverRun) {
+      this.#finishClosingPopover();
+    }
+  }
+
+  #finishClosingPopover() {
+    if (!this.hasAttribute("popover-closing")) {
+      // Reopened while this collapse was running, so the view is staying and
+      // the transition has already turned back around.
+      return;
+    }
+
+    this.removeAttribute("popover-closing");
+    this.removeAttribute("popover-open");
 
     this.panel.hidePopover();
   }
 
   /**
    * Keeps the view's popover in the top layer, and the `popover-open`
-   * attribute set, for as long as the view is open. `popover-open` says the
-   * sheet the background paints is bigger than the input.
+   * attribute set, for as long as the view is open and for as long as it
+   * takes to collapse afterwards.
+   *
+   * `:popover-open` is the platform's state on the view: it's true while the
+   * view is in the top layer, and we read it to know whether the view is a
+   * popover right now. `popover-open` is our attribute on the input, meaning
+   * the background is painting the joint sheet that's bigger than the input.
+   * It exists because the rules that need it style the view's siblings, which
+   * a selector on the view can't reach, and because it has to stay set for the
+   * whole collapse while the input keeps its open geometry.
    */
   updatePopover() {
-    let popoverOpen = this.#popoverAllowed && this.view.isOpen;
-    if (popoverOpen) {
+    if (this.#popoverAllowed && this.view.isOpen) {
       this.#openPopover();
+      this.toggleAttribute("popover-open", true);
     } else {
       this.#closePopover();
     }
-    this.toggleAttribute("popover-open", popoverOpen);
   }
 
   /**
@@ -3472,6 +3817,20 @@ ${
   afterTabSwitchFocusChange() {
     this._gotFocusChange = true;
     this._afterTabSelectAndFocusChange();
+    if (!this.#deferredLocationChange) {
+      return;
+    }
+    // Focus doesn't always come back to the input after switching to a tab
+    // with a deferred location change, e.g. when it lands in the tab strip or
+    // a tab dialog. Tabbrowser may decide whether to focus the input only
+    // later, so check once it has.
+    let gBrowser = this.browserWindow.gBrowser;
+    let pendingFocus = gBrowser.getPendingUrlbarFocus(gBrowser.selectedBrowser);
+    if (pendingFocus) {
+      pendingFocus.then(() => this.#maybeEndEditSession());
+    } else {
+      this.#maybeEndEditSession();
+    }
   }
 
   /**
@@ -3821,7 +4180,6 @@ ${
     // trim the http protocol from the input value, as https-first may upgrade
     // it to https, breaking user expectations.
     let stripHttp =
-      this.#isAddressbar &&
       result.heuristic &&
       result.payload.url.startsWith("http://") &&
       this.overrideValue &&
@@ -4387,7 +4745,7 @@ ${
    *   What to load.
    * @param {Event} options.event
    *   The event that triggered to load the url.
-   * @param {string} options.where
+   * @param {OpenLinkInWhere} options.where
    *   Where we expect the result to be opened.
    * @param {LoadURLParams} options.params
    *   The parameters related to how and where the result will be opened.
@@ -4433,6 +4791,8 @@ ${
 
     let urlbarOverrideValue;
     if (this.#isAddressbar && where == "current") {
+      // The user is done editing, so the location change of this load applies.
+      this.#setDeferredLocationChange(null);
       if (loadRequest.engineSearch) {
         this.value = loadRequest.engineSearch.query;
       } else {
@@ -4451,7 +4811,10 @@ ${
 
     if (where == "current") {
       params.indicateErrorPageLoad = true;
-      params.allowPinnedTabHostChange = this.#isAddressbar;
+      // TODO (Bug 2101920): Check whether a smartbar load can replace a pinned
+      // tab's host, and make this address bar only if not.
+      params.allowPinnedTabHostChange =
+        this.#isAddressbar || this.#sapName == "smartbar";
       params.allowPopups =
         loadRequest.urlLoad?.url.startsWith("javascript:") ?? false;
     }
@@ -4724,7 +5087,7 @@ ${
     stripOnShare.removeAttribute("disabled");
   }
 
-  #initPasteAndGo() {
+  initPasteAndGo() {
     this.addContextMenuItems({
       after: "edit-contextmenu-paste",
       createItems: () => {
@@ -4732,6 +5095,7 @@ ${
         let pasteAndGo = document.createXULElement("menuitem");
         pasteAndGo.id = "paste-and-go";
         pasteAndGo.setAttribute("anonid", "paste-and-go");
+        document.l10n.setAttributes(pasteAndGo, "urlbar-menuitem-paste-and-go");
         pasteAndGo.addEventListener("command", () => {
           this._suppressStartQuery = true;
 
@@ -4767,7 +5131,7 @@ ${
         } else if (!UrlbarShared.keywordEnabled(this.#sapName)) {
           l10nId = "urlbar-menuitem-paste-and-go";
         } else {
-          let text = await UrlbarContentUtils.getClipboardTextIfSmallerThan(
+          let text = await lazy.UrlbarUtils.getClipboardTextIfSmallerThan(
             UrlbarShared.MAX_TEXT_LENGTH,
             window
           );
@@ -4840,7 +5204,7 @@ ${
   #autofillDismissContextMenuVisibility() {
     let hidden = { showDismiss: false, showForget: false };
 
-    if (!UrlbarPrefs.get("autoFill.adaptiveHistory.enabled")) {
+    if (!this.adaptiveHistoryAutofillEnabled) {
       return hidden;
     }
 
@@ -5269,7 +5633,7 @@ ${
           // again, so we need to call this function again but with the
           // new engine name.
           // No need to await for this to finish, we're in a listener here anyway.
-          this.searchModeSwitcher.updateSearchIcon().catch(console.error);
+          this.searchModeSwitcher?.updateSearchIcon?.()?.catch?.(console.error);
           this.updatePlaceholder();
           this.inputField.removeEventListener("input", updateListener);
           tabContainer?.removeEventListener("TabSelect", updateListener);
@@ -5535,6 +5899,20 @@ ${
     this.#maybeSelectAll();
   }
 
+  _on_focusout(event) {
+    // Focus leaves a popup while it hides, before settling, so the check waits
+    // for the popup's hidden event.
+    if (!(/** @type {Element} */ (event.target).closest("panel-list"))) {
+      this.#maybeEndEditSession(event.relatedTarget);
+    }
+  }
+
+  _on_hidden(event) {
+    if (event.target.localName == "panel-list") {
+      this.#maybeEndEditSession();
+    }
+  }
+
   _on_focus(event) {
     logger().debug("Focus Event");
     if (!this._hideFocus) {
@@ -5662,7 +6040,7 @@ ${
         });
         break;
       }
-      case window:
+      case this.eventWindow:
         if (this._mousedownOnUrlbarDescendant) {
           this._mousedownOnUrlbarDescendant = false;
           break;
@@ -5714,7 +6092,7 @@ ${
     }
 
     if (
-      UrlbarPrefs.get("autoFill.adaptiveHistory.enabled") &&
+      this.adaptiveHistoryAutofillEnabled &&
       event.inputType?.startsWith("deleteContent") &&
       !this.isPrivate &&
       this._autofillPlaceholder &&
@@ -6059,7 +6437,7 @@ ${
       return;
     }
 
-    if (event.currentTarget == window) {
+    if (event.currentTarget == this.eventWindow) {
       // It would be great if we could more easily detect the user focusing the
       // address bar through a keyboard shortcut, but F6 and TAB bypass are
       // not going through commands handling.
@@ -6126,7 +6504,7 @@ ${
   }
 
   _on_keyup(event) {
-    if (event.currentTarget == window) {
+    if (event.currentTarget == this.eventWindow) {
       this._untrimOnFocusAfterKeydown = false;
       return;
     }

@@ -14,6 +14,7 @@ const lazy = XPCOMUtils?.declareLazy({
 /**
  * @import {UrlbarActorPort} from "moz-src:///browser/components/urlbar/actors/UrlbarChild.sys.mjs"
  * @import {URIFixupPrimitives} from "chrome://browser/content/urlbar/UrlbarShared.mjs"
+ * @import {OpenLinkInWhere} from "resource:///modules/URILoadingHelper.sys.mjs"
  */
 
 /**
@@ -197,27 +198,6 @@ export class UrlbarContentUtils {
   }
 
   /**
-   * Retrieves clipboard data as text.
-   *
-   * @param {number} threshold
-   *   The approximate byte size past which the clipboard is left unread. The
-   *   count is platform-dependent; see `nsIClipboard.getDataIfSmallerThan`.
-   * @param {Window} win
-   *   The chrome window reading the clipboard.
-   * @returns {Promise<?string>}
-   *   The text, or null if it exceeds the threshold, can't be read, or the
-   *   platform is Windows.
-   */
-  static getClipboardTextIfSmallerThan(threshold, win) {
-    if (!port()) {
-      return ChromeUtils.importESModule(
-        "moz-src:///browser/components/urlbar/UrlbarUtils.sys.mjs"
-      ).UrlbarUtils.getClipboardTextIfSmallerThan(threshold, win);
-    }
-    return port().getClipboardTextIfSmallerThan(threshold);
-  }
-
-  /**
    * Whether a string reads right-to-left.
    *
    * @param {string} value
@@ -242,7 +222,7 @@ export class UrlbarContentUtils {
    *
    * @param {Event} event
    *   The event that triggered the opening.
-   * @returns {"current" | "tabshifted" | "tab" | "save" | "window"}
+   * @returns {OpenLinkInWhere}
    */
   static whereToOpenLink(event) {
     if (!port()) {
@@ -256,7 +236,7 @@ export class UrlbarContentUtils {
   /**
    * Whether a pick opened with the given `where` will load in the background.
    *
-   * @param {string} where
+   * @param {OpenLinkInWhere} where
    *   Where the pick will open, as returned by `whereToOpenLink`.
    * @param {object} params
    *   The params that will be passed to `openLinkIn`.

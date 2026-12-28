@@ -12,8 +12,8 @@ import android.content.Intent
  * The primary methods for interacting with the component are:
  * - [getNextMessage] to get the next [Message] for a given surface.
  * - [onMessageDisplayed] to be called when the message is displayed.
- * - [onMessageClicked] and [getIntentForMessage] to be called when the user taps on the message, and to get the action
- *   for the message.
+ * - [onMessageClicked] and [getIntentForMessageAction] to be called when the user taps on the message, and to get the
+ *   action for the message.
  * - [onMessageDismissed] to be called when the user dismisses the message.
  */
 interface NimbusMessagingControllerInterface {
@@ -49,7 +49,7 @@ interface NimbusMessagingControllerInterface {
      * Called once the user has clicked on a message.
      *
      * This records that the message has been clicked on, but does not record a glean event. That should be done when
-     * calling [getIntentForMessage].
+     * calling [getIntentForMessageAction].
      */
     suspend fun onMessageClicked(message: Message)
 
@@ -57,9 +57,33 @@ interface NimbusMessagingControllerInterface {
      * Create and return the relevant [Intent] for the given [Message].
      *
      * @param message the [Message] to create the [Intent] for.
-     * @return an [Intent] using the processed [Message].
+     * @param actionName the name of the action, recorded in the telemetry. The app determines the name.
+     * @return an [Intent] using the processed [Message], or null if the action of the [Message] is unknown.
      */
-    fun getIntentForMessage(message: Message): Intent
+    @Deprecated(
+        "Does not use MessageAction type",
+        ReplaceWith(
+            "getIntentForMessageAction(message.id, actionName, " +
+                "MessageAction(action = message.data.action, actionParams = message.data.actionParams))",
+            "mozilla.components.service.nimbus.messaging.MessageAction",
+        ),
+    )
+    fun getIntentForMessage(message: Message, actionName: String): Intent? =
+        getIntentForMessageAction(
+            message.id,
+            actionName,
+            MessageAction(action = message.data.action, actionParams = message.data.actionParams),
+        )
+
+    /**
+     * Create and return the relevant [Intent] for the given [MessageAction] of a message.
+     *
+     * @param messageId the [Message.id] of the message the [messageAction] belongs to.
+     * @param actionName the name of the [messageAction], recorded in the telemetry. The app determines the name.
+     * @param messageAction the [MessageAction] to create the [Intent] for.
+     * @return an [Intent] using the processed [MessageAction], or null if the action of the [messageAction] is unknown.
+     */
+    fun getIntentForMessageAction(messageId: String, actionName: String, messageAction: MessageAction): Intent?
 
     /**
      * Will attempt to get the [Message] for the given [id].

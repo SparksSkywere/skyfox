@@ -785,7 +785,7 @@ function makeRemoteTabResult(
  *   The suggestion offered by the search engine.
  * @param {string} [options.tailPrefix]
  *   The characters placed at the end of a Google "tail" suggestion. See
- *   {@link https://firefox-source-docs.mozilla.org/browser/urlbar/nontechnical-overview.html#search-suggestions}
+ *   {@link https://source.firefox.dev/docs/browser/urlbar/nontechnical-overview.html#search-suggestions}
  * @param {*} [options.tail]
  *   The details of the URL bar tail
  * @param {number} [options.tailOffsetIndex]
@@ -918,7 +918,11 @@ function makeSearchResult(
       url: "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==",
       size: UrlbarProviderSearchSuggestions.RICH_ICON_SIZE,
     });
-    payload.description = "description";
+    if (UrlbarPrefs.get("uiImprovements2098337.featureGate")) {
+      payload.subtitle = "description";
+    } else {
+      payload.description = "description";
+    }
   }
 
   return new UrlbarResult({
@@ -1224,6 +1228,7 @@ async function check_results({
     exposureTelemetry: { optional: true },
     isRichSuggestion: { optional: true },
     richSuggestionIconVariation: { optional: true },
+    showUrlOnHover: { optional: true },
     bestMatchType: {
       validate(resultIndex, actualResult, key) {
         let expectedValue;

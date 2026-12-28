@@ -38,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -95,12 +96,16 @@ private const val TAB_STRIP_VISIBILITY_ANIMATION_MS = 150
 private val minTabStripItemWidth = 130.dp
 private val maxTabStripItemWidth = 280.dp
 private val tabItemHeight = 40.dp
-private val spaceBetweenTabs = 4.dp
-private val tabStripListContentStartPadding = 8.dp
 private val titleFadeWidth = 16.dp
 
 private val tabStripIconSize
     @Composable get() = FirefoxTheme.layout.size.static200
+
+private val spaceBetweenTabs: Dp
+    @Composable @ReadOnlyComposable get() = FirefoxTheme.layout.space.static50
+
+private val tabStripListContentStartPadding: Dp
+    @Composable @ReadOnlyComposable get() = FirefoxTheme.layout.space.static100
 
 /**
  * Top level composable for the tabs strip.
@@ -452,14 +457,14 @@ private fun TabItem(
                         BidiFormatter.getInstance().isRtl(state.title)
                     }
 
-                Spacer(modifier = Modifier.size(8.dp))
+                Spacer(modifier = Modifier.size(FirefoxTheme.layout.space.static100))
 
                 TabStripIcon(
                     url = state.url,
                     icon = state.icon,
                 )
 
-                Spacer(modifier = Modifier.size(8.dp))
+                Spacer(modifier = Modifier.size(FirefoxTheme.layout.space.static100))
 
                 HorizontalFadingEdgeBox(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -496,7 +501,7 @@ private fun TabItem(
                     )
                 }
             } else {
-                Spacer(modifier = Modifier.size(8.dp))
+                Spacer(modifier = Modifier.size(FirefoxTheme.layout.space.static100))
             }
         }
     }

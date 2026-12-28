@@ -38,6 +38,7 @@ from mozbuild.util import (
     StrictOrderingOnAppendListWithFlagsFactory,
     TypedList,
     TypedNamedTuple,
+    class_factory,
 )
 
 from .. import schedules
@@ -773,7 +774,6 @@ class WasmFlags(TargetCompileFlags):
         self._context = context
 
         self.flag_variables = (
-            ("LIBRARY_DEFINES", None, ("WASM_CXXFLAGS", "WASM_CFLAGS")),
             (
                 "BASE_INCLUDES",
                 ["-I%s" % main_src_dir, "-I%s" % context.objdir],
@@ -797,8 +797,6 @@ class WasmFlags(TargetCompileFlags):
                 self._warnings_as_errors(),
                 ("WASM_CXXFLAGS", "WASM_CFLAGS"),
             ),
-            ("MOZBUILD_CFLAGS", None, ("WASM_CFLAGS",)),
-            ("MOZBUILD_CXXFLAGS", None, ("WASM_CXXFLAGS",)),
             ("WASM_CFLAGS", context.config.substs.get("WASM_CFLAGS"), ("WASM_CFLAGS",)),
             (
                 "WASM_CXXFLAGS",
@@ -860,6 +858,7 @@ class FinalTargetValue(ContextDerivedValue, str):
         return str.__new__(cls, value)
 
 
+@class_factory
 def Enum(*values):
     assert values
     default = values[0]
@@ -1045,7 +1044,7 @@ class AbsolutePath(Path):
         return self
 
 
-@functools.cache
+@class_factory
 def ContextDerivedTypedList(klass, base_class=List):
     """Specialized TypedList for use with ContextDerivedValue types."""
     assert issubclass(klass, ContextDerivedValue)
@@ -1063,7 +1062,7 @@ def ContextDerivedTypedList(klass, base_class=List):
     return _TypedList
 
 
-@functools.cache
+@class_factory
 def ContextDerivedTypedListWithItems(type, base_class=List):
     """Specialized TypedList for use with ContextDerivedValue types."""
 
@@ -1075,7 +1074,7 @@ def ContextDerivedTypedListWithItems(type, base_class=List):
     return _TypedListWithItems
 
 
-@functools.cache
+@class_factory
 def ContextDerivedTypedRecord(*fields):
     """Factory for objects with certain properties and dynamic
     type checks.
@@ -1188,7 +1187,7 @@ class Schedules:
         return Schedules(inclusive=inclusive, exclusive=exclusive)
 
 
-@functools.cache
+@class_factory
 def ContextDerivedTypedHierarchicalStringList(type, allow_renames=False):
     """Specialized HierarchicalStringList for use with ContextDerivedValue
     types.
@@ -1229,6 +1228,11 @@ def ContextDerivedTypedHierarchicalStringList(type, allow_renames=False):
     return _TypedListWithItems
 
 
+def _path_action(action, context, item):
+    return item, action(context, item)
+
+
+@class_factory
 def OrderedPathListWithAction(action):
     """Returns a class which behaves as a StrictOrderingOnAppendList, but
     invokes the given callable with each input and a context as it is
@@ -1242,10 +1246,9 @@ def OrderedPathListWithAction(action):
         ContextDerivedTypedList(SourcePath, StrictOrderingOnAppendListWithAction)
     ):
         def __init__(self, context, *args):
-            def _action(item):
-                return item, action(context, item)
-
-            super().__init__(context, action=_action, *args)
+            super().__init__(
+                context, action=functools.partial(_path_action, action, context), *args
+            )
 
     return _OrderedListWithAction
 
@@ -2727,6 +2730,7 @@ VARIABLES = {
             "non_unified_sources": StrictOrderingOnAppendList,
             "action_overrides": dict,
             "install_static_libs": list,
+            "root_targets": list,
         }),
         list,
         """Defines a list of object directories handled by gyp configurations.
@@ -2757,6 +2761,11 @@ VARIABLES = {
           to setting `BUILD_STATIC_LIB_ARCHIVE = True` and
           `DIST_INSTALL = True` on those targets, but selective rather
           than affecting every target in the gyp directory.
+        - root_targets, a list of gyp target names. When set, only these
+          targets and their dependencies are processed, instead of the
+          targets of the input file and their dependencies. The names are
+          looked up in the gyp files the input file loads, and a name
+          defined in several of them selects each one.
 
         Typical use looks like:
 

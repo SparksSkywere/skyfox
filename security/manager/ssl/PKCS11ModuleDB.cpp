@@ -119,8 +119,8 @@ nsresult DispatchToNSSTaskQueue(already_AddRefed<nsIRunnable> aRunnable) {
 static nsresult NormalizeModuleNameIn(const nsAString& moduleNameIn,
                                       nsCString& moduleNameOut) {
   nsAutoString localizedRootModuleName;
-  nsresult rv =
-      GetPIPNSSBundleString("RootCertModuleName", localizedRootModuleName);
+  nsresult rv = GetPIPNSSString("pipnss-root-cert-module-name"_ns,
+                                localizedRootModuleName);
   if (NS_FAILED(rv)) {
     return rv;
   }
@@ -365,7 +365,8 @@ PKCS11ModuleDB::AddModule(const nsAString& aModuleName,
     }
     mPKCS11ModuleProcessPromise->Then(
         GetCurrentSerialEventTarget(), __func__,
-        [promiseHolder, moduleNameNormalized, libraryPath, aMechanismFlags,
+        [promiseHolder, moduleNameNormalized = std::move(moduleNameNormalized),
+         libraryPath = std::move(libraryPath), aMechanismFlags,
          aCipherFlags](const RefPtr<PKCS11ModuleParent>& parent) {
           parent
               ->SendAddModule(moduleNameNormalized, libraryPath,

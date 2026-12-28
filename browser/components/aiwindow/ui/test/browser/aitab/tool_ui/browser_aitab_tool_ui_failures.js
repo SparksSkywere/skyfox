@@ -5,26 +5,26 @@
 
 describe("AITab ToolUI failure cleanup", () => {
   const context = useAITabToolUIWindow();
-  let sandbox;
+  const sandbox = useSandbox();
   let generationRequest;
   let conversation;
   let browser;
 
   beforeEach(async () => {
-    const { win, mockEngine } = context;
-    sandbox = sinon.createSandbox();
-    generationRequest = await startAITabGeneration(win, mockEngine);
+    const { win, engine } = context;
+    generationRequest = await startAITabGeneration(win, engine);
     browser = win.gBrowser.selectedBrowser;
-    conversation = AIWindow.getActiveConversation(win);
+    conversation = getChatConversation(browser);
     await waitForAITabActionLog(browser, "smartwindow-aitab-creating");
   });
 
-  afterEach(() => {
-    sandbox?.restore();
-    sandbox = null;
-  });
-
   it("updates the action log and retains the generation error", async () => {
+    // The reply is not valid JSON two times: the first reply, and the one
+    // correction that the model is asked for (Bug 2088277).
+    generationRequest.respond("invalid JSON");
+    generationRequest = await context.engine.captureRequest({
+      purpose: "aitab",
+    });
     await checkFailure(
       "invalid JSON",
       "The page could not be created: the model did not return valid JSON. " +
@@ -48,7 +48,7 @@ describe("AITab ToolUI failure cleanup", () => {
 
   async function checkFailure(response, expectedError) {
     generationRequest.respond(response);
-    const followUp = await context.mockEngine.captureRequest({
+    const followUp = await context.engine.captureRequest({
       purpose: "chat",
     });
     const toolMessage = conversation.messages.find(

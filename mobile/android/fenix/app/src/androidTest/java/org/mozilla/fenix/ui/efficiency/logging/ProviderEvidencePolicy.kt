@@ -10,7 +10,7 @@ data class RedactedProviderEvent(
 )
 
 object ProviderEvidencePolicy {
-    const val VERSION = 3
+    const val VERSION = 4
 
     private val envelopeFields =
         setOf(
@@ -57,6 +57,8 @@ object ProviderEvidencePolicy {
             "searchActive",
             "voiceInputRequested",
             "voiceInputResult",
+            "liveActivities",
+            "liveActivityNames",
             "launcherIcon",
         )
     private val eventFields =
@@ -143,12 +145,14 @@ object ProviderEvidencePolicy {
                     "taskRemovalRequested",
                     "activityDestroyed",
                     "taskPresentAfter",
+                    "remainingActivities",
                     "verified",
                     "elapsedMs",
                 ),
             "environmentPreflight" to setOf("requirements", "before", "after"),
             "environmentRestore" to setOf("requirements", "before", "after"),
             "activityEnvironment" to setOf("phase", "requiredOrientation", "beforeOrientation", "afterOrientation"),
+            "activityRecreation" to setOf("taskId", "verified", "elapsedMs"),
             "isolation" to setOf("phase", "verified", "violations"),
             "activityLifecycle" to
                 setOf(
@@ -182,6 +186,7 @@ object ProviderEvidencePolicy {
             "shouldUseExpandedToolbar",
             "isTabStripEnabled",
             "isTabGroupsStripEnabled",
+            "etpPolicy",
         )
     private val environmentRequirementFields =
         setOf(
@@ -213,6 +218,7 @@ object ProviderEvidencePolicy {
             "isolationStorage" to setOf("sitePermissions", "savedSessions"),
             "tabOrganization" to setOf("collections", "tabGroups", "tabGroupAssignments", "recentlyClosedTabs"),
             "appRuntime" to setOf("searchActive", "voiceInputRequested", "voiceInputResult"),
+            "activityState" to setOf("liveActivities", "liveActivityNames"),
             "preferences" to setOf("preferenceOverrideCount", "preferenceOverrideIds"),
             "searchConfiguration" to
                 setOf(

@@ -55,8 +55,10 @@
 #include "mozilla/dom/workerinternals/RuntimeService.h"
 #include "mozilla/dom/SyncedContextInlines.h"
 #include "mozilla/dom/XULFrameElement.h"
+#include "mozilla/intl/FormatBuffer.h"
 #include "mozilla/intl/Locale.h"
 #include "mozilla/ipc/ProtocolUtils.h"
+#include "mozilla/ipc/URIUtils.h"
 #include "mozilla/net/DocumentLoadListener.h"
 #include "mozilla/net/RequestContextService.h"
 #include "mozilla/Assertions.h"
@@ -600,12 +602,12 @@ already_AddRefed<BrowsingContext> BrowsingContext::CreateIndependent(
   return bc.forget();
 }
 
-void BrowsingContext::EnsureAttached() {
+void BrowsingContext::EnsureAttached(nsIURI* aCreationURI) {
   if (!mEverAttached) {
     Register(this);
 
     // Attach the browsing context to the tree.
-    Attach(/* aFromIPC */ false, /* aOriginProcess */ nullptr);
+    Attach(/* aFromIPC */ false, /* aOriginProcess */ nullptr, aCreationURI);
   }
 }
 
@@ -705,7 +707,7 @@ mozilla::ipc::IPCResult BrowsingContext::CreateFromIPC(
 
   Register(context);
 
-  context->Attach(/* aFromIPC */ true, aOriginProcess);
+  context->Attach(/* aFromIPC */ true, aOriginProcess, aInit.mCreationURI);
 
   if (XRE_IsParentProcess()) {
     correction.SendCorrection(context, aOriginProcess);
@@ -1017,7 +1019,8 @@ const char* BrowsingContext::BrowsingContextCoherencyChecks(
   return nullptr;
 }
 
-void BrowsingContext::Attach(bool aFromIPC, ContentParent* aOriginProcess) {
+void BrowsingContext::Attach(bool aFromIPC, ContentParent* aOriginProcess,
+                             nsIURI* aCreationURI) {
   MOZ_DIAGNOSTIC_ASSERT(!mEverAttached);
   MOZ_DIAGNOSTIC_ASSERT_IF(aFromIPC, aOriginProcess || XRE_IsContentProcess());
   mEverAttached = true;
@@ -1083,9 +1086,11 @@ void BrowsingContext::Attach(bool aFromIPC, ContentParent* aOriginProcess) {
 
   if (XRE_IsContentProcess() && !aFromIPC) {
     // Send attach to our parent if we need to.
-    ContentChild::GetSingleton()->SendCreateBrowsingContext(
-        mGroup->Id(), GetIPCInitializer());
+    auto init = GetIPCInitializer();
+    init.mCreationURI = aCreationURI;
+    ContentChild::GetSingleton()->SendCreateBrowsingContext(mGroup->Id(), init);
   } else if (XRE_IsParentProcess()) {
+    Canonical()->InitHasPlannedNavigationForWebDriver(aCreationURI);
     // If this window was created as a subframe by a content process, it must be
     // being hosted within the same BrowserParent as its mParentWindow.
     // Toplevel BrowsingContexts created by content have their BrowserParent
@@ -3679,16 +3684,6 @@ void BrowsingContext::DidSet(FieldIndex<IDX_LanguageOverrideInternal>,
   });
 }
 
-// The empty string resets the override; anything else must be a structurally
-// valid BCP 47 language tag, which is what Intl.getCanonicalLocales accepts.
-static bool IsValidLanguageOverride(const nsACString& aLanguageOverride) {
-  if (aLanguageOverride.IsEmpty()) {
-    return true;
-  }
-  intl::Locale locale;
-  return intl::LocaleParser::TryParse(aLanguageOverride, locale).isOk();
-}
-
 void BrowsingContext::SetLanguageOverride(const nsACString& aLanguageOverride,
                                           ErrorResult& aRv) {
   if (!IsTop()) {
@@ -3701,12 +3696,27 @@ void BrowsingContext::SetLanguageOverride(const nsACString& aLanguageOverride,
         "languageOverride can only be set from the parent process");
     return;
   }
-  if (!IsValidLanguageOverride(aLanguageOverride)) {
-    aRv.ThrowRangeError(
-        "languageOverride must be a structurally valid language tag");
+
+  // The empty string resets the override; anything else must be a structurally
+  // valid BCP 47 language tag, which is what Intl.getCanonicalLocales accepts.
+  if (aLanguageOverride.IsEmpty()) {
+    SetLanguageOverrideInternal(aLanguageOverride, aRv);
     return;
   }
-  SetLanguageOverrideInternal(aLanguageOverride, aRv);
+
+  intl::Locale locale;
+  if (intl::LocaleParser::TryParse(aLanguageOverride, locale).isOk() &&
+      locale.Canonicalize().isOk()) {
+    nsAutoCString canonical;
+    intl::nsTStringToBufferAdapter buffer(canonical);
+    if (locale.ToString(buffer).isOk()) {
+      SetLanguageOverrideInternal(canonical, aRv);
+      return;
+    }
+  }
+
+  aRv.ThrowRangeError(
+      "languageOverride must be a structurally valid language tag");
 }
 
 void BrowsingContext::DidSet(FieldIndex<IDX_MediumOverride>,
@@ -4766,13 +4776,11 @@ bool ParamTraits<MaybeDiscarded<BrowsingContext>>::Read(
   return true;
 }
 
-IMPLEMENT_IPC_SERIALIZER_WITH_FIELDS(BrowsingContext::IPCInitializer, mId,
-                                     mParentId, mOpenerInnerWindowId,
-                                     mWindowless, mUseRemoteTabs,
-                                     mUseRemoteSubframes, mCreatedDynamically,
-                                     mChildOffset, mOriginAttributes,
-                                     mRequestContextId, mSessionHistoryIndex,
-                                     mSessionHistoryCount, mFields);
+IMPLEMENT_IPC_SERIALIZER_WITH_FIELDS(
+    BrowsingContext::IPCInitializer, mId, mParentId, mOpenerInnerWindowId,
+    mWindowless, mUseRemoteTabs, mUseRemoteSubframes, mCreatedDynamically,
+    mChildOffset, mOriginAttributes, mRequestContextId, mSessionHistoryIndex,
+    mSessionHistoryCount, mCreationURI, mFields);
 
 template struct ParamTraits<BrowsingContext::BaseTransaction>;
 

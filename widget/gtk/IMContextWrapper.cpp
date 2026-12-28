@@ -29,7 +29,6 @@
 #  include "nsWindowWayland.h"
 #endif
 #include "PangoAttrProxy.h"
-#include "prenv.h"
 #include "prtime.h"
 
 // For collecting other people's log, tell `MOZ_LOG=IMEHandler:4,sync`
@@ -446,10 +445,10 @@ IMContextWrapper::IMContextWrapper(nsWindow* aOwnerWindow)
   Init();
 }
 
-static uint8_t GetIBusSyncMode() {
+uint8_t IMContextWrapper::GetIBusSyncMode() const {
   // See ibus_im_context_class_init() in client/gtk2/ibusimcontext.c
   // https://github.com/ibus/ibus/blob/86963f2f94d1e4fc213b01c2bc2ba9dcf4b22219/client/gtk2/ibusimcontext.c#L610
-  const char* env = PR_GetEnv("IBUS_ENABLE_SYNC_MODE");
+  const char* env = mMultiContext->GetEnv("IBUS_ENABLE_SYNC_MODE");
 
   // See _get_char_env() in client/gtk2/ibusimcontext.c
   // https://github.com/ibus/ibus/blob/81ac95ed70b2fe02d41c7735c6788a4c6ab47bcc/client/gtk2/ibusimcontext.c#L856
@@ -471,10 +470,10 @@ static uint8_t GetIBusSyncMode() {
   return envStr.EqualsLiteral("2") ? 2 : 1;
 }
 
-static bool GetFcitxBoolEnv(const char* aEnv) {
+bool IMContextWrapper::GetFcitxBoolEnv(const char* aEnv) const {
   // See fcitx_utils_get_boolean_env in src/lib/fcitx-utils/utils.c
   // https://github.com/fcitx/fcitx/blob/0c87840dc7d9460c2cb5feaeefec299d0d3d62ec/src/lib/fcitx-utils/utils.c#L721-L736
-  const char* env = PR_GetEnv(aEnv);
+  const char* env = mMultiContext->GetEnv(aEnv);
   if (!env) {
     return false;
   }
@@ -486,7 +485,7 @@ static bool GetFcitxBoolEnv(const char* aEnv) {
   return true;
 }
 
-static bool IsFcitxInSyncMode() {
+bool IMContextWrapper::IsFcitxInSyncMode() const {
   // See fcitx_im_context_class_init() in src/frontend/gtk2/fcitximcontext.c
   // https://github.com/fcitx/fcitx/blob/78b98d9230dc9630e99d52e3172bdf440ffd08c4/src/frontend/gtk2/fcitximcontext.c#L395-L398
   return GetFcitxBoolEnv("IBUS_ENABLE_SYNC_MODE") ||
@@ -503,7 +502,7 @@ nsDependentCSubstring IMContextWrapper::GetIMName() const {
 
   // If the context is XIM, actual engine must be specified with
   // |XMODIFIERS=@im=foo|.
-  const char* xmodifiersChar = PR_GetEnv("XMODIFIERS");
+  const char* xmodifiersChar = mMultiContext->GetEnv("XMODIFIERS");
   if (!xmodifiersChar || !im.EqualsLiteral("xim")) {
     return im;
   }
@@ -610,7 +609,7 @@ void IMContextWrapper::Init() {
               "mContext={} (im=\"{}\"), mIsIMInAsyncKeyHandlingMode={}, "
               "mIsKeySnooped={}, mSimpleContext={}, mDummyContext={}, "
               "gtk_im_multicontext_get_context_id()=\"{}\", "
-              "PR_GetEnv(\"XMODIFIERS\")=\"{}\"",
+              "GetEnv(\"XMODIFIERS\")=\"{}\"",
               static_cast<void*>(this), gtk_get_major_version(),
               gtk_get_minor_version(), gtk_get_micro_version(),
               static_cast<void*>(mOwnerWindow), *mMultiContext, GetIMName(),
@@ -619,7 +618,8 @@ void IMContextWrapper::Init() {
                                 GetIBusSyncMode())
                   : TrueOrFalse(mIsIMInAsyncKeyHandlingMode),
               mIsKeySnooped, mSimpleContext, *mDummyContext,
-              mMultiContext->GetContextId(), PR_GetEnv("XMODIFIERS"));
+              mMultiContext->GetContextId(),
+              mMultiContext->GetEnv("XMODIFIERS"));
 }
 
 /* static */
@@ -651,18 +651,19 @@ IMContextWrapper::NotifyIME(TextEventDispatcher* aTextEventDispatcher,
     case NOTIFY_IME_OF_BLUR:
       OnFocusChangeInGecko(false);
       return NS_OK;
-    case NOTIFY_IME_OF_POSITION_CHANGE:
-      OnLayoutChange();
+    case NOTIFY_IME_OF_CONTENT_CHANGE:
+      if (aNotification.mSelectionChangeData.isSome()) {
+        nsWindow* const window =
+            static_cast<nsWindow*>(aTextEventDispatcher->GetWidget());
+        OnSelectionChange(window, aNotification);
+      }
+      if (aNotification.mLayoutChanged) {
+        OnLayoutChange();
+      }
       return NS_OK;
     case NOTIFY_IME_OF_COMPOSITION_EVENT_HANDLED:
       OnUpdateComposition();
       return NS_OK;
-    case NOTIFY_IME_OF_SELECTION_CHANGE: {
-      nsWindow* window =
-          static_cast<nsWindow*>(aTextEventDispatcher->GetWidget());
-      OnSelectionChange(window, aNotification);
-      return NS_OK;
-    }
     default:
       return NS_ERROR_NOT_IMPLEMENTED;
   }
@@ -697,7 +698,7 @@ NS_IMETHODIMP_(IMENotificationRequests)
 IMContextWrapper::GetIMENotificationRequests() {
   // If it's not enabled, we don't need position change notification.
   return IsEnabled()
-             ? IMENotificationRequests{IMENotificationRequest::PositionChange}
+             ? IMENotificationRequests{IMENotificationRequest::LayoutChange}
              : IMENotificationRequests{};
 }
 
@@ -1675,7 +1676,7 @@ void IMContextWrapper::OnSelectionChange(
     }
     // If the new range exactly matches with the caret in the composition
     // string, we can treat the selection is not changed actually.
-    if (aIMENotification.mSelectionChangeData.EqualsRange(
+    if (aIMENotification.mSelectionChangeData->EqualsRange(
             mContentSelection.ref())) {
       return false;
     }
@@ -1687,16 +1688,16 @@ void IMContextWrapper::OnSelectionChange(
     // string because we will set new caret position at the next composition
     // change and the web app does not intent to make the user to insert text to
     // different place.
-    if (!aIMENotification.mSelectionChangeData.HasRange()) [[unlikely]] {
+    if (!aIMENotification.mSelectionChangeData->HasRange()) [[unlikely]] {
       return false;
     }
-    return aIMENotification.mSelectionChangeData.StartOffset() >=
-               mCompositionStart &&
-           aIMENotification.mSelectionChangeData.EndOffset() <=
-               mCompositionStart + mDispatchedCompositionString.Length();
+    return !(aIMENotification.mSelectionChangeData->StartOffset() >=
+                 mCompositionStart &&
+             aIMENotification.mSelectionChangeData->EndOffset() <=
+                 mCompositionStart + mDispatchedCompositionString.Length());
   }();
   mContentSelection =
-      Some(ContentSelection(aIMENotification.mSelectionChangeData));
+      Some(ContentSelection(aIMENotification.mSelectionChangeData.ref()));
   const bool retrievedSurroundingSignalReceived =
       mRetrieveSurroundingSignalReceived;
   mRetrieveSurroundingSignalReceived = false;
@@ -1705,8 +1706,8 @@ void IMContextWrapper::OnSelectionChange(
     return;
   }
 
-  const IMENotification::SelectionChangeDataBase& selectionChangeData =
-      aIMENotification.mSelectionChangeData;
+  const IMENotification::SelectionChangeData& selectionChangeData =
+      aIMENotification.mSelectionChangeData.ref();
 
   MOZ_LOG(gIMELog, LogLevel::Info,
           ("0x%p OnSelectionChange(aCaller=0x%p, aIMENotification={ "
@@ -2225,9 +2226,9 @@ bool IMContextWrapper::MaybeDispatchKeyEventAsProcessedByIME(
     return false;
   }
 
-  if (!mIsKeySnooped &&
-      ((!mHandlingKeyEvent && !mPendingKeyEvents.HasNonProcessedEvents()) ||
-       (mHandlingKeyEvent && mKeyboardEventWasDispatched))) {
+  if ((!mIsKeySnooped && !mHandlingKeyEvent &&
+       !mPendingKeyEvents.HasNonProcessedEvents()) ||
+      (mHandlingKeyEvent && mKeyboardEventWasDispatched)) {
     return true;
   }
 
@@ -3536,7 +3537,7 @@ bool IMContextWrapper::EnsureToCacheContentSelection(
 }
 
 already_AddRefed<nsIGtkIMETester> IMContextWrapper::AttachEmulator(
-    nsIGtkIMContextEmulator& aEmulator) {
+    nsIGtkIMContextEmulator& aEmulator, JSContext* aCx) {
   MOZ_ASSERT(mIMEFocusState == IMEFocusState::Blurred);
   MOZ_ASSERT(!IsComposing());
   if (mTester) {
@@ -3546,9 +3547,9 @@ already_AddRefed<nsIGtkIMETester> IMContextWrapper::AttachEmulator(
   if (NS_WARN_IF(!mMultiContext)) {
     return nullptr;
   }
-  mMultiContext->ConnectEmulator(aEmulator);
+  mMultiContext->ConnectEmulator(aEmulator, aCx);
   if (mSimpleContext) {
-    mSimpleContext->ConnectEmulator(aEmulator);
+    mSimpleContext->ConnectEmulator(aEmulator, aCx);
   }
   mTester = MakeRefPtr<GtkIMETester>(*this);
   return do_AddRef(mTester);

@@ -74,6 +74,7 @@ export class UrlbarResult {
    * @param {string} [params.richSuggestionIconVariation]
    * @param {{id: string, args?: L10nArgs}} [params.rowLabel]
    * @param {boolean} [params.showFeedbackMenu]
+   * @param {boolean} [params.showUrlOnHover]
    * @param {number} [params.suggestedIndex]
    * @param {Payload} [params.payload]
    * @param {Highlights} [params.highlights]
@@ -102,6 +103,7 @@ export class UrlbarResult {
     richSuggestionIconVariation,
     rowLabel,
     showFeedbackMenu = false,
+    showUrlOnHover = false,
     suggestedIndex,
     payload,
     highlights = null,
@@ -154,6 +156,7 @@ export class UrlbarResult {
     this.#resultSpan = resultSpan;
     this.#rowLabel = rowLabel;
     this.#showFeedbackMenu = showFeedbackMenu;
+    this.#showUrlOnHover = showUrlOnHover;
     this.#suggestedIndex = suggestedIndex;
 
     if (this.#type == UrlbarShared.RESULT_TYPE.TIP) {
@@ -390,7 +393,7 @@ export class UrlbarResult {
    * The group label to show above the result's row, as a `{ id, args }` l10n
    * object, overriding the label the view picks.
    *
-   * @type {object}
+   * @type {{ id: string, args?: L10nArgs }}
    */
   get rowLabel() {
     return this.#rowLabel;
@@ -403,6 +406,16 @@ export class UrlbarResult {
    */
   get showFeedbackMenu() {
     return this.#showFeedbackMenu;
+  }
+
+  /**
+   * Whether the view hides the result's URL until its row is hovered or
+   * selected.
+   *
+   * @type {boolean}
+   */
+  get showUrlOnHover() {
+    return this.#showUrlOnHover;
   }
 
   /**
@@ -651,6 +664,7 @@ export class UrlbarResult {
       richSuggestionIconVariation: this.#richSuggestionIconVariation,
       rowLabel: this.#rowLabel,
       showFeedbackMenu: this.#showFeedbackMenu,
+      showUrlOnHover: this.#showUrlOnHover,
       suggestedIndex: this.#suggestedIndex,
       testForceNewContent: this.#testForceNewContent,
       payload: this.#payload,
@@ -716,6 +730,7 @@ export class UrlbarResult {
   #richSuggestionIconVariation;
   #rowLabel;
   #showFeedbackMenu;
+  #showUrlOnHover;
   #suggestedIndex;
   #payload;
   #highlights;

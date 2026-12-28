@@ -24,7 +24,7 @@ from talos.ttest import TTest
 from talos.utils import TalosError, TalosRegression
 
 # directory of this file
-here = str(pathlib.Path(os.path.realpath(__file__)).parent)
+here = str(pathlib.Path(__file__).resolve().parent)
 LOG = get_proxy_logger()
 
 
@@ -108,7 +108,7 @@ def skip_test(test_instance_dict, config):
     return None
 
 
-def run_tests(config, browser_config):
+def run_tests(config, browser_config):  # noqa: PLR0912, PLR0915
     """Runs the talos tests on the given configuration and generates a report."""
     # get the test data
     tests = config["tests"]
@@ -146,9 +146,6 @@ def run_tests(config, browser_config):
 
         test["setup"] = utils.interpolate(test["setup"])
         test["cleanup"] = utils.interpolate(test["cleanup"])
-
-        if not test.get("profile", False):
-            test["profile"] = config.get("profile")
 
     if mozinfo.os == "win":
         browser_config["extra_args"] = ["-wait-for-browser", "-no-deelevate"]
@@ -189,7 +186,7 @@ function FindProxyForURL(url, host) {{
 
     # get the process name from the path to the browser
     if not browser_config["process"]:
-        browser_config["process"] = os.path.basename(browser_config["browser_path"])
+        browser_config["process"] = pathlib.Path(browser_config["browser_path"]).name
 
     # fix paths to substitute
     # `os.path.dirname(os.path.abspath(__file__))` for ${talos}
@@ -249,6 +246,7 @@ function FindProxyForURL(url, host) {{
 
     if config["gecko_profile"]:
         talos_results.add_extra_option("gecko-profile")
+        talos_results.add_tag("profiling")
 
     # differentiate fission vs non-fission results in perfherder
     if browser_config.get("fission", True):

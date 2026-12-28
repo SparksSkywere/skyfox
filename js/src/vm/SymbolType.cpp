@@ -89,6 +89,8 @@ Symbol* Symbol::wrap(JSContext* cx, Handle<JS::Symbol*> shared) {
   MOZ_ASSERT(shared->isUnique());
   MOZ_ASSERT(!cx->zone()->isAtomsZone());
 
+  gc::ReadBarrier(shared.get());
+
   auto& symbols = cx->zone()->localSymbolMap();
   DependentAddPtr<gc::LocalSymbolMap> ptr(cx, symbols, shared);
   if (ptr) {
@@ -124,8 +126,6 @@ Symbol* Symbol::for_(JSContext* cx, HandleString description) {
   if (!atom) {
     return nullptr;
   }
-
-  cx->recordRef(atom);
 
   SymbolRegistry& registry = cx->symbolRegistry();
   Rooted<Symbol*> sym(cx);

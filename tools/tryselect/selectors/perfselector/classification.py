@@ -374,7 +374,6 @@ class ClassificationProvider:
                     Apps.FIREFOX.value,
                     Apps.CHROME.value,
                     Apps.FENIX.value,
-                    Apps.GECKOVIEW.value,
                     Apps.SAFARI.value,
                 ],
             },
@@ -383,7 +382,7 @@ class ClassificationProvider:
                 "negation": "!profil",
                 "restriction": check_for_profile,
                 "platforms": [Platforms.DESKTOP.value, Platforms.ANDROID.value],
-                "apps": [Apps.FIREFOX.value, Apps.GECKOVIEW.value, Apps.FENIX.value],
+                "apps": [Apps.FIREFOX.value, Apps.FENIX.value],
             },
             Variants.SWR.value: {
                 "query": "'swr",
@@ -479,7 +478,6 @@ class ClassificationProvider:
                         Apps.FIREFOX.value,
                         Apps.CHROME.value,
                         Apps.FENIX.value,
-                        Apps.GECKOVIEW.value,
                         Apps.SAFARI.value,
                         Apps.CHROMIUM_RELEASE.value,
                         Apps.CHROMIUM_RELEASE_M.value,
@@ -489,7 +487,7 @@ class ClassificationProvider:
                 "tasks": [],
                 "description": "A group of tests that measures various important pageload metrics. More information "
                 "can about what is exactly measured can found here:"
-                " https://firefox-source-docs.mozilla.org/testing/perfdocs/raptor.html#desktop",
+                " https://source.firefox.dev/docs/testing/perfdocs/raptor.html#desktop",
             },
             "Speedometer 3": {
                 "query": {
@@ -524,7 +522,6 @@ class ClassificationProvider:
                         Apps.FIREFOX.value,
                         Apps.CHROME.value,
                         Apps.FENIX.value,
-                        Apps.GECKOVIEW.value,
                     ],
                 },
                 "tasks": [],
@@ -564,7 +561,6 @@ class ClassificationProvider:
                         Apps.FIREFOX.value,
                         Apps.CHROME.value,
                         Apps.FENIX.value,
-                        Apps.GECKOVIEW.value,
                         Apps.SAFARI.value,
                         Apps.CHROMIUM_RELEASE.value,
                         Apps.CHROMIUM_RELEASE_M.value,
@@ -574,7 +570,7 @@ class ClassificationProvider:
                 "tasks": [],
                 "description": "A group of tests that benchmark how the browser performs in various categories. "
                 "More information about what exact benchmarks we run can be found here: "
-                "https://firefox-source-docs.mozilla.org/testing/perfdocs/raptor.html#benchmarks",
+                "https://source.firefox.dev/docs/testing/perfdocs/raptor.html#benchmarks",
             },
             "DAMP (Devtools)": {
                 "query": {
@@ -587,7 +583,7 @@ class ClassificationProvider:
                 "tasks": [],
                 "description": "The DAMP tests are a group of tests that measure the performance of the browsers "
                 "devtools under certain conditiones. More information on the DAMP tests can be found"
-                " here: https://firefox-source-docs.mozilla.org/devtools/tests/performance-tests"
+                " here: https://source.firefox.dev/docs/devtools/tests/performance-tests"
                 "-damp.html#what-does-it-do",
             },
             "Talos PerfTests": {
@@ -604,7 +600,7 @@ class ClassificationProvider:
                 },
                 "tasks": [],
                 "description": "This selects all of the talos performance tests. More information can be found here: "
-                "https://firefox-source-docs.mozilla.org/testing/perfdocs/talos.html#test-types",
+                "https://source.firefox.dev/docs/testing/perfdocs/talos.html#test-types",
             },
             "Resource Usage": {
                 "query": {
@@ -643,7 +639,6 @@ class ClassificationProvider:
                         Apps.FIREFOX.value,
                         Apps.CHROME.value,
                         Apps.FENIX.value,
-                        Apps.GECKOVIEW.value,
                     ],
                 },
                 "tasks": [],

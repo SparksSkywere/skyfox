@@ -25,6 +25,12 @@ import {
   actionTypes as at,
   actionCreators as ac,
 } from "resource://newtab/common/Actions.mjs";
+import {
+  WIDGET_REGISTRY,
+  resolveWidgetSize,
+} from "resource://newtab/common/WidgetsRegistry.mjs";
+
+const WEATHER_WIDGET = WIDGET_REGISTRY.find(widget => widget.id === "weather");
 
 const CACHE_KEY = "weather_feed";
 const WEATHER_UPDATE_TIME = 10 * 60 * 1000; // 10 minutes
@@ -37,9 +43,7 @@ const MERINO_LOCATION_SEARCH_CLIENT_KEY = "HNT_WEATHER_LOCATION_SEARCH";
 const MERINO_LOCATION_DETECT_CLIENT_KEY = "HNT_WEATHER_LOCATION_DETECT";
 
 const PREF_WEATHER_QUERY = "weather.query";
-const PREF_SHOW_WEATHER = "showWeather";
 const PREF_SYSTEM_SHOW_WEATHER = "system.showWeather";
-const PREF_NOVA_ENABLED = "nova.enabled";
 const PREF_WIDGETS_WEATHER_ENABLED = "widgets.weather.enabled";
 
 /**
@@ -101,10 +105,7 @@ export class WeatherFeed {
 
   isEnabled() {
     const { values } = this.store.getState().Prefs;
-    // @nova-cleanup(remove-conditional): Remove PREF_NOVA_ENABLED conditional; replace userValue with values[PREF_WIDGETS_WEATHER_ENABLED] directly
-    const userValue = values[PREF_NOVA_ENABLED]
-      ? values[PREF_WIDGETS_WEATHER_ENABLED]
-      : values[PREF_SHOW_WEATHER];
+    const userValue = values[PREF_WIDGETS_WEATHER_ENABLED];
     const systemValue = values[PREF_SYSTEM_SHOW_WEATHER];
     const experimentValue =
       values.trainhopConfig?.widgetWeather?.visible ||
@@ -253,8 +254,6 @@ export class WeatherFeed {
       case PREF_WEATHER_QUERY:
         await this.fetch();
         break;
-      // @nova-cleanup(remove-conditional): Remove case PREF_SHOW_WEATHER; keep only PREF_WIDGETS_WEATHER_ENABLED
-      case PREF_SHOW_WEATHER:
       case PREF_WIDGETS_WEATHER_ENABLED:
       case PREF_SYSTEM_SHOW_WEATHER:
       case "trainhopConfig": {
@@ -266,8 +265,6 @@ export class WeatherFeed {
         }
         break;
       }
-      case "weather.display":
-      case "widgets.system.weatherForecast.enabled":
       case "widgets.system.weather.enabled":
       case "widgets.weather.size": {
         if (!this.hourlyForecasts?.length) {
@@ -322,9 +319,6 @@ export class WeatherFeed {
             country: action.data.country,
           });
         }
-
-        // Remove static weather data once location has been set
-        this.store.dispatch(ac.SetPref("weather.staticData.enabled", false));
         break;
       }
       case at.WEATHER_USER_OPT_IN_LOCATION: {
@@ -388,16 +382,7 @@ export class WeatherFeed {
             prefValues["system.showWeatherOptIn"] ||
             (prefValues.trainhopConfig?.widgetWeather?.weatherOptInEnabled ??
               prefValues.trainhopConfig?.weather?.weatherOptInEnabled);
-          // @nova-cleanup(remove-conditional): Remove the PREF_NOVA_ENABLED guard
-          // once the legacy widget is gone; the opt-in fetch gate should then apply
-          // unconditionally. The guard exists because the legacy widget renders its
-          // opt-in dialog only over a fetched suggestion, so gating its fetch would
-          // suppress the dialog.
-          if (
-            prefValues[PREF_NOVA_ENABLED] &&
-            optInRequired &&
-            !prefValues["weather.optInAccepted"]
-          ) {
+          if (optInRequired && !prefValues["weather.optInAccepted"]) {
             return { suggestions: [], hourlyForecasts: [] };
           }
           const { geolocation, ...geolocationResult } =
@@ -426,22 +411,18 @@ export class WeatherFeed {
 
         const { values } = this.store.getState().Prefs;
 
-        // Hourly forecasts are only needed for medium/large widget sizes. The
-        // condition checks all the ways the forecast widget can be enabled:
-        //   - Nova path: weather.display is "detailed" AND the forecast feature
-        //     is system-enabled (via pref or trainhopConfig)
-        //   - Pre-Nova / trainhop path: the basic weather widget is enabled
-        //     directly via system pref or trainhopConfig
-        // The size guard short-circuits for "small" (sidebar) regardless of the
-        // other flags, since that variant never shows hourly data.
+        // Hourly forecasts are only needed for medium/large widget sizes, when
+        // the weather widget can be shown. These are the sources
+        // isWidgetAddable() accepts, without its region gate: WeatherFeed
+        // doesn't refetch when the region resolves, so the hourly data has to
+        // be ready before the widget appears. The small (sidebar) widget never
+        // shows hourly data.
         const weatherForecastWidgetEnabled =
-          values["widgets.weather.size"] !== "small" &&
-          ((values["weather.display"] === "detailed" &&
-            (values["widgets.system.weatherForecast.enabled"] ||
-              values.trainhopConfig?.widgets?.weatherForecastEnabled)) ||
-            values["widgets.system.weather.enabled"] ||
+          resolveWidgetSize(WEATHER_WIDGET, values) !== "small" &&
+          (values["widgets.system.weather.enabled"] ||
             values.trainhopConfig?.widgets?.weatherEnabled ||
-            values.trainhopConfig?.widgetWeather?.visible);
+            values.trainhopConfig?.widgetWeather?.visible ||
+            values.trainhopConfig?.widgetsSettings?.weatherVisible);
 
         const client = this.merino;
         const reportPromise = client.fetchWeatherReport({

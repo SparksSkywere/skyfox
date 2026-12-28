@@ -129,6 +129,25 @@ export class SQLiteStoreBase {
    */
   async beforeCloseConnection() {}
 
+  /**
+   * @returns {string|null} Observer topic notified with a record's id once
+   *   its save commits, or null to notify nothing.
+   */
+  get savedTopic() {
+    return null;
+  }
+
+  /**
+   * Notifies `savedTopic` observers that a record's save committed.
+   *
+   * @param {string} id
+   */
+  notifySaved(id) {
+    if (this.savedTopic) {
+      Services.obs.notifyObservers(null, this.savedTopic, id);
+    }
+  }
+
   // -- Public getters --
 
   /**
@@ -410,8 +429,11 @@ export class SQLiteStoreBase {
     }
 
     try {
-      const confConfig = { path: this.databaseFilePath };
-      this.#conn = await lazy.Sqlite.openConnection(confConfig);
+      this.#conn = await lazy.Sqlite.openConnection({
+        path: this.databaseFilePath,
+        incrementalVacuum: true,
+        vacuumOnIdle: true,
+      });
     } catch (e) {
       this.log.error("openConnection() could not open db:", e.message, e.stack);
       throw e;
@@ -428,9 +450,6 @@ export class SQLiteStoreBase {
       // Setup WAL journaling, as it is generally faster.
       await this.#conn.execute("PRAGMA journal_mode = WAL;");
       await this.#conn.execute("PRAGMA wal_autocheckpoint = 16;");
-
-      // Store VACUUM information to be used by the VacuumManager.
-      await this.#conn.execute("PRAGMA auto_vacuum = INCREMENTAL;");
       await this.#conn.execute("PRAGMA foreign_keys = ON;");
     } catch (e) {
       this.log.warn("Configuring SQLite PRAGMA settings: ", e.message);

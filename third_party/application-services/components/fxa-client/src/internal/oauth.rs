@@ -18,7 +18,7 @@ pub use access_token::AccessTokenInfo;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use jwcrypto::{EncryptionAlgorithm, EncryptionParameters};
 use rate_limiter::RateLimiter;
-use rc_crypto::digest;
+use rc_crypto::{agreement, digest};
 use serde_derive::*;
 use std::collections::{HashMap, HashSet};
 use url::Url;
@@ -104,6 +104,13 @@ impl FirefoxAccount {
         }
     }
 
+    /// Retrieve the scopes for the last refresh token
+    ///
+    /// This is what we should use when re-authenticating from the auth issues state.
+    pub fn last_refresh_token_scopes(&self) -> &HashSet<String> {
+        self.state.last_refresh_token_scopes()
+    }
+
     /// Builds a complete `signedInUser` JSON object for a WebChannel `fxaccounts:fxa_status`
     /// response. Returns `None` if no session token is stored.
     /// `email` and `uid` are read from the cached profile; `verified` is always true because
@@ -129,13 +136,28 @@ impl FirefoxAccount {
     /// Call this method to validate the current auth tokens. This checks that all expected tokens
     /// are present and also validates the refresh token with the FxA server.
     pub fn check_authorization_status(&mut self) -> AuthorizationStatus {
-        self.with_network_retry("check_authorization_status", |s| {
-            s._check_authorization_status()
-        })
-        // Real auth errors are handled inside `_check_authorization_status`.
-        // If we see a failure here, it means there was a network error and we should return
-        // `Unknown`.
-        .unwrap_or(AuthorizationStatus::Unknown)
+        match self.with_network_retry(
+            "check_authorization_status",
+            Self::_check_authorization_status,
+        ) {
+            // Real auth errors are handled inside `_check_authorization_status`.
+            // If we see a failure here, it means there was a network error and we should return
+            // `Unknown`.
+            Err(_) => AuthorizationStatus::Unknown,
+            Ok(AuthorizationStatus::Invalid) => {
+                // The profile is invalid, check if the account itself has been deleted
+                match self
+                    .with_network_retry("check_authorization_status", Self::_check_account_exists)
+                {
+                    Ok(false) => AuthorizationStatus::Deleted,
+                    // This matches for both non-deleted accounts and if the `account_status`
+                    // request failed.  In the face of failed requests, don't assume the account is
+                    // deleted.
+                    _ => AuthorizationStatus::Invalid,
+                }
+            }
+            Ok(status) => status,
+        }
     }
 
     fn _check_authorization_status(&mut self) -> Result<AuthorizationStatus> {
@@ -155,6 +177,18 @@ impl FirefoxAccount {
         } else {
             Ok(AuthorizationStatus::Invalid)
         }
+    }
+
+    fn _check_account_exists(&mut self) -> Result<bool> {
+        let Some(profile) = self.state.last_seen_profile() else {
+            // We should have a last seen profile, but if not then don't assume the account is
+            // deleted
+            return Ok(true);
+        };
+        Ok(self
+            .client
+            .account_status(self.state.config(), &profile.response.uid)?
+            .exists)
     }
 
     /// Initiate a pairing flow and return a URL that should be navigated to.
@@ -197,6 +231,7 @@ impl FirefoxAccount {
                 "fxa-server: {fxa_server}, pairing-url-fxa-server: {pairing_fxa_server}"
             )));
         }
+        self.log_oauth_flow_start(&url, service, scopes, entrypoint);
         url.set_fragment(pairing_url.fragment());
         self.oauth_flow(url, scopes)
     }
@@ -245,8 +280,7 @@ impl FirefoxAccount {
         } else {
             self.state.config().authorization_endpoint()?
         };
-
-        info!("starting oauth flow via {url} for service={service:?}, scopes={scopes:?}, entrypoint={entrypoint:?}");
+        self.log_oauth_flow_start(&url, service, scopes, entrypoint);
         url.query_pairs_mut()
             .append_pair("action", "email")
             .append_pair("response_type", "code")
@@ -262,6 +296,11 @@ impl FirefoxAccount {
 
         debug!("oauth flow final set of requested scopes now {scopes:?}");
         self.oauth_flow(url, scopes)
+    }
+
+    fn log_oauth_flow_start(&self, url: &Url, service: &str, scopes: &[&str], entrypoint: &str) {
+        let last_refresh_token_scopes = self.state.last_refresh_token_scopes();
+        info!("starting oauth flow via {url} for service={service:?}, scopes={scopes:?}, last_refresh_token_scopes={last_refresh_token_scopes:?}, entrypoint={entrypoint:?}");
     }
 
     /// Fetch an OAuth code for a particular client using a session token from the account state.
@@ -350,7 +389,7 @@ impl FirefoxAccount {
         let code_verifier = util::random_base64_url_string(43)?;
         let code_challenge = digest::digest(&digest::SHA256, code_verifier.as_bytes())?;
         let code_challenge = URL_SAFE_NO_PAD.encode(code_challenge);
-        let scoped_keys_flow = ScopedKeysFlow::with_random_key()?;
+        let scoped_keys_flow = ScopedKeysFlow::with_random_key(&agreement::ECDH_P256)?;
         let jwk = scoped_keys_flow.get_public_key_jwk()?;
         let jwk_json = serde_json::to_string(&jwk)?;
         let keys_jwk = URL_SAFE_NO_PAD.encode(jwk_json);
@@ -364,7 +403,7 @@ impl FirefoxAccount {
 
         if !scopes.is_empty() {
             url.query_pairs_mut()
-                .append_pair("scope", &scopes.join(" "));
+                .append_pair("scope", &normalize_scopes(scopes.iter().copied()));
         }
         if self.state.config().redirect_uri == OAUTH_WEBCHANNEL_REDIRECT {
             url.query_pairs_mut()
@@ -605,6 +644,13 @@ impl FirefoxAccount {
         self.clear_devices_and_attached_clients_cache();
         Ok(())
     }
+}
+
+fn normalize_scopes<'a>(scopes: impl IntoIterator<Item = &'a str>) -> String {
+    let mut scopes = Vec::from_iter(scopes);
+    scopes.sort_unstable();
+    scopes.dedup();
+    scopes.join(" ")
 }
 
 const AUTH_CIRCUIT_BREAKER_CAPACITY: u8 = 5;

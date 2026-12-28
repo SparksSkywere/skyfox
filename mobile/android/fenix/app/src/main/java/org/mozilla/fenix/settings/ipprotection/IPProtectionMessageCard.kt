@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
@@ -18,12 +17,9 @@ import mozilla.components.compose.base.PromoCardColors
 import mozilla.components.compose.base.theme.PreviewThemeProvider
 import mozilla.components.compose.base.theme.Theme
 import mozilla.components.compose.base.theme.informationContainer
-import mozilla.components.service.nimbus.messaging.Message
-import mozilla.components.service.nimbus.messaging.MessageData
-import mozilla.components.service.nimbus.messaging.StyleData
+import mozilla.components.service.nimbus.messaging.MessageAction
+import mozilla.components.service.nimbus.messaging.SettingsVpnCardContent
 import mozilla.components.service.nimbus.messaging.types.VpnSettingsMessage
-import org.mozilla.experiments.nimbus.NullVariables
-import org.mozilla.experiments.nimbus.StringHolder
 import org.mozilla.fenix.R
 import org.mozilla.fenix.theme.FirefoxTheme
 
@@ -39,8 +35,8 @@ import org.mozilla.fenix.theme.FirefoxTheme
 internal fun IPProtectionMessageCard(
     message: VpnSettingsMessage,
     modifier: Modifier = Modifier,
-    onAction: (message: Message) -> Unit = {},
-    onDismiss: ((message: Message) -> Unit)? = null,
+    onAction: () -> Unit = {},
+    onDismiss: (() -> Unit)? = null,
 ) {
     PromoCard(
         modifier = modifier,
@@ -51,14 +47,14 @@ internal fun IPProtectionMessageCard(
                     LinkTextState(
                         text = label,
                         url = "",
-                        onClick = { onAction(message.original) },
+                        onClick = { onAction() },
                     )
             },
         description = message.text,
         colors = PromoCardColors.promoCardColors(backgroundColor = MaterialTheme.colorScheme.informationContainer),
         closeButtonContentDescription =
             if (onDismiss != null) stringResource(R.string.ip_protection_settings_message_dismiss) else null,
-        onDismiss = onDismiss?.let { dismiss -> { dismiss(message.original) } },
+        onDismiss = onDismiss,
     )
 }
 
@@ -66,24 +62,17 @@ internal fun IPProtectionMessageCard(
 @Preview
 private fun PreviewIPProtectionMessageCard(@PreviewParameter(PreviewThemeProvider::class) theme: Theme) {
     FirefoxTheme(theme = theme) {
-        // the message object is from Nimbus, and requires the context to be set
-        NullVariables.instance.setContext(LocalContext.current)
         IPProtectionMessageCard(
             modifier = Modifier.fillMaxWidth(),
             onAction = {},
             message =
                 VpnSettingsMessage.createFrom(
-                    Message(
-                        id = "123",
-                        data =
-                            MessageData(
-                                title = StringHolder(null, "Boost your VPN data limit to 50 GB"),
-                                buttonLabel = StringHolder(null, "Sign in"),
-                            ),
-                        action = "action",
-                        style = StyleData(),
-                        triggerIfAll = emptyList(),
-                        metadata = Message.Metadata(id = ""),
+                    SettingsVpnCardContent(
+                        title = "Boost your VPN data limit to 50 GB",
+                        titleArgs = emptyList(),
+                        text = "",
+                        buttonLabel = "Sign in",
+                        messageAction = MessageAction(action = ""),
                     )
                 )!!,
         ) {}

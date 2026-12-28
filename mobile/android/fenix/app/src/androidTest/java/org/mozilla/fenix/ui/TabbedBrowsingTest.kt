@@ -316,55 +316,6 @@ class TabbedBrowsingTest {
             }
     }
 
-    // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/903598
-    @Converted(
-        replacedBy = ["org.mozilla.fenix.ui.efficiency.tests.TabbedBrowsingTest#shareTabsFromTabsTrayTest"],
-        bug = 2063303,
-        since = "2026-08",
-    )
-    @SmokeTest
-    @Test
-    fun shareTabsFromTabsTrayTest() {
-        val firstWebsite = mockWebServer.getGenericAsset(1)
-        val secondWebsite = mockWebServer.getGenericAsset(2)
-        val firstWebsiteTitle = firstWebsite.title
-        val secondWebsiteTitle = secondWebsite.title
-        val sharingApp = "Gmail"
-        val sharedUrlsString = "${firstWebsite.url}\n\n${secondWebsite.url}"
-
-        navigationToolbar(composeTestRule) {}
-            .enterURLAndEnterToBrowser(firstWebsite.url) {
-                verifyPageContent(firstWebsite.content)
-            }
-            .openTabDrawer(composeTestRule) {}
-            .openNewTab {}
-            .submitQuery(secondWebsite.url.toString()) {
-                verifyPageContent(secondWebsite.content)
-            }
-            .openTabDrawer(composeTestRule) {
-                verifyExistingOpenTabs("Test_Page_1")
-                verifyExistingOpenTabs("Test_Page_2")
-            }
-            .openThreeDotMenu {
-                verifySelectTabsButton()
-            }
-            .clickSelectTabsButton {
-                selectTab("Test_Page_1", 1)
-                selectTab("Test_Page_2", 2)
-            }
-            .openThreeDotMenu {
-                verifyShareTabsButton()
-            }
-            .clickShareTabsButton {
-                verifyShareTabsOverlay(firstWebsiteTitle, secondWebsiteTitle)
-                verifySharingWithSelectedApp(
-                    sharingApp,
-                    sharedUrlsString,
-                    "$firstWebsiteTitle, $secondWebsiteTitle",
-                )
-            }
-    }
-
     // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/526244
     @Test
     fun privateModeStaysAsDefaultAfterRestartTest() {
@@ -472,43 +423,6 @@ class TabbedBrowsingTest {
                 verifyOpenTabsOrder(title = webPages[1].title, position = 2)
                 verifyOpenTabsOrder(title = webPages[2].title, position = 3)
                 verifyOpenTabsOrder(title = webPages[3].title, position = 4)
-            }
-    }
-
-    // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/3968085
-    @Converted(
-        replacedBy = ["org.mozilla.fenix.ui.efficiency.tests.TabbedBrowsingTest#verifyTheSearchTabsFunctionalityTest"],
-        bug = 2063303,
-        since = "2026-08",
-    )
-    @SmokeTest
-    @Test
-    fun verifyTheSearchTabsFunctionalityTest() {
-        val firstWebPage = mockWebServer.getGenericAsset(1)
-        val secondWebPage = mockWebServer.getGenericAsset(2)
-
-        navigationToolbar(composeTestRule) {}
-            .enterURLAndEnterToBrowser(firstWebPage.url) {
-                waitForPageToLoad()
-                verifyPageContent(firstWebPage.content)
-            }
-            .openTabDrawer(composeTestRule) {}
-            .openNewTab {}
-            .submitQuery(secondWebPage.url.toString()) {
-                waitForPageToLoad()
-                verifyPageContent(secondWebPage.content)
-            }
-            .openTabDrawer(composeTestRule) {
-                clickSearchTabsButton()
-                searchTab("android")
-                verifyNoTabsFoundScreen()
-                clickClearTabSearchButton()
-                searchTab("localhost")
-                verifySearchedTabIsDisplayed(firstWebPage.title)
-            }
-            .clickSearchedTab(firstWebPage.title) {
-                verifyPageContent(firstWebPage.content)
-                verifyTabCounter("2")
             }
     }
 }

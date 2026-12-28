@@ -191,8 +191,18 @@ window or tab closed before sign-in could be completed.
 {
   data?: {
     // Identifies the surface that requested the launch, recorded as the
-    // `trigger` extra key on Smart Window telemetry. Defaults to "asrouter".
+    // `trigger` extra key on Smart Window telemetry, prefixed with
+    // "asrouter-". Defaults to "asrouter".
     source?: string;
+    // Where onboarding opens when the user has not completed it yet.
+    // "tab" (default) opens it in a new tab, keeping the current page.
+    // "current" loads it in the current tab. Ignored once onboarding is
+    // complete.
+    where?: "current" | "tab";
+    // Set to true only when the message displays the Smart Window Terms of Use
+    // inline and choosing the button accepts them. Records consent and skips
+    // the Terms of Use modal. Defaults to false.
+    touAccepted?: boolean;
   }
 }
 ```
@@ -837,5 +847,24 @@ Opens the sidebar launcher and sets the provider to use for AI chat. Unsets the 
     // URL of the chat provider to set
     value: string,
   }
+}
+```
+
+### `SET_AI_CONTROL_DEFAULT`
+
+* args: `state` (an enum: "available", "blocked")
+
+Sets the global AI Controls default (browser.ai.control.default). Blocks or restores all AI features, like the Block AI toggle in about:preferences.
+
+**Note:** `"available"` makes every AI feature available, including features the user blocked individually in about:preferences. This is fine for about:welcome, where users are unlikely to have changed per-feature settings yet, but be aware when using the action elsewhere.
+
+Throws an error if `browser.ai.control.default` pref is locked.
+
+Example:
+
+```json
+"action": {
+  "type": "SET_AI_CONTROL_DEFAULT",
+  "data": { "state": "blocked" }
 }
 ```

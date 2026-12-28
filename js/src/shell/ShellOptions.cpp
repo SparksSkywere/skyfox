@@ -171,7 +171,7 @@ bool shell::InitOptionParser() {
       !gOptions.addIntOption(
           '\0', "regexp-warmup-threshold", "COUNT",
           "Wait for COUNT invocations before compiling regexps to native code "
-          "(default 10)",
+          "(default 0)",
           -1) ||
       !gOptions.addBoolOption('\0', "trace-regexp-parser",
                               "Trace regexp parsing") ||
@@ -639,6 +639,8 @@ bool shell::InitOptionParser() {
                               "Enable Iterator Chunking") ||
       !gOptions.addBoolOption('\0', "enable-iterator-join",
                               "Enable Iterator.join") ||
+      !gOptions.addBoolOption('\0', "enable-json-parse-options",
+                              "Enable the JSON.parse options argument") ||
       !gOptions.addBoolOption('\0', "enable-iterator-includes",
                               "Enable Iterator.prototype.includes") ||
       !gOptions.addBoolOption('\0', "enable-intl-locale-info",
@@ -655,7 +657,9 @@ bool shell::InitOptionParser() {
       !gOptions.addBoolOption('\0', "enable-wasm-esm-integration",
                               "Enable wasm/esm integration") ||
       !gOptions.addBoolOption('\0', "enable-defer-import-eval",
-                              "Enable Deferred Import Evaluation")) {
+                              "Enable Deferred Import Evaluation") ||
+      !gOptions.addBoolOption('\0', "enable-regexp-global-mode-cache",
+                              "Enable regexp global mode cache")) {
     return false;
   }
 
@@ -994,6 +998,9 @@ bool shell::SetGlobalOptionsPreJSInit() {
   if (gOptions.getBoolOption("enable-promise-allkeyed")) {
     JS::Prefs::setAtStartup_experimental_promise_allkeyed(true);
   }
+  if (gOptions.getBoolOption("enable-json-parse-options")) {
+    JS::Prefs::setAtStartup_experimental_json_parse_options(true);
+  }
   if (gOptions.getBoolOption("enable-error-stack-trace-limit")) {
     JS::Prefs::setAtStartup_experimental_error_stack_trace_limit(true);
   }
@@ -1002,6 +1009,9 @@ bool shell::SetGlobalOptionsPreJSInit() {
   }
   if (gOptions.getBoolOption("enable-defer-import-eval")) {
     JS::Prefs::setAtStartup_experimental_defer_import_eval(true);
+  }
+  if (gOptions.getBoolOption("enable-regexp-global-mode-cache")) {
+    JS::Prefs::setAtStartup_experimental_regexp_global_mode_cache(true);
   }
 #endif
   if (gOptions.getBoolOption("enable-source-phase-imports")) {
@@ -1169,31 +1179,19 @@ bool shell::SetGlobalOptionsPreJSInit() {
 }
 
 #ifndef JS_WITHOUT_NSPR
-class AutoLibraryLoader {
-  Vector<PRLibrary*, 4, SystemAllocPolicy> libraries;
-
- public:
-  ~AutoLibraryLoader() {
-    for (auto dll : libraries) {
-      PR_UnloadLibrary(dll);
-    }
+// Libraries loaded with --dll are never unloaded: they may install hooks, such
+// as crash handlers, that must stay valid for the lifetime of the process.
+static void LoadShellLibrary(const char* path) {
+  PRLibSpec libSpec;
+  libSpec.type = PR_LibSpec_Pathname;
+  libSpec.value.pathname = path;
+  PRLibrary* dll = PR_LoadLibraryWithFlags(libSpec, PR_LD_NOW | PR_LD_GLOBAL);
+  if (!dll) {
+    fprintf(stderr, "LoadLibrary '%s' failed with code %d\n", path,
+            PR_GetError());
+    MOZ_CRASH("Failed to load library");
   }
-
-  PRLibrary* load(const char* path) {
-    PRLibSpec libSpec;
-    libSpec.type = PR_LibSpec_Pathname;
-    libSpec.value.pathname = path;
-    PRLibrary* dll = PR_LoadLibraryWithFlags(libSpec, PR_LD_NOW | PR_LD_GLOBAL);
-    if (!dll) {
-      fprintf(stderr, "LoadLibrary '%s' failed with code %d\n", path,
-              PR_GetError());
-      MOZ_CRASH("Failed to load library");
-    }
-
-    MOZ_ALWAYS_TRUE(libraries.append(dll));
-    return dll;
-  }
-};
+}
 #endif
 
 bool shell::SetGlobalOptionsPostJSInit() {
@@ -1267,11 +1265,9 @@ bool shell::SetGlobalOptionsPostJSInit() {
     return false;
   }
 #else
-  AutoLibraryLoader loader;
   MultiStringRange dllPaths = gOptions.getMultiStringOption("dll");
   while (!dllPaths.empty()) {
-    char* path = dllPaths.front();
-    loader.load(path);
+    LoadShellLibrary(dllPaths.front());
     dllPaths.popFront();
   }
 #endif

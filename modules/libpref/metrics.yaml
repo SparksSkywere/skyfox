@@ -3,7 +3,7 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 # Adding a new metric? We have docs for that!
-# https://firefox-source-docs.mozilla.org/toolkit/components/glean/user/new_definitions_file.html
+# https://source.firefox.dev/docs/toolkit/components/glean/user/new_definitions_file.html
 
 ---
 $schema: moz://mozilla.org/schemas/glean/metrics/2-0-0
@@ -45,13 +45,13 @@ preferences:
     bugs:
       - https://bugzil.la/1367813
       - https://bugzil.la/1682571
+      - https://bugzil.la/2089157
     data_reviews:
       - https://bugzil.la/1367813
       - https://bugzil.la/1682571
     notification_emails:
       - kwright@mozilla.com
     expires: never
-    telemetry_mirror: PREFERENCES_PREFS_FILE_WAS_INVALID
 
   prefs_file_first_parse_error:
     type: string

@@ -1106,9 +1106,9 @@ void EnforceXFrameOptionsCheck(nsIChannel* aChannel,
     nsCOMPtr<nsILoadInfo> loadInfo = aChannel->LoadInfo();
     uint64_t innerWindowID = loadInfo->GetInnerWindowID();
     bool privateWindow = loadInfo->GetOriginAttributes().IsPrivateBrowsing();
-    AutoTArray<nsString, 2> params = {u"x-frame-options"_ns,
-                                      u"frame-ancestors"_ns};
-    CSP_LogLocalizedStr("IgnoringSrcBecauseOfDirective", params,
+    CSP_LogLocalizedStr("csp-ignored-because-of-directive"_ns,
+                        {{"ignored"_ns, "x-frame-options"_ns},
+                         {"directive"_ns, "frame-ancestors"_ns}},
                         ""_ns,   // no sourcefile
                         u""_ns,  // no scriptsample
                         0,       // no linenumber
@@ -1254,19 +1254,16 @@ static nsLiteralCString sStyleSrcUnsafeInlineAllowList[] = {
     "chrome://browser/content/places/interactionsViewer.html"_ns,
     "chrome://browser/content/places/places.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/applicationManager.xhtml"_ns,
-    "chrome://browser/content/preferences/dialogs/browserLanguages.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/colors.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/connection.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/containers.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/dohExceptions.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/fonts.xhtml"_ns,
-    "chrome://browser/content/preferences/dialogs/languages.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/permissions.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/selectBookmark.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/siteDataSettings.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/sitePermissions.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/syncChooseWhatToSync.xhtml"_ns,
-    "chrome://browser/content/preferences/dialogs/translations.xhtml"_ns,
     "chrome://browser/content/preferences/fxaPairDevice.xhtml"_ns,
     "chrome://browser/content/safeMode.xhtml"_ns,
     "chrome://browser/content/sanitize_v2.xhtml"_ns,
@@ -1317,9 +1314,28 @@ static nsLiteralCString sImgSrcMozRemoteImageAllowList[] = {
     "chrome://browser/content/aiwindow/aiWindow.html"_ns,
     "chrome://browser/content/firefoxview/firefoxview.html"_ns,
     "chrome://browser/content/preferences/dialogs/applicationManager.xhtml"_ns,
+    "chrome://browser/content/sidebar/sidebar-opentabs.html"_ns,
     "chrome://browser/content/sidebar/sidebar-syncedtabs.html"_ns,
     "chrome://global/content/aboutProcesses.html"_ns,
     "chrome://mozapps/content/handling/appChooser.xhtml"_ns,
+};
+// img-src moz-page-thumb:
+static nsLiteralCString sImgSrcMozPageThumbAllowList[] = {
+    "about:aichatcontent"_ns,
+    "about:home"_ns,
+    "about:newtab"_ns,
+    "about:smartpage"_ns,
+    "chrome://browser/content/aiwindow/aiChatContent.html"_ns,
+    "chrome://browser/content/aiwindow/aitab.html"_ns,
+};
+// img-src moz-newtab-wallpaper:
+static nsLiteralCString sImgSrcMozNewtabWallpaperAllowList[] = {
+    "about:home"_ns,
+    "about:newtab"_ns,
+};
+// img-src moz-extension:
+static nsLiteralCString sImgSrcMozExtensionAllowList[] = {
+    "chrome://browser/content/sidebar/sidebar-customize.html"_ns,
 };
 // img-src data: blob:
 static nsLiteralCString sImgSrcDataBlobAllowList[] = {
@@ -1354,7 +1370,7 @@ static nsLiteralCString sImgSrcDataBlobAllowList[] = {
     "chrome://browser/content/places/places.xhtml"_ns,
     "chrome://browser/content/preferences/dialogs/permissions.xhtml"_ns,
     "chrome://browser/content/preferences/fxaPairDevice.xhtml"_ns,
-    "chrome://browser/content/screenshots/screenshots-preview.html"_ns,
+    "chrome://browser/content/screenshots/screenshots-preview.xhtml"_ns,
     "chrome://browser/content/sidebar/sidebar-bookmarks.html"_ns,
     "chrome://browser/content/sidebar/sidebar-customize.html"_ns,
     "chrome://browser/content/sidebar/sidebar-history.html"_ns,
@@ -1644,6 +1660,24 @@ class ImgSrcVisitor : public AllowBuiltinSrcVisitor {
       }
     }
 
+    if (scheme == u"moz-page-thumb"_ns) {
+      if (CheckAllowList(sImgSrcMozPageThumbAllowList)) {
+        return true;
+      }
+    }
+
+    if (scheme == u"moz-newtab-wallpaper"_ns) {
+      if (CheckAllowList(sImgSrcMozNewtabWallpaperAllowList)) {
+        return true;
+      }
+    }
+
+    if (scheme == u"moz-extension"_ns) {
+      if (CheckAllowList(sImgSrcMozExtensionAllowList)) {
+        return true;
+      }
+    }
+
     // data: and blob: can be used to decode arbitrary images.
     if (scheme == u"data"_ns || scheme == u"blob") {
       if (CheckAllowList(sImgSrcDataBlobAllowList)) {
@@ -1857,8 +1891,6 @@ void nsContentSecurityUtils::AssertAboutPageHasCSP(Document* aDocument) {
       "about:blank"_ns,
       // about:srcdoc is a special about page -> no CSP
       "about:srcdoc"_ns,
-      // about:logo just displays the firefox logo -> no CSP
-      "about:logo"_ns,
       // about:sync is a special mozilla-signed developer addon with low usage
       // ->
       // no CSP

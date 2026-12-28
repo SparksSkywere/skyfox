@@ -377,7 +377,9 @@ class GCRuntime {
   void notifyRootsRemoved();
 
   enum TraceOrMarkRuntime { TraceRuntime, MarkRuntime };
-  void traceRuntime(JSTracer* trc, AutoHeapSession& session);
+  void traceRuntime(JSTracer* trc, AutoHeapSession& session,
+                    bool traceGrayRoots = true);
+  void traceRuntimeGrayRoots(JSTracer* trc, AutoHeapSession& session);
   void traceRuntimeForMinorGC(JSTracer* trc, AutoGCSession& session);
 
   void purgeRuntimeForMinorGC();
@@ -467,6 +469,7 @@ class GCRuntime {
   bool isWaitingOnBackgroundTask() const;
   bool pauseBackgroundMarking();
   void resumeBackgroundMarking();
+  bool isAnyZoneMarking() const { return markingZoneCount; }
 
   void lockGC() { lock.lock(); }
   void unlockGC() { lock.unlock(); }
@@ -499,11 +502,22 @@ class GCRuntime {
     return state() != State::NotActive && !isVerifyPreBarriersEnabled();
   }
 
+  // Return whether concurrent marking is supported and configured to be
+  // enabled.
   bool isConcurrentMarkingEnabled() const {
 #ifndef JS_GC_CONCURRENT_MARKING
     return false;
 #else
     return concurrentMarkingEnabled;
+#endif
+  }
+
+  // Return whether concurrent marking may be used by the current GC.
+  bool isConcurrentMarkingInUse() const {
+#ifndef JS_GC_CONCURRENT_MARKING
+    return false;
+#else
+    return useConcurrentMarking;
 #endif
   }
 
@@ -930,7 +944,8 @@ class GCRuntime {
   void purgePendingWrapperPreservationBuffersForShrinkingGC();
   void traceRuntimeForMajorGC(JSTracer* trc, AutoGCSession& session);
   void traceRuntimeAtoms(JSTracer* trc);
-  void traceRuntimeCommon(JSTracer* trc, TraceOrMarkRuntime traceOrMark);
+  void traceRuntimeCommon(JSTracer* trc, TraceOrMarkRuntime traceOrMark,
+                          bool traceGrayRoots = true);
   void traceIncomingCrossCompartmentEdgesForZoneGC(JSTracer* trc,
                                                    EdgeSelector whichEdges);
   void traceEmbeddingBlackRoots(JSTracer* trc);
@@ -983,6 +998,7 @@ class GCRuntime {
   void rebuildDelayedMarkingList();
   void appendToDelayedMarkingList(gc::Arena** listTail, gc::Arena* arena);
   void resetDelayedMarking();
+  void resetMarkingWork();
   template <typename F>
   void forEachDelayedMarkingArena(F&& f);
 
@@ -1338,6 +1354,9 @@ class GCRuntime {
   // Whether any sweeping and decommitting will run on a separate GC helper
   // thread.
   MainThreadData<bool> useBackgroundThreads;
+
+  // Count of zones which are currently being marked.
+  MainThreadData<size_t> markingZoneCount;
 
   MainThreadData<size_t> markSliceCount;
 

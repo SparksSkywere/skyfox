@@ -25,7 +25,6 @@ import org.mozilla.fenix.components.appstate.AppAction.MessagingAction.Evaluate
 import org.mozilla.fenix.components.appstate.AppAction.MessagingAction.MessageClicked
 import org.mozilla.fenix.components.appstate.AppAction.MessagingAction.MessageDismissed
 import org.mozilla.fenix.components.appstate.AppAction.MessagingAction.MessageDisplayed
-import org.mozilla.fenix.components.appstate.AppAction.MessagingAction.Restore
 import org.mozilla.fenix.components.appstate.AppState
 import org.mozilla.fenix.messaging.FenixMessageSurfaceId
 import org.mozilla.fenix.messaging.MessagingState
@@ -36,23 +35,6 @@ class MessagingMiddlewareTest {
     @Before
     fun setUp() {
         controller = mockk(relaxed = true)
-    }
-
-    @Test
-    fun `WHEN restored THEN get messages from the storage`() = runTest {
-        val store =
-            AppStore(
-                AppState(messaging = MessagingState(messages = emptyList())),
-                listOf(MessagingMiddleware(controller, this)),
-            )
-        val message = createMessage()
-
-        coEvery { controller.getMessages() } returns listOf(message)
-
-        store.dispatch(Restore)
-        testScheduler.advanceUntilIdle()
-
-        assertEquals(listOf(message), store.state.messaging.messages)
     }
 
     @Test
@@ -105,7 +87,7 @@ class MessagingMiddlewareTest {
 
         assertEquals(message, store.state.messaging.messages.first())
 
-        store.dispatch(MessageClicked(message.id))
+        store.dispatch(MessageClicked(message.id, "primary_button"))
         testScheduler.advanceUntilIdle()
 
         assertTrue(store.state.messaging.messages.isEmpty())
@@ -121,7 +103,7 @@ class MessagingMiddlewareTest {
                     listOf(MessagingMiddleware(controller, this)),
                 )
 
-            store.dispatch(MessageClicked("unknown-message-id"))
+            store.dispatch(MessageClicked("unknown-message-id", "primary_button"))
             store.dispatch(MessageDismissed("unknown-message-id"))
             testScheduler.advanceUntilIdle()
 
@@ -184,7 +166,7 @@ class MessagingMiddlewareTest {
                 listOf(MessagingMiddleware(controller, this)),
             )
 
-        store.dispatch(MessageClicked(message.id))
+        store.dispatch(MessageClicked(message.id, "primary_button"))
 
         assertTrue(store.state.messaging.messages.isEmpty())
         assertTrue(store.state.messaging.messageToShow.isEmpty())
@@ -230,7 +212,7 @@ class MessagingMiddlewareTest {
     @Test
     fun `WHEN MessageDisplayed THEN update displayCount without altering message order`() = runTest {
         val message1 = createMessage()
-        val message2 = message1.copy(id = "message2", action = "action2")
+        val message2 = message1.copy(id = "message2")
         // An updated message1 that has been displayed once.
         val messageDisplayed1 = incrementDisplayCount(message1)
         val store =
@@ -375,7 +357,7 @@ class MessagingMiddlewareTest {
             val messageDisplayed = createMessage(createMetadata(displayCount = 5))
             val store = expiredShownMessageStore(message, messageDisplayed)
 
-            store.dispatch(MessageClicked(message.id))
+            store.dispatch(MessageClicked(message.id, "primary_button"))
             testScheduler.advanceUntilIdle()
 
             assertEquals(emptyMap<String, Message>(), store.state.messaging.messageToShow)
@@ -427,11 +409,10 @@ private fun createMessage(
     metadata: Message.Metadata = createMetadata(),
     messageId: String = "message-id",
     data: MessageData = mockk(relaxed = true),
-    action: String = "action",
     styleData: StyleData = StyleData(),
     triggers: List<String> = listOf("triggers"),
     except: List<String> = listOf(),
-) = Message(messageId, data, action, styleData, triggers, except, metadata)
+) = Message(messageId, data, Message.Envelope(styleData, triggers, except), metadata)
 
 private fun createMetadata(
     displayCount: Int = 0,

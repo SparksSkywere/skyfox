@@ -5,7 +5,6 @@
 import itertools
 import json
 import os
-import pathlib
 from collections import defaultdict
 from operator import itemgetter
 
@@ -417,7 +416,7 @@ class CommonBackend(BuildBackend):
         with self._write_file(path) as fh:
             json.dump(spec, fh, indent=2, sort_keys=True)
 
-    def consume_object(self, obj):
+    def consume_object(self, obj):  # noqa: PLR0912
         self._configs.add(obj.config)
         if relsrcdir := getattr(obj, "relsrcdir", None):
             self._traversed_dirs.add(relsrcdir)
@@ -645,7 +644,8 @@ class CommonBackend(BuildBackend):
             manifest = build_l10n_manifest_from_substs(
                 self.environment.substs, self._l10n_manifest_data
             )
-            write_l10n_manifest(manifest, pathlib.Path(topobjdir, "l10n-manifest.json"))
+            with self._write_file(mozpath.join(topobjdir, "l10n-manifest.json")) as fh:
+                write_l10n_manifest(manifest, fh)
 
         test_crates = set()
         for path, command in self._rust_commands():
@@ -888,7 +888,9 @@ class CommonBackend(BuildBackend):
         self, unified_file, source_filenames, output_directory, poison_windows_h=False
     ):
         with self._write_file(mozpath.join(output_directory, unified_file)) as f:
-            f.write("#define MOZ_UNIFIED_BUILD\n")
+            # A single source shares its file with nothing, so it is not unified.
+            if len(source_filenames) > 1:
+                f.write("#define MOZ_UNIFIED_BUILD\n")
             includeTemplate = '#include "%(cppfile)s"'
             if poison_windows_h:
                 includeTemplate += (

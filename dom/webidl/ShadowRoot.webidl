@@ -27,7 +27,9 @@ interface ShadowRoot : DocumentFragment
   readonly attribute SlotAssignmentMode slotAssignment;
   readonly attribute boolean clonable;
   readonly attribute boolean serializable;
-  readonly attribute Element host;
+  // The specification does not make this nullable, but the host is null after
+  // a UA widget is torn down or the cycle collector unlinks the shadow root.
+  readonly attribute Element? host;
   attribute EventHandler onslotchange;
 
   [Pref="dom.shadowdom.referenceTarget.enabled"]
@@ -70,6 +72,26 @@ partial interface ShadowRoot {
   [CEReactions, UseCounter, NeedsSubjectPrincipal=NonSystem, Throws]
   undefined setHTMLUnsafe((TrustedHTML or DOMString) html, optional SetHTMLUnsafeOptions options = {});
   DOMString getHTML(optional GetHTMLOptions options = {});
+};
+
+partial interface ShadowRoot {
+  // https://html.spec.whatwg.org/#dom-shadowroot-appendhtml
+  [CEReactions, Throws, Pref="dom.template-for.enabled"]
+  undefined appendHTML(DOMString html, optional SetHTMLOptions options = {});
+  // https://html.spec.whatwg.org/#dom-shadowroot-prependhtml
+  [CEReactions, Throws, Pref="dom.template-for.enabled"]
+  undefined prependHTML(DOMString html, optional SetHTMLOptions options = {});
+  // https://html.spec.whatwg.org/#dom-shadowroot-appendhtmlunsafe
+  // The TrustedHTMLParserOptions variant of the options argument is not
+  // supported yet (bug 2070137).
+  [CEReactions, NeedsSubjectPrincipal=NonSystem, Throws, Pref="dom.template-for.enabled"]
+  undefined appendHTMLUnsafe((TrustedHTML or DOMString) html, optional SetHTMLUnsafeOptions options = {});
+  // https://html.spec.whatwg.org/#dom-shadowroot-prependhtmlunsafe
+  [CEReactions, NeedsSubjectPrincipal=NonSystem, Throws, Pref="dom.template-for.enabled"]
+  undefined prependHTMLUnsafe((TrustedHTML or DOMString) html, optional SetHTMLUnsafeOptions options = {});
+  // https://html.spec.whatwg.org/#dom-shadowroot-streamappendhtmlunsafe
+  [NewObject, Throws, Pref="dom.template-for.enabled"]
+  WritableStream streamAppendHTMLUnsafe(optional SetHTMLUnsafeOptions options = {});
 };
 
 ShadowRoot includes DocumentOrShadowRoot;

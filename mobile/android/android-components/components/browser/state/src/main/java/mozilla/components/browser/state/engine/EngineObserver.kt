@@ -5,6 +5,7 @@
 package mozilla.components.browser.state.engine
 
 import android.content.Intent
+import android.view.KeyEvent
 import java.security.cert.X509Certificate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -341,7 +342,11 @@ internal class EngineObserver(
     }
 
     override fun onPromptUpdate(previousPromptRequestUid: String, promptRequest: PromptRequest) {
-        dispatchAsync(ContentAction.ReplacePromptRequestAction(tabId, previousPromptRequestUid, promptRequest))
+        if (previousPromptRequestUid == promptRequest.uid) {
+            dispatchAsync(ContentAction.UpdatePromptRequestAction(tabId, promptRequest))
+        } else {
+            dispatchAsync(ContentAction.ReplacePromptRequestAction(tabId, previousPromptRequestUid, promptRequest))
+        }
     }
 
     override fun onRepostPromptCancelled() {
@@ -517,6 +522,10 @@ internal class EngineObserver(
 
     override fun onTranslateException(operation: TranslationOperation, translationError: TranslationError) {
         dispatchAsync(TranslationsAction.TranslateExceptionAction(tabId, operation, translationError))
+    }
+
+    override fun onUnhandledKeyEvent(event: KeyEvent) {
+        dispatchAsync(ContentAction.UnhandledKeyEventAction(tabId, event))
     }
 
     private fun dispatchAsync(action: BrowserAction) = scope.launch {

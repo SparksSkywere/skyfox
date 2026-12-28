@@ -640,13 +640,12 @@ JitCode* IonCacheIRCompiler::compile(IonICStub* stub) {
   perfSpewer_.endRecording();
 
   Linker linker(masm);
-  Rooted<JitCode*> newStubCode(cx_, linker.newCode(cx_, CodeKind::Ion));
+  Rooted<JitCode*> newStubCode(
+      cx_, linker.newCode(cx_, CodeKind::Ion, localTracingSlots_));
   if (!newStubCode) {
     cx_->recoverFromOutOfMemory();
     return nullptr;
   }
-
-  newStubCode->setLocalTracingSlots(localTracingSlots_);
 
   for (CodeOffset offset : nextCodeOffsets_) {
     Assembler::PatchDataWithValueCheck(CodeLocationLabel(newStubCode, offset),
@@ -2434,6 +2433,14 @@ bool IonCacheIRCompiler::emitCallRegExpSearcherResult(
     uint32_t stubOffset) {
   MOZ_CRASH("Call ICs not used in ion");
 }
+
+#ifdef NIGHTLY_BUILD
+bool IonCacheIRCompiler::emitCallRegExpGlobalSearcherResult(
+    ObjOperandId regexpId, StringOperandId inputId, Int32OperandId lastIndexId,
+    BooleanOperandId useGlobalModeCacheId, uint32_t stubOffset) {
+  MOZ_CRASH("Call ICs not used in ion");
+}
+#endif
 
 bool IonCacheIRCompiler::emitRegExpBuiltinExecMatchResult(
     ObjOperandId regexpId, StringOperandId inputId, uint32_t stubOffset) {

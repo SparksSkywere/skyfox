@@ -8,6 +8,7 @@
 #include "mozilla/Assertions.h"
 #include "mozilla/BasePrincipal.h"
 #include "mozilla/ContentPrincipal.h"
+#include "mozilla/Encoding.h"
 #include "mozilla/NullPrincipal.h"
 #include "mozilla/ResultExtensions.h"
 #include "mozilla/Try.h"
@@ -488,6 +489,14 @@ nsresult LoadInfoToLoadInfoArgs(nsILoadInfo* aLoadInfo,
         MOZ_TRY(PolicyContainer::Cast(policyContainerToInherit)->ToArgs()));
   }
 
+  int32_t reloadEncodingSource;
+  const Encoding* reloadEncoding =
+      aLoadInfo->GetReloadEncodingAndSource(&reloadEncodingSource);
+  nsAutoCString reloadEncodingName;
+  if (reloadEncoding) {
+    reloadEncoding->Name(reloadEncodingName);
+  }
+
   *outLoadInfoArgs = LoadInfoArgs(
       aLoadInfo->GetLoadingPrincipal(), aLoadInfo->TriggeringPrincipal(),
       aLoadInfo->PrincipalToInherit(), aLoadInfo->GetTopLevelPrincipal(),
@@ -524,12 +533,9 @@ nsresult LoadInfoToLoadInfoArgs(nsILoadInfo* aLoadInfo,
       aLoadInfo->CorsUnsafeHeaders(), aLoadInfo->GetForcePreflight(),
       aLoadInfo->GetIsPreflight(), aLoadInfo->GetLoadTriggeredFromExternal(),
       aLoadInfo->GetServiceWorkerTaintingSynthesized(),
-      aLoadInfo->GetDocumentHasUserInteracted(),
-      aLoadInfo->GetAllowListFutureDocumentsCreatedFromThisRedirectChain(),
-      aLoadInfo->GetNeedForCheckingAntiTrackingHeuristic(), cspNonce,
-      integrityMetadata, aLoadInfo->GetSkipContentSniffing(),
-      aLoadInfo->GetHttpsOnlyStatus(), aLoadInfo->GetHstsStatus(),
-      aLoadInfo->GetHasValidUserGestureActivation(),
+      aLoadInfo->GetDocumentHasUserInteracted(), cspNonce, integrityMetadata,
+      aLoadInfo->GetSkipContentSniffing(), aLoadInfo->GetHttpsOnlyStatus(),
+      aLoadInfo->GetHstsStatus(), aLoadInfo->GetHasValidUserGestureActivation(),
       aLoadInfo->GetTextDirectiveUserActivation(),
       aLoadInfo->GetAllowDeprecatedSystemRequests(),
       aLoadInfo->GetIsInDevToolsContext(), aLoadInfo->GetParserCreatedScript(),
@@ -546,7 +552,8 @@ nsresult LoadInfoToLoadInfoArgs(nsILoadInfo* aLoadInfo,
       aLoadInfo->GetIsOriginTrialCoepCredentiallessEnabledForTopLevel(),
       unstrippedURI, interceptionInfoArg, aLoadInfo->GetIsNewWindowTarget(),
       aLoadInfo->GetUserNavigationInvolvement(),
-      aLoadInfo->GetContainerPermissionsPolicyInfo(), {});
+      aLoadInfo->GetContainerPermissionsPolicyInfo(), {}, reloadEncodingName,
+      reloadEncodingSource);
 
   return NS_OK;
 }
@@ -776,8 +783,7 @@ nsresult LoadInfoArgsToLoadInfo(const LoadInfoArgs& loadInfoArgs,
 #undef DEFINE_ARGUMENT
 
           loadInfoArgs.initialSecurityCheckDone(),
-      loadInfoArgs.isInThirdPartyContext(), isThirdPartyContextToTopWindow,
-      loadInfoArgs.originAttributes(),
+      isThirdPartyContextToTopWindow, loadInfoArgs.originAttributes(),
       std::move(redirectChainIncludingInternalRedirects),
       std::move(redirectChain), std::move(ancestorPrincipals),
       ancestorBrowsingContextIDs, loadInfoArgs.corsUnsafeHeaders(),
@@ -788,6 +794,12 @@ nsresult LoadInfoArgsToLoadInfo(const LoadInfoArgs& loadInfoArgs,
       /* aIsSameDocumentNavigation */ false, overriddenFingerprintingSettings,
       loadingContext, loadInfoArgs.unstrippedURI(), interceptionInfo,
       loadInfoArgs.schemelessInput(), loadInfoArgs.userNavigationInvolvement());
+
+  if (const Encoding* reloadEncoding =
+          Encoding::ForLabel(loadInfoArgs.reloadEncoding())) {
+    loadInfo->SetReloadEncodingAndSource(reloadEncoding,
+                                         loadInfoArgs.reloadEncodingSource());
+  }
 
   loadInfo.forget(outLoadInfo);
   return NS_OK;
@@ -850,9 +862,8 @@ void LoadInfoToParentLoadInfoForwarder(
       requestMode, aLoadInfo->GetTriggeringSandboxFlags(),
       aLoadInfo->GetTriggeringWindowId(),
       aLoadInfo->GetServiceWorkerTaintingSynthesized(),
-      aLoadInfo->GetDocumentHasUserInteracted(),
-      aLoadInfo->GetAllowListFutureDocumentsCreatedFromThisRedirectChain(),
-      cookieJarSettingsArgs, aLoadInfo->GetContainerPermissionsPolicyInfo(),
+      aLoadInfo->GetDocumentHasUserInteracted(), cookieJarSettingsArgs,
+      aLoadInfo->GetContainerPermissionsPolicyInfo(),
       aLoadInfo->GetRequestBlockingReason(), aLoadInfo->GetStoragePermission(),
       overriddenFingerprintingSettingsArg, aLoadInfo->GetIsMetaRefresh(),
       isThirdPartyContextToTopWindow, aLoadInfo->GetIsInThirdPartyContext(),
@@ -926,10 +937,6 @@ nsresult MergeParentLoadInfoForwarder(
 
   MOZ_ALWAYS_SUCCEEDS(aLoadInfo->SetDocumentHasUserInteracted(
       aForwarderArgs.documentHasUserInteracted()));
-  MOZ_ALWAYS_SUCCEEDS(
-      aLoadInfo->SetAllowListFutureDocumentsCreatedFromThisRedirectChain(
-          aForwarderArgs
-              .allowListFutureDocumentsCreatedFromThisRedirectChain()));
   MOZ_ALWAYS_SUCCEEDS(aLoadInfo->SetRequestBlockingReason(
       aForwarderArgs.requestBlockingReason()));
 

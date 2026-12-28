@@ -137,7 +137,7 @@ add_task(async function testFullFlow() {
     `${PAIR_URI}#channel_id=${CHANNEL_ID}&channel_key=${ChromeUtils.base64URLEncode(
       CHANNEL_KEY,
       { pad: false }
-    )}`
+    )}&keys_crvs=P-256,P-384`
   );
 
   const flow = FxAccountsPairingFlow.get(CHANNEL_ID);
@@ -375,7 +375,7 @@ async function generateEphemeralKeypair() {
   const keypair = await crypto.subtle.generateKey(
     { name: "ECDH", namedCurve: "P-256" },
     true,
-    ["deriveKey"]
+    ["deriveBits"]
   );
   const publicJWK = await crypto.subtle.exportKey("jwk", keypair.publicKey);
   const privateJWK = await crypto.subtle.exportKey("jwk", keypair.privateKey);

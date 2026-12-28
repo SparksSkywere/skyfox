@@ -202,19 +202,21 @@ class RenderThread final {
   /// Automatically forwarded to the render thread.
   void SetProfilerUI(wr::WindowId aWindowId, const nsACString& aUI);
 
-  /// Automatically forwarded to the render thread.
-  void PipelineSizeChanged(wr::WindowId aWindowId, uint64_t aPipelineId,
-                           float aWidth, float aHeight);
-
   /// Post RendererEvent to the render thread.
   void PostEvent(wr::WindowId aWindowId, UniquePtr<RendererEvent> aEvent);
 
   /// Can only be called from the render thread.
   void SetFramePublishId(wr::WindowId aWindowId, FramePublishId aPublishId);
 
+  struct PendingFrameInfo {
+    TimeStamp mStartTime;
+    VsyncId mStartId;
+    TimeStamp mOutputTime;
+    TimeDuration mVsyncInterval;
+  };
+
   /// Can only be called from the render thread.
-  void UpdateAndRender(wr::WindowId aWindowId, const VsyncId& aStartId,
-                       const TimeStamp& aStartTime,
+  void UpdateAndRender(wr::WindowId aWindowId, const PendingFrameInfo& aFrame,
                        const wr::FrameReadyParams& aParams,
                        const Maybe<gfx::IntSize>& aReadbackSize,
                        const Maybe<wr::ImageFormat>& aReadbackFormat,
@@ -276,8 +278,8 @@ class RenderThread final {
   ///
   /// Should always be paired with a call to `WebRenderAPI::GenerateFrame` that
   /// has `tracked` set to true.
-  void IncPendingFrameCount(wr::WindowId aWindowId, const VsyncId& aStartId,
-                            const TimeStamp& aStartTime);
+  void IncPendingFrameCount(wr::WindowId aWindowId,
+                            const PendingFrameInfo& aFrame);
   /// Can be called from any thread.
   void DecPendingFrameBuildCount(wr::WindowId aWindowId);
   void DecPendingFrameCount(wr::WindowId aWindowId);
@@ -474,6 +476,9 @@ class RenderThread final {
   void InitDeviceTask();
   void PostResumeShaderWarmupRunnable();
   void ResumeShaderWarmup();
+
+  /// The first renderer that is not paused and has shader warmup left to do.
+  RendererOGL* FindRendererWithPendingShaderWarmup();
   void HandleFrameOneDoc(wr::WindowId aWindowId, const wr::FrameReadyParams&,
                          Maybe<FramePublishId> aPublishId);
   void RunEvent(wr::WindowId aWindowId, UniquePtr<RendererEvent> aEvent,
@@ -532,11 +537,6 @@ class RenderThread final {
 
   DataMutex<Maybe<hal::BatteryInformation>> mBatteryInfo;
 
-  struct PendingFrameInfo {
-    TimeStamp mStartTime;
-    VsyncId mStartId;
-  };
-
   struct WindowInfo {
     int64_t PendingCount() { return mPendingFrames.size(); }
     std::queue<PendingFrameInfo> mPendingFrames;
@@ -588,6 +588,8 @@ class RenderThread final {
   // Only accessed from the RenderThread
   bool mHandlingDeviceReset;
   bool mHandlingWebRenderError;
+  // Whether a ResumeShaderWarmup task is queued.
+  bool mShaderWarmupRunning = false;
 };
 
 }  // namespace wr

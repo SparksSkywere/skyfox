@@ -357,7 +357,8 @@ void SVGElement::AfterSetAttr(int32_t aNamespaceID, nsAtom* aName,
                               const nsAttrValue* aValue,
                               const nsAttrValue* aOldValue,
                               nsIPrincipal* aSubjectPrincipal, bool aNotify) {
-  if (IsEventAttributeName(aName) && aValue) {
+  if (aNamespaceID == kNameSpaceID_None && IsEventAttributeName(aName) &&
+      aValue) {
     MOZ_ASSERT(aValue->Type() == nsAttrValue::eString ||
                    aValue->Type() == nsAttrValue::eAtom,
                "Expected string or atom value for script body");
@@ -2088,11 +2089,10 @@ void SVGElement::DidAnimateAttribute(int32_t aNameSpaceID, nsAtom* aAttribute) {
 nsresult SVGElement::ReportAttributeParseFailure(Document* aDocument,
                                                  nsAtom* aAttribute,
                                                  const nsAString& aValue) {
-  AutoTArray<nsString, 2> strings;
-  strings.AppendElement(nsDependentAtomString(aAttribute));
-  strings.AppendElement(aValue);
-  return SVGContentUtils::ReportToConsole(aDocument, "AttributeParseWarning",
-                                          strings);
+  return SVGContentUtils::ReportToConsole(
+      aDocument, "dom-svg-attribute-parse-warning"_ns,
+      {{"attribute"_ns, nsDependentAtomString(aAttribute)},
+       {"value"_ns, aValue}});
 }
 
 std::unique_ptr<SMILAttr> SVGElement::GetAnimatedAttr(int32_t aNamespaceID,

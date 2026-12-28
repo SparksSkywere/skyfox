@@ -466,6 +466,12 @@ var FullScreen = {
 
       // In DOM fullscreen mode, we hide toolbars with CSS
       if (!document.fullscreenElement) {
+        if (
+          Services.prefs.getBoolPref("browser.fullscreen.autohide") &&
+          gNavToolbox.contains(document.commandDispatcher.focusedElement)
+        ) {
+          gBrowser.selectedBrowser.focus();
+        }
         this.hideNavToolbox(true);
       }
 
@@ -529,10 +535,10 @@ var FullScreen = {
     shiftSize = shiftSize.toFixed(2);
     let translate = shiftSize > 0 ? `0 ${shiftSize}px` : "";
     gNavToolbox.classList.toggle("fullscreen-floating-toolbox", shiftSize > 0);
-    gNavToolbox.style.setProperty(
-      "--fullscreen-menubar-shift",
-      shiftSize > 0 ? `${shiftSize}px` : ""
-    );
+    let menubarShift = shiftSize > 0 ? `${shiftSize}px` : "";
+    for (let element of [gNavToolbox, gBrowser.tabpanels]) {
+      element.style.setProperty("--fullscreen-menubar-shift", menubarShift);
+    }
     let elementsToTranslate = [
       gNavToolbox,
       document.getElementById("vertical-tabs"),
@@ -772,7 +778,7 @@ var FullScreen = {
       // that if it dies we can continue cleanup.
       target.waitingForChildExitFullscreen = true;
       target.sendAsyncMessage("DOMFullscreen:CleanUp", {
-        remoteFrameBC: inProcessBC,
+        isNotTheRequestSource: !!inProcessBC,
       });
       if (inProcessBC) {
         return needToWaitForChildExit;
@@ -1192,13 +1198,12 @@ var FullScreen = {
       return;
     }
 
-    // a textbox in chrome is focused (location bar anyone?): don't collapse chrome
-    // unless we are kiosk mode
+    // a textbox in the toolbox is focused (location bar anyone?): don't collapse
+    // chrome unless we are kiosk mode
     let focused = document.commandDispatcher.focusedElement;
     if (
-      focused &&
-      focused.ownerDocument == document &&
-      focused.localName == "input" &&
+      focused?.localName == "input" &&
+      gNavToolbox.contains(focused) &&
       !BrowserHandler.kiosk
     ) {
       // But try collapse the chrome again when anything happens which can make

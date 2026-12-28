@@ -12,8 +12,8 @@ from unittest import mock
 import mozunit
 import pytest
 
-here = os.path.abspath(os.path.dirname(__file__))
-raptor_dir = os.path.join(os.path.dirname(here), "raptor")
+here = str(Path(__file__).absolute().parent)
+raptor_dir = str(Path(here).parent / "raptor")
 sys.path.insert(0, raptor_dir)
 
 import results
@@ -403,7 +403,7 @@ def test_raptor_summarize_and_output_failures(monkeypatch):
 def test_browsertime_handler_init_creates_root(tmp_path, bt_handler):
     """Check that the browsertime handler creates its root results directory."""
     handler = bt_handler()
-    assert os.path.isdir(handler.result_dir())
+    assert Path(handler.result_dir()).is_dir()
     assert handler.result_dir() == str(tmp_path / "browsertime-results")
     assert handler.failed_vismets == []
     assert handler.add({"anything": 1}) is None
@@ -414,25 +414,23 @@ def test_result_dirs_for_test(tmp_path, bt_handler):
     """Check that per-test result and profiling directories are built and removed."""
     handler = bt_handler()
     test = {"name": "amazon"}
-    assert handler.result_dir_for_test(test) == os.path.join(
-        handler.result_dir(), "amazon"
+    assert handler.result_dir_for_test(test) == str(
+        Path(handler.result_dir(), "amazon")
     )
 
     os.makedirs(handler.result_dir_for_test(test))
     profiling = handler.result_dir_for_test_profiling(test)
-    assert profiling == os.path.join(handler.result_dir(), "amazon", "profiling")
-    assert os.path.isdir(profiling)
+    assert profiling == str(Path(handler.result_dir(), "amazon", "profiling"))
+    assert Path(profiling).is_dir()
     assert handler.result_dir_for_test_profiling(test) == profiling
 
     removed = handler.remove_result_dir_for_test(test)
-    assert removed == os.path.join(handler.result_dir(), "amazon")
-    assert not os.path.exists(removed)
+    assert removed == str(Path(handler.result_dir(), "amazon"))
+    assert not Path(removed).exists()
     assert handler.remove_result_dir_for_test(test) == removed
 
     handler.use_existing_results(str(tmp_path / "old"))
-    assert handler.result_dir_for_test(test) == os.path.join(
-        str(tmp_path / "old"), "amazon"
-    )
+    assert handler.result_dir_for_test(test) == str(tmp_path / "old" / "amazon")
 
 
 def test_build_tags(bt_handler):
@@ -441,6 +439,20 @@ def test_build_tags(bt_handler):
     assert handler.build_tags() == []
     assert handler.build_tags(test={"interactive": True}) == ["interactive"]
     assert handler.build_tags(test={"interactive": False}) == []
+
+
+@pytest.mark.parametrize(
+    "profiler",
+    ["gecko_profile", "etw_profile", "samply_profile", "perf_profile", "simpleperf"],
+)
+def test_build_tags_profiling(bt_handler, profiler):
+    """Check that runs with a profiler enabled get the profiling tag."""
+    handler = bt_handler(**{profiler: True})
+    assert handler.build_tags() == ["profiling"]
+    assert handler.build_tags(test={"interactive": True}) == [
+        "interactive",
+        "profiling",
+    ]
 
 
 def test_extract_vmetrics(bt_handler):
@@ -505,11 +517,11 @@ def _make_artifacts(handler):
         "amazon/profiling/profile.json": "{}",
     }
     for rel, content in files.items():
-        path = os.path.join(root, *rel.split("/"))
-        os.makedirs(os.path.dirname(path), exist_ok=True)
+        path = Path(root, *rel.split("/"))
+        path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "w") as f:
             f.write(content)
-    os.makedirs(os.path.join(root, "amazon", "InteractiveRunner.html"))
+    Path(root, "amazon", "InteractiveRunner.html").mkdir(parents=True)
 
 
 def _tar_names(path):
@@ -877,7 +889,7 @@ def test_summarize_and_output_run_local_no_jobs(bt_handler, mock_bt_output):
     write_bt_json(handler, test, [make_raw_result(extras=[{"b": {"s": [1, 2]}}])])
 
     assert handler.summarize_and_output({"run_local": True}, [test], ["t"]) is True
-    assert not os.path.exists(os.path.join(handler.result_dir(), "jobs.json"))
+    assert not Path(handler.result_dir(), "jobs.json").exists()
     result = handler.results[0]
     assert result["type"] == "pageload"
     assert result["subtest_unit"] == "score"
@@ -1003,16 +1015,16 @@ def test_summarize_and_output_chimera(bt_handler, mock_bt_output, monkeypatch):
     monkeypatch.setattr(handler, "_validate_treeherder_data", lambda *a: True)
     test = make_test(page_cycles=2)
     path = write_bt_json(handler, test, _chimera_results())
-    test_dir = os.path.dirname(path)
-    video_dir = os.path.join(test_dir, "pages", "data", "video")
-    os.makedirs(video_dir)
+    test_dir = Path(path).parent
+    video_dir = test_dir / "pages" / "data" / "video"
+    video_dir.mkdir(parents=True)
     for name in ("1.mp4", "2.mp4"):
-        with open(os.path.join(video_dir, name), "w") as f:
+        with open(video_dir / name, "w") as f:
             f.write(name)
 
-    profiling_dir = os.path.join(test_dir, "profiling")
-    os.makedirs(profiling_dir)
-    with open(os.path.join(profiling_dir, "browsertime.json"), "w") as f:
+    profiling_dir = test_dir / "profiling"
+    profiling_dir.mkdir()
+    with open(profiling_dir / "browsertime.json", "w") as f:
         f.write("{broken")
 
     assert (
@@ -1020,9 +1032,9 @@ def test_summarize_and_output_chimera(bt_handler, mock_bt_output, monkeypatch):
         is True
     )
 
-    with open(Path(test_dir, "cold-browsertime.json")) as f:
+    with open(test_dir / "cold-browsertime.json") as f:
         cold = json.load(f)
-    with open(Path(test_dir, "warm-browsertime.json")) as f:
+    with open(test_dir / "warm-browsertime.json") as f:
         warm = json.load(f)
     assert cold[0]["files"]["video"] == [
         str(Path("pages", "cold", "data", "video", "1.mp4"))
@@ -1058,9 +1070,9 @@ def test_summarize_and_output_chimera_profiler_split(bt_handler, mock_bt_output)
     handler = bt_handler(chimera=True, cold=True, gecko_profile=True)
     test = make_test(page_cycles=2)
     path = write_bt_json(handler, test, _chimera_results())
-    profiling_dir = os.path.join(os.path.dirname(path), "profiling")
-    os.makedirs(profiling_dir)
-    with open(os.path.join(profiling_dir, "browsertime.json"), "w") as f:
+    profiling_dir = Path(path).parent / "profiling"
+    profiling_dir.mkdir()
+    with open(profiling_dir / "browsertime.json", "w") as f:
         json.dump(_chimera_results(), f)
 
     assert (
@@ -1083,8 +1095,9 @@ LABEL = "test-windows11-64-24h2-shippable/opt-browsertime-benchmark-firefox-sp3"
 @pytest.fixture
 def ci_env(monkeypatch):
     monkeypatch.setenv("RAPTOR_TASK_LABEL", LABEL)
+    monkeypatch.setenv("RAPTOR_TASK_PROJECT", "autoland")
     monkeypatch.setenv(
-        "GECKO_HEAD_REPOSITORY", "https://hg.mozilla.org/integration/autoland/"
+        "GECKO_HEAD_REPOSITORY", "https://github.com/mozilla-firefox/firefox"
     )
 
 
@@ -1117,6 +1130,21 @@ def test_detect_xtreme_regressions(ci_env, output, xtreme_regression):
     ]
 
 
+def test_detect_xtreme_regressions_without_task_project(
+    ci_env, monkeypatch, output, xtreme_regression
+):
+    monkeypatch.delenv("RAPTOR_TASK_PROJECT")
+    monkeypatch.setenv(
+        "GECKO_HEAD_REPOSITORY", "https://hg.mozilla.org/integration/autoland/"
+    )
+    handler = RaptorResultsHandler()
+    handler._detect_xtreme_regressions(output, 1)
+
+    xtreme_regression.assert_called_once_with(
+        "windows11-64-24h2-shippable", revision_repository="autoland"
+    )
+
+
 def test_detect_xtreme_regressions_outside_of_ci(
     monkeypatch, output, xtreme_regression
 ):
@@ -1131,7 +1159,7 @@ def test_detect_xtreme_regressions_outside_of_ci(
 def test_detect_xtreme_regressions_outside_of_autoland(
     ci_env, monkeypatch, output, xtreme_regression
 ):
-    monkeypatch.setenv("GECKO_HEAD_REPOSITORY", "https://hg.mozilla.org/try/")
+    monkeypatch.setenv("RAPTOR_TASK_PROJECT", "mozilla-central")
     handler = RaptorResultsHandler()
     handler._detect_xtreme_regressions(output, 1)
 

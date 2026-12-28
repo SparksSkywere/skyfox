@@ -198,6 +198,12 @@ bool GlobalObject::skipDeselectedConstructor(JSContext* cx, JSProtoKey key) {
       // exist. Safely skip, rather than crash in default case.
       return true;
 #endif
+    case JSProto_ComponentError:
+#ifdef ENABLE_WASM_COMPONENTS
+      return false;
+#else
+      return true;
+#endif
 
 #ifdef JS_HAS_INTL_API
     case JSProto_Intl:
@@ -309,6 +315,12 @@ bool GlobalObject::resolveConstructor(JSContext* cx,
   // Class spec must have a constructor defined.
   if (!clasp->specDefined()) {
     return true;
+  }
+
+  // Interrupt handlers must not add properties to globals in the interrupted
+  // compartment.
+  if (clasp->specShouldDefineConstructor()) {
+    MOZ_RELEASE_ASSERT(!global->compartment()->handlingInterrupt());
   }
 
   bool isObjectOrFunction = key == JSProto_Function || key == JSProto_Object;

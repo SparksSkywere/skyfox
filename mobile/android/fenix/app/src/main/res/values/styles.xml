@@ -48,7 +48,6 @@
 
         <item name="mozacProtectionsDashboardChipBackground" tools:ignore="UnusedResources">@color/protections_dashboard_chip_background</item>
         <item name="mozacProtectionsDashboardChipText" tools:ignore="UnusedResources">@color/protections_dashboard_chip_text</item>
-        <item name="mozacProtectionsDashboardProgressBar" tools:ignore="UnusedResources">@color/protections_dashboard_progress_bar</item>
         <item name="mozacProtectionsDashboardGradientStart" tools:ignore="UnusedResources">@color/protections_dashboard_gradient_start</item>
         <item name="mozacProtectionsDashboardGradientEnd" tools:ignore="UnusedResources">@color/protections_dashboard_gradient_end</item>
 
@@ -143,7 +142,6 @@
 
         <!-- Shared widget colors -->
         <item name="mozac_primary_text_color">@color/fx_mobile_on_surface</item>
-        <item name="mozac_caption_text_color">@color/fx_mobile_on_surface_variant</item>
         <item name="mozac_widget_favicon_background_color">@color/fx_mobile_layer_color_2</item>
         <item name="mozac_widget_favicon_border_color">@color/fx_mobile_outline_variant</item>
 
@@ -159,6 +157,8 @@
         <item name="mozac_ic_extensions_warning_fill_critical">?attr/colorError</item>
         <item name="mozac_ic_avatar_warning_bg_fill_critical">?attr/colorOnSurfaceVariant</item>
         <item name="mozac_ic_avatar_warning_fill_critical">?attr/colorError</item>
+        <item name="mozac_ic_avatar_warning_fill_warning">?attr/colorWarning</item>
+        <item name="mozac_ic_avatar_sync_fill_success">?attr/colorSuccess</item>
         <item name="mozac_ic_lock_slash_bg_fill_critical">?attr/colorOnSurfaceVariant</item>
         <item name="mozac_ic_lock_slash_fill_critical">?attr/colorError</item>
 
@@ -237,7 +237,6 @@
         <item name="android:colorControlNormal">@color/fx_mobile_oled_on_surface</item>
 
         <item name="mozac_primary_text_color">@color/fx_mobile_oled_on_surface</item>
-        <item name="mozac_caption_text_color">@color/fx_mobile_oled_on_surface_variant</item>
         <item name="mozac_widget_favicon_border_color">@color/fx_mobile_oled_outline_variant</item>
         <item name="mozac_ic_private_mode_circle_fill_icon_color">@color/fx_mobile_oled_on_surface</item>
 
@@ -383,7 +382,6 @@
 
         <item name="mozacProtectionsDashboardChipBackground" tools:ignore="UnusedResources">@color/protections_dashboard_chip_background_private</item>
         <item name="mozacProtectionsDashboardChipText" tools:ignore="UnusedResources">@color/protections_dashboard_chip_text_private</item>
-        <item name="mozacProtectionsDashboardProgressBar" tools:ignore="UnusedResources">@color/protections_dashboard_progress_bar_private</item>
         <item name="mozacProtectionsDashboardGradientStart" tools:ignore="UnusedResources">@color/protections_dashboard_gradient_start_private</item>
         <item name="mozacProtectionsDashboardGradientEnd" tools:ignore="UnusedResources">@color/protections_dashboard_gradient_end_private</item>
 
@@ -475,7 +473,6 @@
 
         <!-- Shared widget colors -->
         <item name="mozac_primary_text_color">@color/fx_mobile_private_on_surface</item>
-        <item name="mozac_caption_text_color">@color/fx_mobile_private_on_surface_variant</item>
         <item name="mozac_widget_favicon_background_color">@color/photonInk50</item>
         <item name="mozac_widget_favicon_border_color">@color/photonInk50</item>
 
@@ -491,6 +488,8 @@
         <item name="mozac_ic_extensions_warning_fill_critical">?attr/colorError</item>
         <item name="mozac_ic_avatar_warning_bg_fill_critical">?attr/colorOnSurfaceVariant</item>
         <item name="mozac_ic_avatar_warning_fill_critical">?attr/colorError</item>
+        <item name="mozac_ic_avatar_warning_fill_warning">?attr/colorWarning</item>
+        <item name="mozac_ic_avatar_sync_fill_success">?attr/colorSuccess</item>
         <item name="mozac_ic_lock_slash_bg_fill_critical">?attr/colorOnSurfaceVariant</item>
         <item name="mozac_ic_lock_slash_fill_critical">?attr/colorError</item>
 

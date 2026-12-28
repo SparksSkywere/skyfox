@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,7 +46,9 @@ import mozilla.components.compose.base.theme.Theme
 import mozilla.components.ui.icons.R as iconsR
 
 private val defaultCardElevation = 5.dp
-private val defaultCardContentPadding = 16.dp
+
+private val defaultCardContentPadding: Dp
+    @Composable @ReadOnlyComposable get() = AcornTheme.layout.space.static200
 
 /**
  * A card container for informative or error messages that can be expanded and collapsed.
@@ -159,7 +162,7 @@ fun InfoCardContainer(
 private fun InfoCardContainerPreview(@PreviewParameter(PreviewThemeProvider::class) theme: Theme) {
     AcornTheme(theme) {
         Surface {
-            Column(modifier = Modifier.padding(16.dp)) {
+            Column(modifier = Modifier.padding(AcornTheme.layout.space.static200)) {
                 var isExpanded by remember { mutableStateOf(true) }
 
                 InfoCardContainer(modifier = Modifier.fillMaxWidth()) {
@@ -169,7 +172,7 @@ private fun InfoCardContainerPreview(@PreviewParameter(PreviewThemeProvider::cla
                     )
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(AcornTheme.layout.space.static200))
 
                 ExpandableInfoCardContainer(
                     title = "Info Expandable Card",

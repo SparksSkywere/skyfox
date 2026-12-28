@@ -12,17 +12,13 @@ const SAMPLE_CONTENT = {
   previewTabs: [{ url: "https://a.example/" }, { url: "https://b.example/" }],
 };
 
-let win;
-
-add_setup(async function () {
-  win = await openSharedAIWindow();
-});
-
 describe("Resume card", () => {
   let doc;
 
-  beforeEach(async () => {
-    doc = (await openOnlyAIWindowTab(win)).ownerDocument;
+  const page = useSharedAIWindow();
+
+  beforeEach(() => {
+    doc = page.browser.contentDocument;
   });
 
   describe("rendering", () => {
@@ -379,14 +375,19 @@ function nextEventDetail(card, type) {
 }
 
 /**
+ * Opens the card's menu, again if a resize of the new window closed it before
+ * the test could use it.
+ *
  * @param {Element} card
  * @returns {Promise<Element>} The card's panel-list, once shown.
  */
 async function openMenu(card) {
   const panelList = card.shadowRoot.querySelector("panel-list");
-  const shown = BrowserTestUtils.waitForEvent(panelList, "shown");
-  card.shadowRoot.querySelector(".resume-card-menu-button").click();
-  await shown;
+  while (!panelList.open) {
+    const shown = BrowserTestUtils.waitForEvent(panelList, "shown");
+    card.shadowRoot.querySelector(".resume-card-menu-button").click();
+    await shown;
+  }
   return panelList;
 }
 

@@ -5,19 +5,24 @@
 package org.mozilla.fenix.home.store
 
 import androidx.compose.runtime.Composable
-import mozilla.components.service.nimbus.messaging.Message
+import mozilla.components.service.nimbus.messaging.MessageAction
 import org.mozilla.fenix.components.appstate.AppState
 import org.mozilla.fenix.compose.MessageCardState
-import org.mozilla.fenix.messaging.FenixMessageSurfaceId
+import org.mozilla.fenix.messaging.FenixMessageSurfaces
 import org.mozilla.fenix.termsofuse.store.PrivacyNoticeBannerState
 
 /**
  * State representing the text and formatting for a nimbus message card displayed on the homepage.
  *
  * @property cardState State of the message card.
- * @property message Message for callbacks.
+ * @property messageId ID of the message, for callbacks.
+ * @property action Action of the message card, for callbacks.
  */
-data class NimbusMessageState(val cardState: MessageCardState, val message: Message) {
+data class NimbusMessageState(
+    val cardState: MessageCardState,
+    val messageId: String,
+    val action: MessageAction,
+) {
 
     /** Companion object for building [NimbusMessageState]. */
     companion object {
@@ -37,14 +42,15 @@ data class NimbusMessageState(val cardState: MessageCardState, val message: Mess
             if (privacyNoticeBannerState.visible) {
                 return null
             }
-            return appState.messaging.messageToShow[FenixMessageSurfaceId.HOMESCREEN]?.let {
+            return appState.messaging.messageToShow(FenixMessageSurfaces.HOMESCREEN)?.let {
                 NimbusMessageState(
                     cardState =
                         MessageCardState.build(
-                            message = it,
+                            content = it.content,
                             wallpaperState = appState.wallpaperState,
                         ),
-                    message = it,
+                    messageId = it.id,
+                    action = it.content.messageAction,
                 )
             }
         }

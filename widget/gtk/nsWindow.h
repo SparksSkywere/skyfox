@@ -294,7 +294,7 @@ class nsWindow : public nsIWidget {
 
   mozilla::widget::IMContextWrapper* GetIMContext() const { return mIMContext; }
   already_AddRefed<nsIGtkIMETester> AttachGtkIMEEmulator(
-      nsIGtkIMContextEmulator* aEmulator) final;
+      nsIGtkIMContextEmulator* aEmulator, JSContext* aCx) final;
   void DetachGtkIMEEmulator(nsIGtkIMContextEmulator* aEmulator) final;
 
   bool DispatchCommandEvent(nsAtom* aCommand);
@@ -615,6 +615,8 @@ class nsWindow : public nsIWidget {
                       bool aAlwaysRollup);
   void RollupAllMenus() { CheckForRollup(0, 0, false, true); }
   void CheckForRollupDuringGrab() { RollupAllMenus(); }
+  // Rolls up the open popups if this window is one of them or their window.
+  void RollupOurPopups();
 
   bool GetDragInfo(mozilla::WidgetMouseEvent* aMouseEvent, GdkWindow** aWindow,
                    gint* aButton, gint* aRootX, gint* aRootY);
@@ -762,7 +764,6 @@ class nsWindow : public nsIWidget {
   // true if this is a drag and drop feedback popup
   bool mIsDragPopup : 1;
   bool mCompositedScreen : 1;
-  bool mIsAccelerated : 1;
   bool mIsAlert : 1;
   bool mWindowShouldStartDragging : 1;
   bool mHasMappedToplevel : 1;
@@ -828,6 +829,8 @@ class nsWindow : public nsIWidget {
 
   void CreateCompositor(int aWidth, int aHeight) override;
   void DestroyCompositor() override;
+  void NotifyCompositorSessionLost(
+      mozilla::layers::CompositorSession* aSession) override;
 #ifdef MOZ_WAYLAND
   void CloseNativeLayerRootRemoteWaylandParent();
 #endif

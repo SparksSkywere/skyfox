@@ -53,6 +53,7 @@
 #define TOUCH_INJECT_MAX_POINTS 256
 
 // forward declarations
+struct JSContext;
 class nsIBidiKeyboard;
 class nsIRollupListener;
 class nsIContent;
@@ -1566,6 +1567,13 @@ class nsIWidget : public nsSupportsWeakReference {
   virtual bool AsyncPanZoomEnabled() const;
 
   /**
+   * Whether a touch that starts at aPoint should start a drag right away,
+   * because the element there or one of its ancestors has the
+   * touchdownstartsdrag attribute.
+   */
+  bool TouchDownStartsDragAt(const LayoutDeviceIntPoint& aPoint);
+
+  /**
    */
   virtual void SwipeFinished();
 
@@ -1856,6 +1864,18 @@ class nsIWidget : public nsSupportsWeakReference {
       LayoutDeviceIntPoint aPoint, uint32_t aModifierFlags) {
     MOZ_CRASH(
         "SynthesizeNativeTouchpadDoubleTap not implemented on this platform");
+    return NS_ERROR_UNEXPECTED;
+  }
+
+  /*
+   * See nsIDOMWindowUtils.sendNativeTouchpadPressureStage().
+   */
+  virtual nsresult SynthesizeNativeTouchpadPressureStage(
+      LayoutDeviceIntPoint aPoint, int32_t aStage,
+      nsISynthesizedEventCallback* aCallback) {
+    MOZ_CRASH(
+        "SynthesizeNativeTouchpadPressureStage not implemented on this "
+        "platform");
     return NS_ERROR_UNEXPECTED;
   }
 
@@ -2178,7 +2198,7 @@ class nsIWidget : public nsSupportsWeakReference {
   const IMENotificationRequests& IMENotificationRequestsRef();
 
   virtual already_AddRefed<nsIGtkIMETester> AttachGtkIMEEmulator(
-      nsIGtkIMContextEmulator* aEmulator) {
+      nsIGtkIMContextEmulator* aEmulator, JSContext* aCx) {
     MOZ_ASSERT_UNREACHABLE("Only supported on GTK nsWindow.");
     return nullptr;
   }

@@ -9,17 +9,16 @@ import io.gitlab.arturbosch.detekt.api.Config
 import io.gitlab.arturbosch.detekt.api.Debt
 import io.gitlab.arturbosch.detekt.api.Entity
 import io.gitlab.arturbosch.detekt.api.Issue
+import io.gitlab.arturbosch.detekt.api.Location
 import io.gitlab.arturbosch.detekt.api.Rule
 import io.gitlab.arturbosch.detekt.api.Severity
-import org.jetbrains.kotlin.psi.KtImportDirective
-import org.jetbrains.kotlin.psi.KtValueArgument
-import org.jetbrains.kotlin.psi.KtValueArgumentList
+import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtConstantExpression
+import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.psiUtil.getParentOfType
 
 /** Verifies that padding uses Acorn design system spacing tokens. */
 class AcornPaddingRule(config: Config = Config.empty) : Rule(config) {
-    private val namedParameterRegex = "^[a-zA-Z0-9]+ =".toRegex()
-    private val dpRegex = ".[d,D]p$".toRegex()
     override val issue: Issue
         get() =
             Issue(
@@ -33,37 +32,34 @@ class AcornPaddingRule(config: Config = Config.empty) : Rule(config) {
         get() =
             valueOrDefault(
                 "allowedValues",
-                listOf("0", "0f", "1", "1f", "2", "2f"),
+                defaultAllowedDpValues,
             )
 
-    /**
-     * Look for arguments for padding() or PaddingValues(), but exclude padding it recursively calls PaddingValues to
-     * avoid duplicate reports.
-     */
-    private fun KtValueArgument.isPaddingArgument(): Boolean {
-        return (this.parent.parent.firstChild.text == "padding" && !this.text.contains("PaddingValues")) ||
-            this.parent.parent.firstChild.text == "PaddingValues"
-    }
+    private val paddingFunctions = setOf("padding", "PaddingValues")
 
-    override fun visitValueArgumentList(list: KtValueArgumentList) {
-        super.visitValueArgumentList(list)
-        // Skip import statements
-        if (list.getParentOfType<KtImportDirective>(false) != null) return
+    override fun visitDotQualifiedExpression(expression: KtDotQualifiedExpression) {
+        super.visitDotQualifiedExpression(expression)
 
-        // Find a hardcoded Dp padding argument
-        list.arguments
-            .filter { it.text.contains(".Dp", ignoreCase = true) }
-            .forEach {
-                val value = it.text.replaceFirst(namedParameterRegex, "").replaceFirst(dpRegex, "").trim()
-                if (it.isPaddingArgument() && value !in allowedValues) {
-                    report(
-                        CodeSmell(
-                            issue = issue,
-                            entity = Entity.Companion.from(list),
-                            message = "Hardcoded padding '$value.dp' detected",
-                        )
-                    )
-                }
-            }
+        val receiver = expression.receiverExpression as? KtConstantExpression ?: return
+        if (!expression.selectorExpression?.text.equals("dp", ignoreCase = true)) {
+            return
+        }
+
+        val enclosingCall = expression.getParentOfType<KtCallExpression>(true) ?: return
+        if (enclosingCall.calleeExpression?.text !in paddingFunctions) {
+            return
+        }
+
+        val argumentList = enclosingCall.valueArgumentList ?: return
+        val value = receiver.text
+        if (value !in allowedValues) {
+            report(
+                CodeSmell(
+                    issue = issue,
+                    entity = Entity.Companion.from(argumentList, Location.from(expression)),
+                    message = "Hardcoded padding '$value.dp' detected",
+                )
+            )
+        }
     }
 }

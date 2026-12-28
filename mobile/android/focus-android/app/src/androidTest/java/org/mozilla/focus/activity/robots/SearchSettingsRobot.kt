@@ -4,147 +4,167 @@
 
 package org.mozilla.focus.activity.robots
 
-import androidx.test.espresso.Espresso
-import androidx.test.espresso.Espresso.onView
-import androidx.test.espresso.action.ViewActions.click
-import androidx.test.espresso.action.ViewActions.typeText
-import androidx.test.espresso.assertion.ViewAssertions.matches
-import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
-import androidx.test.espresso.matcher.ViewMatchers.withId
-import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.uiautomator.UiObject
 import androidx.test.uiautomator.UiScrollable
 import androidx.test.uiautomator.UiSelector
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.mozilla.focus.R
+import org.mozilla.focus.autocomplete.AutocompleteAddTestTags
+import org.mozilla.focus.autocomplete.AutocompleteListTestTags
+import org.mozilla.focus.autocomplete.AutocompleteSettingsTestTags
 import org.mozilla.focus.helpers.TestHelper.getStringResource
-import org.mozilla.focus.helpers.TestHelper.getTargetContext
 import org.mozilla.focus.helpers.TestHelper.mDevice
-import org.mozilla.focus.helpers.TestHelper.packageName
 import org.mozilla.focus.helpers.TestHelper.waitingTime
+import org.mozilla.focus.settings.InstalledSearchEnginesTestTags
+import org.mozilla.focus.settings.SearchSettingsTestTags
 
 class SearchSettingsRobot {
 
     fun verifySearchSettingsItems() {
-        assertTrue(searchEngineSubMenu.exists())
-        assertTrue(searchEngineDefaultOption.exists())
-        assertTrue(searchSuggestionsHeading.exists())
-        assertTrue(searchSuggestionDescription.exists())
+        assertTrue("Default search engine not shown", searchEngineDefaultOption().waitForExists(waitingTime))
+        searchSuggestionDescription()
         verifySearchSuggestionsSwitchState()
-        assertTrue(searchSuggestionLearnMoreLink.exists())
-        assertTrue(urlAutocompleteSubMenu.exists())
-        assertTrue(urlAutocompleteDefaultOption.exists())
+        assertTrue(
+            "Search suggestions Learn more link not shown",
+            searchSuggestionLearnMoreLink().waitForExists(waitingTime),
+        )
+        assertTrue("URL autocomplete state not shown", urlAutocompleteDefaultOption().waitForExists(waitingTime))
     }
 
     fun openSearchEngineSubMenu() {
-        searchEngineSubMenu.waitForExists(waitingTime)
-        searchEngineSubMenu.click()
+        searchEngineSubMenu().click()
     }
 
     fun selectSearchEngine(engineName: String) {
-        searchEngineList.waitForExists(waitingTime)
-        searchEngineList.getChild(UiSelector().text(engineName)).click()
+        val list = searchEngineList()
+        assertTrue("Search engine list not found", list.waitForExists(waitingTime))
+        list.getChildByText(UiSelector().resourceId(InstalledSearchEnginesTestTags.ENGINE_ROW), engineName).click()
     }
 
     fun clickSearchSuggestionsSwitch() {
-        searchSuggestionsSwitch.waitForExists(waitingTime)
-        searchSuggestionsSwitch.click()
+        searchSuggestionsSwitch().click()
     }
 
     fun verifySearchSuggestionsSwitchState(enabled: Boolean = false) {
         if (enabled) {
-            assertTrue(searchSuggestionsSwitch.isChecked)
+            assertTrue(searchSuggestionsSwitch().isChecked)
         } else {
-            assertFalse(searchSuggestionsSwitch.isChecked)
+            assertFalse(searchSuggestionsSwitch().isChecked)
         }
     }
 
     fun openUrlAutocompleteSubMenu() {
-        urlAutocompleteSubMenu.waitForExists(waitingTime)
-        urlAutocompleteSubMenu.click()
+        urlAutocompleteSubMenu().click()
     }
 
     fun openManageSitesSubMenu() {
-        manageSitesSubMenu.check(matches(isDisplayed()))
-        manageSitesSubMenu.perform(click())
+        manageSitesSubMenu().click()
     }
 
     fun openAddCustomUrlDialog() {
-        addCustomUrlButton.check(matches(isDisplayed()))
-        addCustomUrlButton.perform(click())
+        assertTrue("Add custom URL button not shown", addCustomUrlButton().waitForExists(waitingTime))
+        addCustomUrlButton().click()
     }
 
     fun enterCustomUrl(url: String) {
-        customUrlText.check(matches(isDisplayed()))
-        customUrlText.perform(typeText(url))
+        assertTrue("Custom URL field not shown", customUrlField().waitForExists(waitingTime))
+        customUrlField().setText(url)
     }
 
-    fun saveCustomUrl() = saveButton.perform(click())
+    fun saveCustomUrl() {
+        assertTrue("Save button not shown", saveButton().waitForExists(waitingTime))
+        saveButton().click()
+    }
 
     fun verifySavedCustomURL(url: String) {
-        customUrlText.check(matches(withText(url)))
+        composeRow(AutocompleteListTestTags.ROW, url)
     }
 
     fun removeCustomUrl() {
-        Espresso.openActionBarOverflowOrOptionsMenu(getTargetContext)
-        onView(withText(R.string.preference_autocomplete_menu_remove)).perform(click())
-        customUrlText.perform(click())
-        onView(withId(R.id.remove)).perform(click())
+        assertTrue("Remove custom URL button not shown", removeCustomUrlButton().waitForExists(waitingTime))
+        removeCustomUrlButton().click()
+        assertTrue("Custom URL not removed", removeCustomUrlButton().waitUntilGone(waitingTime))
     }
 
     fun verifyCustomUrlDialogNotClosed() {
-        saveButton.check(matches(isDisplayed()))
+        assertTrue("Add custom URL screen was closed", saveButton().waitForExists(waitingTime))
     }
 
     fun toggleCustomAutocomplete() {
-        onView(withText(R.string.preference_switch_autocomplete_user_list)).perform(click())
+        customAutocompleteSwitch().click()
     }
 
     fun toggleTopSitesAutocomplete() {
-        onView(withText(R.string.preference_switch_autocomplete_topsites)).perform(click())
+        topSitesAutocompleteSwitch().click()
     }
 
     class Transition
 }
 
-private val searchEngineSubMenu =
-    UiScrollable(UiSelector().resourceId("$packageName:id/recycler_view"))
-        .getChild(UiSelector().text(getStringResource(R.string.preference_search_engine_label)))
+private fun searchEngineSubMenu() =
+    composeRow(SearchSettingsTestTags.SEARCH_ENGINE, getStringResource(R.string.preference_search_engine_label))
 
-private val searchEngineDefaultOption = mDevice.findObject(UiSelector().textContains("Google"))
+private fun searchEngineDefaultOption() = searchEngineSubMenu().getChild(UiSelector().textContains("Google"))
 
-private val searchEngineList =
-    UiScrollable(UiSelector().resourceId("$packageName:id/search_engine_group").enabled(true))
+private fun searchEngineList() = UiScrollable(UiSelector().resourceId(InstalledSearchEnginesTestTags.LIST))
 
-private val searchSuggestionsHeading: UiObject =
-    mDevice.findObject(UiSelector().textContains(getStringResource(R.string.preference_show_search_suggestions)))
-
-private val searchSuggestionDescription: UiObject =
-    mDevice.findObject(
-        UiSelector().textContains(getStringResource(R.string.preference_show_search_suggestions_summary))
+private fun searchSuggestionsHeading() =
+    composeRow(
+        SearchSettingsTestTags.SEARCH_SUGGESTIONS,
+        getStringResource(R.string.preference_show_search_suggestions),
     )
 
-private val searchSuggestionLearnMoreLink: UiObject =
-    mDevice.findObject(UiSelector().resourceId("$packageName:id/link"))
+private fun searchSuggestionDescription() =
+    composeRow(
+        SearchSettingsTestTags.SEARCH_SUGGESTIONS,
+        getStringResource(R.string.preference_show_search_suggestions_summary),
+    )
 
-private val searchSuggestionsSwitch: UiObject = mDevice.findObject(UiSelector().resourceId("android:id/switch_widget"))
+private fun searchSuggestionLearnMoreLink(): UiObject =
+    mDevice.findObject(UiSelector().resourceId(SearchSettingsTestTags.SEARCH_SUGGESTIONS_LEARN_MORE))
 
-private val urlAutocompleteSubMenu =
-    UiScrollable(UiSelector().resourceId("$packageName:id/recycler_view"))
-        .getChildByText(
-            UiSelector().text(getStringResource(R.string.preference_subitem_autocomplete)),
-            getStringResource(R.string.preference_subitem_autocomplete),
-            true,
-        )
+private fun searchSuggestionsSwitch() = searchSuggestionsHeading()
 
-private val urlAutocompleteDefaultOption =
-    mDevice.findObject(UiSelector().textContains(getStringResource(R.string.preference_state_on)))
+private fun urlAutocompleteSubMenu() =
+    composeRow(SearchSettingsTestTags.URL_AUTOCOMPLETE, getStringResource(R.string.preference_subitem_autocomplete))
 
-private val manageSitesSubMenu = onView(withText(R.string.preference_autocomplete_subitem_manage_sites))
+private fun urlAutocompleteDefaultOption() =
+    urlAutocompleteSubMenu().getChild(UiSelector().textContains(getStringResource(R.string.preference_state_on)))
 
-private val addCustomUrlButton = onView(withText(R.string.preference_autocomplete_action_add))
+private fun topSitesAutocompleteSwitch() =
+    composeRow(
+        AutocompleteSettingsTestTags.TOP_SITES,
+        getStringResource(R.string.preference_switch_autocomplete_topsites),
+    )
 
-private val customUrlText = onView(withId(R.id.domainView))
+private fun customAutocompleteSwitch() =
+    composeRow(
+        AutocompleteSettingsTestTags.CUSTOM_SITES,
+        getStringResource(R.string.preference_switch_autocomplete_user_list),
+    )
 
-private val saveButton = onView(withId(R.id.save))
+private fun manageSitesSubMenu() =
+    composeRow(
+        AutocompleteSettingsTestTags.MANAGE_SITES,
+        getStringResource(R.string.preference_autocomplete_subitem_manage_sites),
+    )
+
+/** Finds a Compose settings row by its test tag and checks that it shows [text]. */
+private fun composeRow(testTag: String, text: String): UiObject {
+    val row = mDevice.findObject(UiSelector().resourceId(testTag))
+    assertTrue("Row '$testTag' not found", row.waitForExists(waitingTime))
+    assertTrue(
+        "Row '$testTag' does not show '$text'",
+        row.getChild(UiSelector().textContains(text)).waitForExists(waitingTime),
+    )
+    return row
+}
+
+private fun addCustomUrlButton() = mDevice.findObject(UiSelector().resourceId(AutocompleteListTestTags.ADD))
+
+private fun removeCustomUrlButton() = mDevice.findObject(UiSelector().resourceId(AutocompleteListTestTags.REMOVE))
+
+private fun customUrlField() = mDevice.findObject(UiSelector().resourceId(AutocompleteAddTestTags.DOMAIN))
+
+private fun saveButton() = mDevice.findObject(UiSelector().resourceId(AutocompleteAddTestTags.SAVE))

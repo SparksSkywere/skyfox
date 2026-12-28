@@ -4,19 +4,7 @@
 
 "use strict";
 
-const LABEL_STORAGE_GRANTED = 0;
-const LABEL_STORAGE_ACCESS_API = 1;
-const LABEL_OPENER_AFTER_UI = 2;
-const LABEL_OPENER = 3;
-const LABEL_REDIRECT = 4;
-const LABEL_REDIRECT_TRACKER = 5;
-const LABEL_NAVIGATION = 6;
-const LABEL_CT_OFFSET = 7;
-
 function clearTelemetry() {
-  // STORAGE_ACCESS_GRANTED_COUNT is still a Legacy Telemetry probe, see
-  // bug 2061972, so its snapshot still needs clearing here.
-  Services.telemetry.getSnapshotForHistograms("main", true /* clear */);
   Services.fog.testResetFOG();
 }
 
@@ -42,7 +30,6 @@ function getExpectedExpiredDaysFromPref(pref) {
 }
 
 async function testTelemetry(
-  aProbeInParent,
   aExpectedCnt,
   aExpectedCntTracker,
   aLabel,
@@ -56,53 +43,40 @@ async function testTelemetry(
   );
   cbts.observe(null, "idle-daily", null);
 
-  let storageAccessGrantedHistogram;
+  let storageAccessGrantedValue;
 
   // Wait until the telemetry probe appears.
-  await TestUtils.waitForCondition(() => {
-    let histograms;
-    if (aProbeInParent) {
-      histograms = Services.telemetry.getSnapshotForHistograms(
-        "main",
-        false /* clear */
-      ).parent;
-    } else {
-      histograms = Services.telemetry.getSnapshotForHistograms(
-        "main",
-        false /* clear */
-      ).content;
-    }
-    storageAccessGrantedHistogram = histograms.STORAGE_ACCESS_GRANTED_COUNT;
+  await TestUtils.waitForCondition(async () => {
+    await Services.fog.testFlushAllChildren();
+
+    storageAccessGrantedValue =
+      Glean.contentblocking.storageAccessGrantedCount.testGetValue();
+
     return (
-      !!storageAccessGrantedHistogram &&
-      storageAccessGrantedHistogram.values[LABEL_STORAGE_GRANTED] ==
-        aExpectedCnt &&
-      storageAccessGrantedHistogram.values[
-        LABEL_STORAGE_GRANTED + LABEL_CT_OFFSET
-      ] == aExpectedCntTracker
+      !!storageAccessGrantedValue &&
+      storageAccessGrantedValue.StorageGranted == aExpectedCnt &&
+      storageAccessGrantedValue.StorageGranted_CT == aExpectedCntTracker
     );
   });
 
   is(
-    storageAccessGrantedHistogram.values[LABEL_STORAGE_GRANTED],
+    storageAccessGrantedValue.StorageGranted,
     aExpectedCnt,
     "There should be expected storage access granted count in telemetry."
   );
   is(
-    storageAccessGrantedHistogram.values[aLabel],
+    storageAccessGrantedValue[aLabel],
     1,
     "There should be one reason count in telemetry."
   );
 
   is(
-    storageAccessGrantedHistogram.values[
-      LABEL_STORAGE_GRANTED + LABEL_CT_OFFSET
-    ],
+    storageAccessGrantedValue.StorageGranted_CT,
     aExpectedCntTracker,
     "There should be expected storage access granted count in telemetry."
   );
   is(
-    storageAccessGrantedHistogram.values[aLabel + LABEL_CT_OFFSET],
+    storageAccessGrantedValue[aLabel + "_CT"],
     1,
     "There should be one reason count in telemetry."
   );
@@ -132,12 +106,11 @@ add_setup(async function () {
         "privacy.restrict3rdpartystorage.userInteractionRequiredForHosts",
         "tracking.example.com,tracking.example.org",
       ],
-      ["toolkit.telemetry.ipcBatchTimeout", 0],
       // Explicity set the expiration time to 29 days to avoid an intermittent
       // issue that we could get 30 days of expiration time if we test the
       // telemetry too soon.
       ["privacy.restrict3rdpartystorage.expiration", 2591999],
-      ["privacy.restrict3rdpartystorage.expiration_redirect", 2591999],
+      ["privacy.restrict3rdpartystorage.expiration_visited", 2591999],
       // Enable SA heuristics for trackers because the test depends on it.
       [
         "privacy.restrict3rdpartystorage.heuristic.exclude_third_party_trackers",
@@ -230,93 +203,7 @@ add_task(async function testTelemetryForStorageAccessAPI() {
 
   // The storage access permission will be expired in 29 days, so the expected
   // index in the telemetry probe would be 29.
-  await testTelemetry(
-    false,
-    1,
-    1,
-    LABEL_STORAGE_ACCESS_API,
-    expectedExpiredDays
-  );
-  await cleanup();
-});
-
-add_task(async function testTelemetryForWindowOpenHeuristic() {
-  info("Starting testing if window open heuristic send telemetry probe ...");
-
-  // First, clear all permissions.
-  Services.perms.removeAll();
-
-  info("Creating a new tab");
-  let tab = await BrowserTestUtils.openNewForegroundTab(
-    gBrowser,
-    TEST_TOP_PAGE
-  );
-  let browser = gBrowser.getBrowserForTab(tab);
-
-  info("Loading the tracking iframe and trigger the heuristic");
-  await SpecialPowers.spawn(
-    browser,
-    [
-      {
-        page: TEST_3RD_PARTY_PAGE_WO,
-      },
-    ],
-    async obj => {
-      let msg = {};
-      msg.blockingCallback = (async _ => {
-        /* import-globals-from storageAccessAPIHelpers.js */
-        await noStorageAccessInitially();
-      }).toString();
-
-      msg.nonBlockingCallback = (async _ => {
-        /* import-globals-from storageAccessAPIHelpers.js */
-        await hasStorageAccessInitially();
-      }).toString();
-
-      info("Checking if storage access is denied");
-      await new content.Promise(resolve => {
-        let ifr = content.document.createElement("iframe");
-        ifr.onload = function () {
-          info("Sending code to the 3rd party content");
-          ifr.contentWindow.postMessage(msg, "*");
-        };
-
-        content.addEventListener("message", function msg(event) {
-          if (event.data.type == "finish") {
-            content.removeEventListener("message", msg);
-            resolve();
-            return;
-          }
-
-          if (event.data.type == "ok") {
-            ok(event.data.what, event.data.msg);
-            return;
-          }
-
-          if (event.data.type == "info") {
-            info(event.data.msg);
-            return;
-          }
-
-          ok(false, "Unknown message");
-        });
-
-        ifr.src = obj.page;
-        content.document.body.appendChild(ifr);
-      });
-    }
-  );
-
-  info("Removing the tab");
-  BrowserTestUtils.removeTab(tab);
-
-  let expectedExpiredDays = getExpectedExpiredDaysFromPref(
-    "privacy.restrict3rdpartystorage.expiration"
-  );
-
-  // The storage access permission will be expired in 29 days, so the expected
-  // index in the telemetry probe would be 29.
-  await testTelemetry(false, 1, 1, LABEL_OPENER, expectedExpiredDays);
+  await testTelemetry(1, 1, "StorageAccessAPI", expectedExpiredDays);
   await cleanup();
 });
 
@@ -399,6 +286,18 @@ add_task(async function testTelemetryForUserInteractionHeuristic() {
     }
   );
 
+  // The heuristic grants the storage access asynchronously, so wait for the
+  // permission before closing the tab.
+  await TestUtils.waitForCondition(
+    () =>
+      SpecialPowers.testPermission(
+        `3rdPartyStorage^${TEST_3RD_PARTY_DOMAIN.slice(0, -1)}`,
+        Services.perms.ALLOW_ACTION,
+        TEST_DOMAIN
+      ),
+    "The storage access permission should be granted"
+  );
+
   info("Removing the tab");
   BrowserTestUtils.removeTab(tab);
 
@@ -408,10 +307,7 @@ add_task(async function testTelemetryForUserInteractionHeuristic() {
 
   // The storage access permission will be expired in 29 days, so the expected
   // index in the telemetry probe would be 29.
-  //
-  // Note that the expected count here is 2. It's because the opener heuristic
-  // will also be triggered when triggered UserInteraction Heuristic.
-  await testTelemetry(false, 2, 2, LABEL_OPENER_AFTER_UI, expectedExpiredDays);
+  await testTelemetry(1, 1, "OpenerAfterUI", expectedExpiredDays);
   await cleanup();
 });
 
@@ -422,13 +318,10 @@ add_task(async function testTelemetryForNavigationHeuristic() {
 
   await SpecialPowers.pushPrefEnv({
     set: [
-      ["privacy.restrict3rdpartystorage.heuristic.recently_visited", false],
       [
         "privacy.restrict3rdpartystorage.heuristic.opened_window_after_interaction",
         false,
       ],
-      ["privacy.restrict3rdpartystorage.heuristic.window_open", false],
-      ["privacy.restrict3rdpartystorage.heuristic.redirect", false],
       ["privacy.restrict3rdpartystorage.heuristic.navigation", true],
     ],
   });
@@ -472,72 +365,12 @@ add_task(async function testTelemetryForNavigationHeuristic() {
   info("Removing the tab");
   BrowserTestUtils.removeTab(tab);
 
-  let expectedExpiredDaysRedirect = getExpectedExpiredDaysFromPref(
-    "privacy.restrict3rdpartystorage.expiration_redirect"
+  let expectedExpiredDays = getExpectedExpiredDaysFromPref(
+    "privacy.restrict3rdpartystorage.expiration_visited"
   );
 
-  // We would only grant the storage permission for 29 days for the redirect
-  // heuristic, so the expected index in the telemetry probe would be 29.
-  await testTelemetry(
-    true,
-    1,
-    1,
-    LABEL_NAVIGATION,
-    expectedExpiredDaysRedirect
-  );
-  await cleanup();
-});
-
-add_task(async function testTelemetryForRedirectHeuristic() {
-  info("Starting testing if redirect heuristic send telemetry probe ...");
-
-  const TEST_TRACKING_PAGE = TEST_3RD_PARTY_DOMAIN + TEST_PATH + "page.html";
-  const TEST_REDIRECT_PAGE =
-    TEST_3RD_PARTY_DOMAIN + TEST_PATH + "redirect.sjs?" + TEST_TOP_PAGE_HTTPS;
-
-  // Perform per test setup
-  await SpecialPowers.pushPrefEnv({
-    set: [["privacy.restrict3rdpartystorage.heuristic.redirect", true]],
-  });
-
-  // First, clear all permissions.
-  Services.perms.removeAll();
-
-  info("Creating a new tab");
-  let tab = await BrowserTestUtils.openNewForegroundTab(
-    gBrowser,
-    TEST_TRACKING_PAGE
-  );
-  let browser = gBrowser.getBrowserForTab(tab);
-
-  info("Loading the tracking page and trigger the redirect.");
-  SpecialPowers.spawn(browser, [TEST_REDIRECT_PAGE], async url => {
-    content.document.userInteractionForTesting();
-
-    let link = content.document.createElement("a");
-    link.appendChild(content.document.createTextNode("click me!"));
-    link.href = url;
-    content.document.body.appendChild(link);
-    link.click();
-  });
-
-  await BrowserTestUtils.browserLoaded(browser, false, TEST_TOP_PAGE_HTTPS);
-
-  info("Removing the tab");
-  BrowserTestUtils.removeTab(tab);
-
-  let expectedExpiredDaysRedirect = getExpectedExpiredDaysFromPref(
-    "privacy.restrict3rdpartystorage.expiration_redirect"
-  );
-  // We would only grant the storage permission for 29 days for the redirect
-  // heuristic, so the expected index in the telemetry probe would be 29.
-
-  await testTelemetry(
-    true,
-    1,
-    1,
-    LABEL_REDIRECT_TRACKER,
-    expectedExpiredDaysRedirect
-  );
+  // The storage access permission will be expired in 29 days, so the expected
+  // index in the telemetry probe would be 29.
+  await testTelemetry(1, 1, "Navigation", expectedExpiredDays);
   await cleanup();
 });

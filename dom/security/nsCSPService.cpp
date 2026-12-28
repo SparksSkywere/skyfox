@@ -93,9 +93,7 @@ static bool SubjectToCSP(nsILoadInfo* aLoadInfo, nsIURI* aURI,
             "resource://content-accessible/TopLevelVideoDocument.js")) {
       return false;
     }
-    if (!isImgOrStyleOrDTD) {
-      return true;
-    }
+    return !isImgOrStyleOrDTD;
   }
   if (aURI->SchemeIs("chrome")) {
     nsAutoCString uriSpec;
@@ -105,18 +103,18 @@ static bool SubjectToCSP(nsILoadInfo* aLoadInfo, nsIURI* aURI,
         nsContentUtils::IsPDFJS(aLoadInfo->GetLoadingPrincipal())) {
       return false;
     }
-    if (!isImgOrStyleOrDTD) {
-      return true;
-    }
+    return !isImgOrStyleOrDTD;
   }
   if (aURI->SchemeIs("moz-icon") || aURI->SchemeIs("moz-src")) {
     return true;
   }
-  bool match;
-  nsresult rv = NS_URIChainHasFlags(
-      aURI, nsIProtocolHandler::URI_IS_LOCAL_RESOURCE, &match);
-  if (NS_SUCCEEDED(rv) && match) {
-    return false;
+  if (StaticPrefs::security_csp_exempt_local_resources()) {
+    bool match;
+    nsresult rv = NS_URIChainHasFlags(
+        aURI, nsIProtocolHandler::URI_IS_LOCAL_RESOURCE, &match);
+    if (NS_SUCCEEDED(rv) && match) {
+      return false;
+    }
   }
   // all other protocols are subject To CSP.
   return true;

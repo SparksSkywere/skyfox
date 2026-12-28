@@ -5,6 +5,7 @@
 package mozilla.components.support.ktx.android.content
 
 import android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.Application
@@ -26,6 +27,7 @@ import android.hardware.camera2.CameraManager
 import android.net.Uri
 import android.os.Build
 import android.service.chooser.ChooserAction
+import android.view.accessibility.AccessibilityManager
 import androidx.core.content.FileProvider
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
@@ -382,11 +384,27 @@ class ContextTest {
     }
 
     @Test
+    // Checks pixelSizeFor against the call it replaces.
+    @SuppressLint("Resources.GetDimensionPixelSizeInsteadOfPixelSizeFor")
     fun `pixelSizeFor returns the same as getDimensionPixelSize`() {
         assertEquals(
             testContext.resources.getDimensionPixelSize(android.R.dimen.app_icon_size),
             testContext.pixelSizeFor(android.R.dimen.app_icon_size),
         )
+    }
+
+    @Test
+    fun `screen reader enabled`() {
+        shadowOf(testContext.getSystemService<AccessibilityManager>()).setTouchExplorationEnabled(true)
+
+        assertTrue(testContext.isScreenReaderEnabled)
+    }
+
+    @Test
+    fun `screen reader disabled`() {
+        shadowOf(testContext.getSystemService<AccessibilityManager>()).setTouchExplorationEnabled(false)
+
+        assertFalse(testContext.isScreenReaderEnabled)
     }
 }
 

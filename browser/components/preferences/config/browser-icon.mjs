@@ -5,6 +5,7 @@
 import { Preferences } from "chrome://global/content/preferences/Preferences.mjs";
 import { SettingGroupManager } from "chrome://browser/content/preferences/config/SettingGroupManager.mjs";
 import { DefaultBrowserHelper } from "chrome://browser/content/preferences/DefaultBrowserHelper.mjs";
+import { DEFAULT_BROWSER_SETTING_ID } from "chrome://browser/content/preferences/settings/default-browser-state.mjs";
 
 const { XPCOMUtils } = ChromeUtils.importESModule(
   "resource://gre/modules/XPCOMUtils.sys.mjs"
@@ -40,7 +41,8 @@ const PREF_ICON_ID = "browser.shell.customIcon.id";
 // The default-browser and taskbar-pin state, resolved asynchronously. The Bonus
 // icons are unlocked only when both are true; until then they stay disabled and
 // the header promo offers a button for each missing action.
-let gIsDefault = false;
+/** @type {boolean | null} */
+let gIsDefault = null;
 let gIsPinned = false;
 let gIconsUnlocked = false;
 
@@ -49,19 +51,17 @@ let gIconsUnlocked = false;
 // together when the asynchronous check resolves.
 const gUnlockListeners = new Set();
 
-// Unsubscribe handle for the shared DefaultBrowserHelper poll, held while any
-// dependent element is alive so a single subscription is shared.
-let gPollUnsubscribe = null;
+const defaultBrowserSetting = Preferences.getSetting(
+  DEFAULT_BROWSER_SETTING_ID
+);
 
 /**
  * Recompute the default-browser / taskbar-pin state and, if anything changed,
  * notify every dependent element to re-render.
  */
 async function refreshUnlockState() {
-  let isDefault = false;
-  let isPinned = false;
+  let isPinned;
   try {
-    isDefault = DefaultBrowserHelper.isBrowserDefault;
     // Reach the shell service through getShellService() (rather than the raw
     // XPCOM component) so tests can substitute it. Call the native pin check on
     // .shellService directly: ShellService is a Proxy that would forward the
@@ -69,11 +69,12 @@ async function refreshUnlockState() {
     isPinned = await window
       .getShellService()
       .shellService.isCurrentAppPinnedToTaskbar(lazy.WinTaskbar.defaultGroupId);
-  } catch (ex) {
-    isDefault = false;
+  } catch {
     isPinned = false;
   }
-  let unlocked = isDefault && isPinned;
+  // Use the shared result even if the pin check was slow or failed.
+  const isDefault = defaultBrowserSetting.value;
+  const unlocked = isDefault === true && isPinned;
   if (
     isDefault !== gIsDefault ||
     isPinned !== gIsPinned ||
@@ -89,30 +90,40 @@ async function refreshUnlockState() {
 }
 
 /**
- * setup() helper: register a re-render callback tied to the unlock state and
- * kick off the (async) check. Returns the teardown function.
+ * Run a user action, then re-check the taskbar pin if the OS default didn't
+ * change. A change to the shared setting already triggers a pin check.
  *
- * While any dependent element is alive, subscribe (once) to the shared
- * DefaultBrowserHelper poll so the unlock state also refreshes when the default
- * browser changes outside this sub-pane (the OS, or the General pane's "Set as
- * default"). The taskbar-pin half is re-checked as part of refreshUnlockState.
+ * @param {() => unknown} action
+ */
+async function refreshAfterAction(action) {
+  const previous = defaultBrowserSetting.value;
+  await action();
+  if (defaultBrowserSetting.value === previous) {
+    await refreshUnlockState();
+  }
+}
+
+/**
+ * setup() helper: register a re-render callback tied to the unlock state and
+ * start the initial check for the first listener. Returns the teardown function.
+ *
+ * Listen to the shared default-browser setting while any dependent element is
+ * alive. A change to the default also triggers a fresh taskbar-pin check.
  *
  * @param {Function} emitChange Callback that triggers a re-render.
- * @returns {() => void} Teardown that removes this listener and, once the last
- *          listener is gone, unsubscribes from the default-browser poller.
+ * @returns {() => void} Teardown that removes this listener.
  */
 function watchUnlockState(emitChange) {
-  if (!gUnlockListeners.size && DefaultBrowserHelper.canCheck) {
-    gPollUnsubscribe =
-      DefaultBrowserHelper.pollForDefaultChanges(refreshUnlockState);
-  }
+  const firstListener = !gUnlockListeners.size;
   gUnlockListeners.add(emitChange);
-  refreshUnlockState();
+  if (firstListener) {
+    defaultBrowserSetting.on("change", refreshUnlockState);
+    refreshUnlockState();
+  }
   return () => {
     gUnlockListeners.delete(emitChange);
-    if (!gUnlockListeners.size && gPollUnsubscribe) {
-      gPollUnsubscribe();
-      gPollUnsubscribe = null;
+    if (!gUnlockListeners.size) {
+      defaultBrowserSetting.off("change", refreshUnlockState);
     }
   };
 }
@@ -284,11 +295,9 @@ Preferences.addSetting({
 Preferences.addSetting({
   id: "browserIconSetDefaultButton",
   setup: watchUnlockState,
-  visible: () => !gIsDefault,
-  async onUserClick() {
-    await DefaultBrowserHelper.setDefaultBrowser();
-    refreshUnlockState();
-  },
+  visible: () => gIsDefault === false,
+  onUserClick: () =>
+    refreshAfterAction(() => DefaultBrowserHelper.setDefaultBrowser()),
 });
 Preferences.addSetting({
   id: "browserIconPinButton",
@@ -296,7 +305,9 @@ Preferences.addSetting({
   visible: () => !gIsPinned,
   async onUserClick() {
     await window.getShellService().pinToTaskbar();
-    refreshUnlockState();
+    await refreshAfterAction(() =>
+      DefaultBrowserHelper.refreshDefaultBrowser()
+    );
   },
 });
 

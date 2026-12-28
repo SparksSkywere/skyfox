@@ -55,8 +55,6 @@ tls-key-logging-notice-nav =
 category-list =
     .aria-label = Categories
 
-pane-general-title = General
-
 pane-home-startup-title2 = Home and startup
   .title = Home and startup
 
@@ -136,43 +134,6 @@ should-restart-ok = Restart { -brand-short-name } now
 cancel-no-restart-button = Cancel
 restart-later = Restart Later
 
-## Extension Control Notifications
-##
-## These strings are used to inform the user
-## about changes made by extensions to browser settings.
-##
-## <img data-l10n-name="icon"/> is going to be replaced by the extension icon.
-##
-## Variables:
-##   $name (string) - Name of the extension
-
-# This string is shown to notify the user that the password manager setting
-# is being controlled by an extension.
-extension-controlling-password-saving = <img data-l10n-name="icon"/> <strong>{ $name }</strong> controls this setting.
-
-# This string is shown to notify the user that their notifications permission
-# is being controlled by an extension.
-extension-controlling-web-notifications = <img data-l10n-name="icon"/> <strong>{ $name }</strong> controls this setting.
-
-# This string is shown to notify the user that Container Tabs
-# are being enabled by an extension.
-extension-controlling-privacy-containers = <img data-l10n-name="icon"/> <strong>{ $name }</strong> requires Container Tabs.
-
-# This string is shown to notify the user that their content blocking "All Detected Trackers"
-# preferences are being controlled by an extension.
-extension-controlling-websites-content-blocking-all-trackers = <img data-l10n-name="icon"/> <strong>{ $name }</strong> controls this setting.
-
-# This string is shown to notify the user that their proxy configuration preferences
-# are being controlled by an extension.
-extension-controlling-proxy-config = <img data-l10n-name ="icon"/> <strong>{ $name }</strong> controls how { -brand-short-name } connects to the internet.
-
-# This string is shown after the user disables an extension to notify the user
-# how to enable an extension that they disabled.
-#
-# <img data-l10n-name="addons-icon"/> will be replaced with Add-ons icon
-# <img data-l10n-name="menu-icon"/> will be replaced with Menu icon
-extension-controlled-enable = To enable the extension go to <img data-l10n-name="addons-icon"/> Add-ons in the <img data-l10n-name="menu-icon"/> menu.
-
 extension-controlled-enable-2 = To re-enable this extension visit <a data-l10n-name="addons-link">Extensions and themes</a>.
 
 ## Extension Control Messages
@@ -183,17 +144,14 @@ extension-controlled-enable-2 = To re-enable this extension visit <a data-l10n-n
 ## Variables:
 ##   $name (string) - Name of the extension
 
-# This string is shown to notify the user that the password manager setting
-# is being controlled by an extension.
-extension-controlling-password-saving-noicon = <strong>{ $name }</strong> controls this setting.
+# This string is shown to notify the user that a setting, such as the password
+# manager, the notifications permission or content blocking, is being
+# controlled by an extension.
+extension-controlling-feature = <strong>{ $name }</strong> controls this setting.
 
 # This string is shown to notify the user that Container Tabs
 # are being enabled by an extension.
 extension-controlling-privacy-containers-noicon = <strong>{ $name }</strong> requires Container Tabs.
-
-# This string is shown to notify the user that their content blocking "All Detected Trackers"
-# preferences are being controlled by an extension.
-extension-controlling-websites-content-blocking-all-trackers-noicon = <strong>{ $name }</strong> controls this setting.
 
 # This string is shown to notify the user that their proxy configuration preferences
 # are being controlled by an extension.
@@ -202,6 +160,13 @@ extension-controlling-proxy-config-noicon = <strong>{ $name }</strong> controls 
 # This string is shown to notify the user that their DNS over HTTPS settings
 # are being controlled by an extension.
 extension-controlling-doh-noicon = <strong>{ $name }</strong> controls your DNS over HTTPS settings.
+
+# This string is shown to notify the user that their notifications permission
+# is being controlled by an extension, in the new notifications settings
+# where the message carries no icon.
+# Variables:
+#   $name (string) - Name of the extension controlling the setting.
+extension-controlling-web-notifications-noicon = <strong>{ $name }</strong> controls this setting.
 
 ## Preferences UI Search Results
 
@@ -213,7 +178,7 @@ search-results-empty-message2 =
 
 search-results-help-link = Need help? Visit <a data-l10n-name="url">{ -brand-short-name } Support</a>
 
-## General Section
+## Home page - Startup
 
 startup-group =
     .label = Startup
@@ -235,8 +200,12 @@ windows-launch-on-login-open-new-tab =
     .label = Also open a new tab
     .accesskey = n
 
+## Extension-controlled settings
+
 disable-extension =
     .label = Disable Extension
+
+## Account and sync page - Import browser data and profiles
 
 preferences-data-migration-group =
     .label = Import browser data
@@ -270,6 +239,8 @@ preferences-profile-to-copy =
 # to make a copy of that profile.
 preferences-copy-profile-select = Select profile
 preferences-copy-profile-button = Copy
+
+## Tabs and browsing page
 
 tabs-browsing-section =
   .heading = Tabs and browsing
@@ -414,9 +385,7 @@ browser-layout-vertical-tabs2 =
 page-navigation-group =
     .label = Page navigation
 
-## General Section - Language & Appearance
-
-language-and-appearance-header = Language and Appearance
+## Appearance page - Website appearance
 
 appearance-group2 =
   .label = Website appearance
@@ -436,6 +405,8 @@ preferences-web-appearance-choice-dark2 =
 # system colors.
 preferences-web-appearance-override-warning3 =
     .message = Your contrast control settings are overriding website appearance.
+
+## Accessibility page - Contrast, fonts and zoom
 
 preferences-contrast-control-group =
     .label = Website contrast
@@ -478,9 +449,7 @@ preferences-zoom-text-only =
 preferences-text-zoom-override-warning2 =
     .message = If “Zoom text only” is on and your default zoom isn’t 100%, some sites might not display content correctly.
 
-language-header = Language
-
-choose-language-description = Choose your preferred language for displaying pages
+## Languages page
 
 website-language-heading =
   .label = Website language
@@ -512,14 +481,6 @@ website-remove-language-button =
   .aria-label = Remove { $locale }
   .title = Remove { $locale }
 
-choose-button =
-    .label = Choose…
-    .accesskey = o
-
-choose-browser-language-description = Choose the languages used to display menus, messages, and notifications from { -brand-short-name }.
-manage-browser-languages-button =
-  .label = Set Alternatives…
-  .accesskey = l
 confirm-browser-language-change-description = Restart { -brand-short-name } to apply these changes
 confirm-browser-language-change-button = Apply and Restart
 
@@ -726,9 +687,6 @@ applications-ask-before-handling2 =
     .label = Ask to open or save files
     .accesskey = A
 
-drm-group =
-  .label = Digital Rights Management (DRM) Content
-
 play-drm-content =
     .label = Play DRM-controlled content
     .accesskey = P
@@ -824,7 +782,7 @@ newsletter-settings-heading =
 newsletter-sign-up-link =
     .label = Sign up
 
-## General Section - Performance
+## Tabs and browsing page - Performance
 
 performance-group =
   .label = Performance
@@ -838,10 +796,7 @@ performance-allow-hw-accel =
     .label = Use hardware acceleration when available
     .accesskey = r
 
-## General Section - Browsing
-
-browsing-group =
-  .label = Browsing
+## Accessibility and Tabs and browsing pages - Browsing, keyboard and media
 
 browsing-use-smooth-scrolling =
     .label = Use smooth scrolling
@@ -907,7 +862,7 @@ browsing-cfr-features =
     .label = Recommend features as you browse
     .accesskey = f
 
-## General Section - Proxy
+## Connection security subpage - Proxy
 
 network-proxy-group2 =
   .label = Proxy settings
@@ -1195,13 +1150,18 @@ containers-sites-add-button =
     .label = Add website
     .accesskey = w
 
-# The dropdown that picks which container a site opens in.
+# Shown below a site in the list of site-specific containers when the
+# association also applies to its subdomains.
+containers-site-row-with-subdomains = Including subdomains
+
 # Variables:
 #   $site (string) - Domain of the website, for example “example.com”.
-containers-site-container-select = Container for { $site }
-
-containers-site-remove-button =
-    .title = Delete
+containers-site-edit-button =
+    .title = Edit { $site }
+# Variables:
+#   $site (string) - Domain of the website, for example “example.com”.
+containers-site-remove-button2 =
+    .title = Delete { $site }
 
 ## Account and sync
 
@@ -1820,6 +1780,18 @@ notifications-site-remove-button =
     .title = Remove
     .aria-label = Remove { $site }
 
+# Description of a website row whose notification setting is controlled by an
+# enterprise policy, so its dropdown and Remove button are disabled.
+# Variables:
+#   $site (string) - Host of the website, e.g. "example.com".
+notifications-site-locked =
+    .label = { $site }
+    .description = Managed by your organization.
+
+# Shown under the "Block new requests" checkbox when an enterprise policy
+# controls it, so the checkbox is disabled.
+notifications-block-new-requests-locked = This setting is managed by your organization.
+
 ## Options of the dropdown on each row of the website notifications list.
 ## If notifications can also be delivered while the browser is closed, the
 ## options are "Always", "When { -brand-short-name } is open" and "Never".
@@ -1976,9 +1948,6 @@ addon-recommendations3 =
     .description = Get extension recommendations to improve your browsing experience.
 
 ## Privacy Section - Security
-##
-## It is important that wording follows the guidelines outlined on this page:
-## https://developers.google.com/safe-browsing/developers_guide_v2#AcceptableUsage
 
 browsing-protection-group2 =
     .label = Deceptive content and dangerous software protection
@@ -2185,7 +2154,6 @@ preferences-connection-link-button =
 ## The following strings are used in the Download section of settings
 
 desktop-folder-name = Desktop
-downloads-folder-name = Downloads
 
 ## Appearance page
 

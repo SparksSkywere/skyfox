@@ -5,6 +5,7 @@
 package org.mozilla.fenix.home.store
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import org.mozilla.fenix.browser.browsingmode.BrowsingMode
 import org.mozilla.fenix.browser.browsingmode.BrowsingModeManager
 import org.mozilla.fenix.components.appstate.AppState
@@ -67,7 +68,7 @@ internal sealed class HomepageState {
      *   hidden.
      * @property collectionsState State of the collections section to display.
      * @property showPrivacyReport Whether to show the privacy report section.
-     * @property trackersBlockedCount The number of trackers blocked for the privacy report.
+     * @property trackersBlockedCount The number of trackers blocked in the last 30 days.
      * @property headerState State related to the header of the homepage.
      * @property middleSearchState State of the middle search bar on the homepage.
      * @property firstFrameDrawn Flag indicating whether the first frame of the homescreen has been drawn.
@@ -75,6 +76,7 @@ internal sealed class HomepageState {
      * @property isSearchInProgress Whether search is currently active on the homepage.
      * @property bottomPadding Amount of padding to display at the bottom of the homepage.
      * @property sportsWidgetState State of the sports widget on the homepage.
+     * @property isPerDeviceSyncCopyEnabled Whether the synced tab card uses the per-device Sync copy for its button.
      */
     internal data class Normal(
         val shouldShowPrivacyNoticeBanner: Boolean,
@@ -94,6 +96,7 @@ internal sealed class HomepageState {
         override val isSearchInProgress: Boolean,
         val bottomPadding: Int,
         val sportsWidgetState: SportsWidgetState = SportsWidgetState(),
+        val isPerDeviceSyncCopyEnabled: Boolean = false,
     ) : HomepageState()
 
     val browsingMode: BrowsingMode
@@ -192,8 +195,11 @@ internal sealed class HomepageState {
                             showCollections = settings.collections,
                             shouldShowCollectionsMigrationCard = collectionsMigrationCardState.visible,
                         ),
-                    showPrivacyReport = settings.showPrivacyReportFeature,
-                    trackersBlockedCount = blockedTrackersState.trackersBlockedCount,
+                    showPrivacyReport =
+                        settings.showPrivacyReportFeatureFlow
+                            .collectAsState(initial = settings.showPrivacyReportFeature)
+                            .value,
+                    trackersBlockedCount = blockedTrackersState.trackersBlockedLast30DaysCount,
                     headerState = buildHeaderState(settings = settings),
                     middleSearchState = buildMiddleSearchState(appState = appState, settings = settings),
                     firstFrameDrawn = firstFrameDrawn,
@@ -206,6 +212,7 @@ internal sealed class HomepageState {
                             BOTTOM_PADDING_BOTTOM_TOOLBAR
                         },
                     sportsWidgetState = sportsWidgetState,
+                    isPerDeviceSyncCopyEnabled = settings.syncPerDeviceEnabled,
                 )
             }
     }

@@ -1,8 +1,6 @@
 [DEFAULT]
 subsuite = "mozlint"
 
-["test_agent_skills_sync.py"]
-
 ["test_android_format.py"]
 
 ["test_android_ktfmt_ac.py"]
@@ -60,6 +58,8 @@ skip-if = ["os == 'win'"]
 
 ["test_includes.py"]
 
+["test_install_script_ascii.py"]
+
 ["test_license_declarations.py"]
 
 ["test_ipdl_uriparams.py"]
@@ -98,6 +98,8 @@ sequential = true
 ["test_toolchain_parity.py"]
 
 ["test_trojan_source.py"]
+
+["test_typescript_typelibs.py"]
 
 ["test_updatebot.py"]
 

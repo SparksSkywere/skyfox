@@ -67,7 +67,7 @@ class TestL10nManifestRoundTrip(unittest.TestCase):
                         LocalizedGenScript(
                             script="/topsrcdir/browser/locales/generate_ini.py",
                             method="main",
-                            inputs=["en-US/updater/updater.ini"],
+                            inputs=["en-US/updater/updater.ftl"],
                             outputs=["updater.ini"],
                             flags=[],
                             force=False,
@@ -79,7 +79,8 @@ class TestL10nManifestRoundTrip(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "l10n-manifest.json"
-            write_l10n_manifest(manifest, path)
+            with path.open("w", encoding="utf-8", newline="\n") as fh:
+                write_l10n_manifest(manifest, fh)
             loaded = load_l10n_manifest(path)
 
         self.assertEqual(loaded, manifest)
@@ -96,7 +97,8 @@ class TestL10nManifestRoundTrip(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "l10n-manifest.json"
-            write_l10n_manifest(manifest, path)
+            with path.open("w", encoding="utf-8", newline="\n") as fh:
+                write_l10n_manifest(manifest, fh)
             loaded = load_l10n_manifest(path)
 
         self.assertEqual(loaded, manifest)

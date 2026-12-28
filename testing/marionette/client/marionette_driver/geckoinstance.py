@@ -13,11 +13,13 @@
 # before you make any changes to this file.
 
 import codecs
+import contextlib
 import io
 import json
 import os
 import shutil
 import signal
+import socket
 import sys
 import tempfile
 import time
@@ -214,7 +216,7 @@ class GeckoInstance:
 
     _appdata_tmpdir = None
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         host=None,
         port=None,
@@ -255,6 +257,8 @@ class GeckoInstance:
 
         # Alternative to default temporary directory
         self.workspace = workspace
+
+        self._port_tmpdir = None
 
         # Don't use the 'profile' property here, because sub-classes could add
         # further preferences and data, which would not be included in the new
@@ -358,7 +362,6 @@ class GeckoInstance:
     def profile_args(self):
         args = {"preferences": deepcopy(self.required_prefs)}
         args["preferences"]["marionette.port"] = self.marionette_port
-        args["preferences"]["marionette.defaultPrefs.port"] = self.marionette_port
 
         if self.prefs:
             args["preferences"].update(self.prefs)
@@ -396,8 +399,35 @@ class GeckoInstance:
 
         return instance_class(*args, **kwargs)
 
+    @property
+    def port_file(self):
+        """File the server writes its system allocated port to.
+
+        It is located outside of the profile, so that the port can still be
+        found after the application restarted into a different profile.
+        None if a fixed port is used.
+        """
+        if self.marionette_port != 0:
+            return None
+
+        if not self._port_tmpdir:
+            self._port_tmpdir = tempfile.mkdtemp(
+                suffix=".moz-active-port", dir=self.workspace
+            )
+        return os.path.join(self._port_tmpdir, "MarionetteActivePort")
+
     def start(self):
         self._update_profile(self.profile)
+
+        # A file left over from a previous run would point to the wrong port.
+        for path in (
+            os.path.join(self.profile.profile, "MarionetteActivePort"),
+            self.port_file,
+        ):
+            if path:
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(path)
+
         self.runner = self.runner_class(**self._get_runner_args())
 
         # debugger information
@@ -437,6 +467,14 @@ class GeckoInstance:
         # Store all required preferences for tests which need to create clean profiles.
         required_prefs_keys = list(self.required_prefs.keys())
         env["MOZ_MARIONETTE_REQUIRED_PREFS"] = json.dumps(required_prefs_keys)
+
+        if self.port_file:
+            env["MOZ_MARIONETTE_PORT_FILE"] = self.port_file
+        else:
+            # With a fixed port the client doesn't read the file. A variable
+            # inherited from the calling environment would make the server
+            # write the port there instead of the profile.
+            env.pop("MOZ_MARIONETTE_PORT_FILE", None)
 
         if self.headless:
             env["MOZ_HEADLESS"] = "1"
@@ -505,6 +543,9 @@ class GeckoInstance:
         if self._appdata_tmpdir and os.path.exists(self._appdata_tmpdir):
             shutil.rmtree(self._appdata_tmpdir, ignore_errors=True)
             self._appdata_tmpdir = None
+        if self._port_tmpdir:
+            shutil.rmtree(self._port_tmpdir, ignore_errors=True)
+            self._port_tmpdir = None
 
     def restart(self, prefs=None, clean=True):
         """
@@ -568,6 +609,12 @@ class FennecInstance(GeckoInstance):
 
         super().__init__(*args, **kwargs)
         self.required_prefs.update(required_prefs)
+
+        # The port is forwarded via adb, so it cannot be system allocated.
+        if self.marionette_port == 0:
+            with socket.socket() as s:
+                s.bind((self.marionette_host or "127.0.0.1", 0))
+                self.marionette_port = s.getsockname()[1]
 
         self.runner_class = FennecEmulatorRunner
         # runner args
@@ -673,6 +720,9 @@ class DesktopInstance(GeckoInstance):
         "app.update.auto": False,
         # Disable the profile backup service.
         "browser.backup.enabled": False,
+        # Do not auto-trigger actions that show an OS-level consent prompt,
+        # such as pinning Firefox to the taskbar
+        "browser.bypassAutoTriggerActions": True,
         # Enable output for dump() and chrome console API
         "browser.dom.window.dump.enabled": True,
         "devtools.console.stdout.chrome": True,
@@ -697,6 +747,10 @@ class DesktopInstance(GeckoInstance):
         "browser.pagethumbnails.capturing_disabled": True,
         # Do not show the preonboarding modal/splash which can interfere with tests
         "browser.preonboarding.enabled": False,
+        # Disable private window separation on Windows (separate taskbar
+        # grouping and icon for private windows, and the Private Browsing Start
+        # Menu shortcut)
+        "browser.privateWindowSeparation.enabled": False,
         # Disable safe browsing / tracking protection updates
         "browser.safebrowsing.update.enabled": False,
         # Disable updates to search engines
@@ -705,6 +759,8 @@ class DesktopInstance(GeckoInstance):
         "browser.sessionstore.resume_from_crash": False,
         # Don't check for the default web browser during startup
         "browser.shell.checkDefaultBrowser": False,
+        # Do not create or overwrite Start Menu shortcuts for a custom browser icon
+        "browser.shell.customIcon.enabled": False,
         # Disable session restore infobar
         "browser.startup.couldRestoreSession.count": -1,
         # Needed for branded builds to prevent opening a second tab on startup

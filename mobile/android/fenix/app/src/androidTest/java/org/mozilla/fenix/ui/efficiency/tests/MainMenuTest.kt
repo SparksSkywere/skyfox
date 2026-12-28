@@ -410,7 +410,6 @@ class MainMenuTest : BaseTest() {
     }
 
     // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/3080151
-    // Converted from legacy MainMenuTest.verifyRecommendedExtensionsListWhileNoExtensionIsInstalledTest
     @SmokeTest
     @Test
     fun verifyRecommendedExtensionsListWhileNoExtensionIsInstalledTest() {
@@ -540,7 +539,7 @@ class MainMenuTest : BaseTest() {
         on.mainMenu
             .navigateToPage()
             .mozVerify(MainMenuSelectors.EXTENSIONS_BUTTON_WITH_INSTALLED_EXTENSION(extension.menuLabel))
-        on.settingsAddonsManager.navigateToPage().disableInstalledExtension(extension.name)
+        on.settingsAddonsManager.navigateToPage().toggleInstalledExtension(extension.name, enabled = false)
 
         // With the only extension disabled, the menu advertises the "no extensions enabled" entry point.
         on.browserPage.navigateToPage(genericURL.url.toString(), forceNavigation = true)

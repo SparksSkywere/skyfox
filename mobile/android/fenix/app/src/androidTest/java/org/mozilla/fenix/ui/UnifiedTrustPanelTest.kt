@@ -12,7 +12,6 @@ import androidx.test.rule.ActivityTestRule
 import org.junit.Rule
 import org.junit.Test
 import org.mozilla.fenix.IntentReceiverActivity
-import org.mozilla.fenix.customannotations.Converted
 import org.mozilla.fenix.customannotations.SmokeTest
 import org.mozilla.fenix.ext.components
 import org.mozilla.fenix.helpers.DataGenerationHelper.createCustomTabIntent
@@ -43,103 +42,6 @@ class UnifiedTrustPanelTest {
         )
 
     @get:Rule(order = 2) val memoryLeaksRule = DetectMemoryLeaksRule(composeTestRule = { composeTestRule })
-
-    // TestRail: https://mozilla.testrail.io/index.php?/cases/view/3186718
-    @Converted(
-        replacedBy =
-            [
-                "org.mozilla.fenix.ui.efficiency.tests.UnifiedTrustPanelTest#verifySecurePageConnectionFromQuickSettingsWithNoTrackersTest"
-            ],
-        bug = 2057420,
-        since = "2026-07",
-    )
-    @SmokeTest
-    @Test
-    fun verifySecurePageConnectionFromQuickSettingsWithNoTrackersTest() {
-        val firstPage = "https://mozilla-mobile.github.io/testapp"
-
-        navigationToolbar(composeTestRule) {}
-            .enterURLAndEnterToBrowser(firstPage.toUri()) {
-                verifyPageContent("Lets test!")
-            }
-        navigationToolbar(composeTestRule) {}
-            .openUnifiedTrustPanel {
-                verifyUnifiedTrustPanelItems(
-                    composeTestRule = composeTestRule,
-                    webSite = "Test App",
-                    webSiteURL = firstPage.toUri().host.toString(),
-                    isTheWebSiteSecure = true,
-                    isEnhancedTrackingProtectionEnabled = true,
-                    isTrackerBlockingEnabled = true,
-                    areTrackersBlocked = false,
-                )
-                clickTheEnhancedTrackingProtectionOption(composeTestRule)
-                verifyUnifiedTrustPanelItems(
-                    composeTestRule = composeTestRule,
-                    webSite = "Test App",
-                    webSiteURL = firstPage.toUri().host.toString(),
-                    isEnhancedTrackingProtectionEnabled = false,
-                    isTheWebSiteSecure = true,
-                    isTrackerBlockingEnabled = false,
-                    areTrackersBlocked = false,
-                )
-            }
-    }
-
-    // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/3186721
-    @Converted(
-        replacedBy =
-            [
-                "org.mozilla.fenix.ui.efficiency.tests.UnifiedTrustPanelTest#verifyInsecurePageConnectionFromQuickSettingsWithTrackersTest"
-            ],
-        bug = 2057420,
-        since = "2026-07",
-    )
-    @SmokeTest
-    @Test
-    fun verifyInsecurePageConnectionFromQuickSettingsWithTrackersTest() {
-        appContext.components.settings.setStrictETP()
-        val genericPage = mockWebServer.getGenericAsset(1)
-        val trackingProtectionPage = mockWebServer.enhancedTrackingProtectionAsset.url
-
-        // browsing a generic page to allow GV to load on a fresh run
-        navigationToolbar(composeTestRule) {}
-            .enterURLAndEnterToBrowser(genericPage.url) {
-                verifyPageContent(genericPage.content)
-            }
-        navigationToolbar(composeTestRule) {}
-            .enterURLAndEnterToBrowser(trackingProtectionPage) {
-                verifyTrackingProtectionWebContent("social blocked")
-                verifyTrackingProtectionWebContent("ads blocked")
-                verifyTrackingProtectionWebContent("analytics blocked")
-                verifyTrackingProtectionWebContent("Fingerprinting blocked")
-                verifyTrackingProtectionWebContent("Cryptomining blocked")
-            }
-        navigationToolbar(composeTestRule) {}
-            .openUnifiedTrustPanel {
-                verifyUnifiedTrustPanelItems(
-                    composeTestRule = composeTestRule,
-                    webSite = trackingProtectionPage.host.toString(),
-                    shouldWebSiteURLBeDisplayed = false,
-                    webSiteURL = trackingProtectionPage.host.toString(),
-                    isTheWebSiteSecure = false,
-                    isEnhancedTrackingProtectionEnabled = true,
-                    isTrackerBlockingEnabled = true,
-                    areTrackersBlocked = true,
-                )
-                clickTheEnhancedTrackingProtectionOption(composeTestRule)
-                verifyUnifiedTrustPanelItems(
-                    composeTestRule = composeTestRule,
-                    webSite = trackingProtectionPage.host.toString(),
-                    shouldWebSiteURLBeDisplayed = false,
-                    webSiteURL = trackingProtectionPage.host.toString(),
-                    isTheWebSiteSecure = false,
-                    isEnhancedTrackingProtectionEnabled = false,
-                    isTrackerBlockingEnabled = false,
-                    areTrackersBlocked = false,
-                )
-            }
-    }
 
     // TestRail: https://mozilla.testrail.io/index.php?/cases/view/3186719
     @Test

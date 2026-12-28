@@ -5,35 +5,57 @@
  */
 
 import { AuthProviderImpl } from "moz-src:///browser/components/aiwindow/models/auth/AuthProviderImpl.sys.mjs";
+import {
+  GuestRefusals,
+  MLPAErrors,
+} from "moz-src:///browser/components/aiwindow/models/MLPAErrors.sys.mjs";
 import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 
 const PREF_TOKEN = "browser.smartwindow.auth.guest.token";
 const PREF_MODE = "browser.smartwindow.auth.guest.mode";
+const PREF_REFUSAL = "browser.smartwindow.auth.guest.refusal";
 const VERIFY_PATH = "/verify/v1/guest";
 const SUCCESS_PATH = "/verify/v1/guest/success";
 const REFRESH_PATH = "/verify/v1/guest/refresh";
-
-const MLPA_ERROR_GUEST_CAP_REACHED = 12;
-const MLPA_ERROR_GUESTS_DISABLED = 15;
 
 const REFRESH_REFRESHED = "refreshed";
 const REFRESH_REJECTED = "rejected";
 const REFRESH_TRANSIENT = "transient";
 
+const REFUSAL_CODES = new Map([
+  [MLPAErrors.GUESTS_DISABLED, GuestRefusals.GUESTS_DISABLED],
+  [MLPAErrors.GUEST_CAP_REACHED, GuestRefusals.MAX_GUESTS],
+]);
+
 const lazy = XPCOMUtils.declareLazy({
+  AccessService:
+    "moz-src:///browser/components/aiwindow/models/AccessService.sys.mjs",
   AuthProvider:
     "moz-src:///browser/components/aiwindow/models/AuthProvider.sys.mjs",
   openAIEngine:
     "moz-src:///browser/components/aiwindow/models/openAIEngine.sys.mjs",
-  ToUSpotlight:
-    "moz-src:///browser/components/aiwindow/ui/modules/ToUSpotlight.sys.mjs",
+  AccessSpotlight:
+    "moz-src:///browser/components/aiwindow/ui/modules/AccessSpotlight.sys.mjs",
   token: {
     pref: PREF_TOKEN,
+    onUpdate: () => lazy.AccessService.recomputeState(),
   },
   mode: {
     pref: PREF_MODE,
   },
 });
+
+/**
+ * The mock guest routes answer with JSON only, so tab sign-in, which waits for
+ * a redirect, never uses them.
+ *
+ * @param {"refresh"|"issue"} target The kind of MLPA request
+ * @returns {string} The path prefix of the MLPA mock routes when the mock
+ *   error pref sets a code for target, otherwise an empty string
+ */
+function mockPathPrefix(target) {
+  return lazy.openAIEngine.mlpaMockError[target] ? "/mock" : "";
+}
 
 /**
  * AuthProviderImpl that obtains a guest token from MLPA, without an account.
@@ -44,6 +66,49 @@ export class GuestAuthProviderImpl extends AuthProviderImpl {
 
   static cleanup() {
     Services.prefs.clearUserPref(PREF_TOKEN);
+  }
+
+  static clearRefusal() {
+    Services.prefs.clearUserPref(PREF_REFUSAL);
+  }
+
+  /**
+   * Records the refusal an MLPA error code reports, if it is one.
+   *
+   * @param {number|string|undefined} errorCode
+   */
+  #recordRefusal(errorCode) {
+    const refusal = REFUSAL_CODES.get(errorCode);
+    if (refusal) {
+      Services.prefs.setStringPref(PREF_REFUSAL, refusal);
+    }
+  }
+
+  /**
+   * Reports an error response from MLPA's guest endpoints to AccessService,
+   * and records the refusal of guest access it reports, if any.
+   *
+   * @param {Response} response
+   * @returns {Promise<number|string|undefined>} The MLPA error code
+   */
+  async #reportErrorResponse(response) {
+    const errorCode = await GuestAuthProviderImpl.#parseErrorCode(response);
+    lazy.AccessService.reportError({
+      status: response.status,
+      error: errorCode,
+    });
+    this.#recordRefusal(errorCode);
+    return errorCode;
+  }
+
+  /**
+   * Stores a new guest token, which means guest access works again.
+   *
+   * @param {string} token
+   */
+  #setToken(token) {
+    GuestAuthProviderImpl.clearRefusal();
+    Services.prefs.setStringPref(PREF_TOKEN, token);
   }
 
   get providerName() {
@@ -62,9 +127,10 @@ export class GuestAuthProviderImpl extends AuthProviderImpl {
 
     if (
       ((status === 401 || status === 404) &&
-        error === MLPA_ERROR_GUESTS_DISABLED) ||
-      (status === 403 && error === MLPA_ERROR_GUEST_CAP_REACHED)
+        error === MLPAErrors.GUESTS_DISABLED) ||
+      (status === 403 && error === MLPAErrors.GUEST_CAP_REACHED)
     ) {
+      this.#recordRefusal(error);
       this.#fallBack("token_rejected");
       return false;
     }
@@ -118,14 +184,18 @@ export class GuestAuthProviderImpl extends AuthProviderImpl {
     let response;
     try {
       const origin = new URL(lazy.openAIEngine.endpoint).origin;
-      response = await fetch(`${origin}${REFRESH_PATH}`, {
-        method: "POST",
-        credentials: "omit",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-      });
+      response = await fetch(
+        `${origin}${mockPathPrefix("refresh")}${REFRESH_PATH}`,
+        {
+          method: "POST",
+          credentials: "omit",
+          headers: {
+            Accept: "application/json",
+            Authorization: `Bearer ${token}`,
+            ...lazy.openAIEngine.mockErrorHeaders("refresh"),
+          },
+        }
+      );
     } catch (error) {
       console.error("Error refreshing the guest token:", error);
       return REFRESH_TRANSIENT;
@@ -133,12 +203,12 @@ export class GuestAuthProviderImpl extends AuthProviderImpl {
 
     if (!response.ok) {
       console.error(`Guest token refresh failed: ${response.status}`);
-      const errorCode = await GuestAuthProviderImpl.#parseErrorCode(response);
+      const errorCode = await this.#reportErrorResponse(response);
       if (
         response.status === 401 ||
         (response.status === 403 &&
-          errorCode === MLPA_ERROR_GUEST_CAP_REACHED) ||
-        (response.status === 404 && errorCode === MLPA_ERROR_GUESTS_DISABLED)
+          errorCode === MLPAErrors.GUEST_CAP_REACHED) ||
+        (response.status === 404 && errorCode === MLPAErrors.GUESTS_DISABLED)
       ) {
         return REFRESH_REJECTED;
       }
@@ -158,7 +228,7 @@ export class GuestAuthProviderImpl extends AuthProviderImpl {
     if (token !== lazy.token) {
       return REFRESH_TRANSIENT;
     }
-    Services.prefs.setStringPref(PREF_TOKEN, newToken);
+    this.#setToken(newToken);
     return REFRESH_REFRESHED;
   }
 
@@ -184,6 +254,10 @@ export class GuestAuthProviderImpl extends AuthProviderImpl {
   }
 
   async isSignedIn() {
+    return this.signedIn;
+  }
+
+  get signedIn() {
     return !!lazy.token;
   }
 
@@ -193,25 +267,36 @@ export class GuestAuthProviderImpl extends AuthProviderImpl {
 
   async signIn(browser) {
     if (
-      !lazy.AuthProvider.hasToUConsent &&
-      !(await lazy.ToUSpotlight.show(browser))
+      !(
+        lazy.AuthProvider.hasToUConsent &&
+        lazy.AuthProvider.hasFirefoxToUConsent
+      ) &&
+      !(await lazy.AccessSpotlight.showTermsOfUse(browser))
     ) {
       return false;
     }
 
     const origin = new URL(lazy.openAIEngine.endpoint).origin;
     const state = crypto.randomUUID();
-    const url = `${origin}${VERIFY_PATH}?state=${encodeURIComponent(state)}`;
+    const query = `?state=${encodeURIComponent(state)}`;
 
     if (lazy.mode === "tab") {
-      return this.#signInWithTab(browser, url, origin, state);
+      return this.#signInWithTab(
+        browser,
+        `${origin}${VERIFY_PATH}${query}`,
+        origin,
+        state
+      );
     }
     try {
-      return await this.#signInWithFetch(url);
-    } catch (error) {
-      await lazy.ToUSpotlight.showUnavailable(browser).catch(e =>
-        console.error("Error showing unavailable modal:", e)
+      return await this.#signInWithFetch(
+        `${origin}${mockPathPrefix("issue")}${VERIFY_PATH}${query}`
       );
+    } catch (error) {
+      await lazy.AccessSpotlight.showAccessError(
+        browser,
+        error.refusal ?? null
+      ).catch(e => console.error("Error showing access error modal:", e));
       throw error;
     }
   }
@@ -219,23 +304,26 @@ export class GuestAuthProviderImpl extends AuthProviderImpl {
   async #signInWithFetch(url) {
     const response = await fetch(url, {
       credentials: "omit",
-      headers: { Accept: "application/json" },
+      headers: {
+        Accept: "application/json",
+        ...lazy.openAIEngine.mockErrorHeaders("issue"),
+      },
     });
     if (!response.ok) {
-      if (
-        response.status === 404 &&
-        (await GuestAuthProviderImpl.#parseErrorCode(response)) ===
-          MLPA_ERROR_GUESTS_DISABLED
-      ) {
+      const errorCode = await this.#reportErrorResponse(response);
+      if (response.status === 404 && errorCode === MLPAErrors.GUESTS_DISABLED) {
         this.#fallBack("other");
       }
-      throw new Error(`Guest token request failed: ${response.status}`);
+      throw Object.assign(
+        new Error(`Guest token request failed: ${response.status}`),
+        { refusal: REFUSAL_CODES.get(errorCode) ?? null }
+      );
     }
 
     const token = GuestAuthProviderImpl.#parseTokenResponse(
       await response.json()
     );
-    Services.prefs.setStringPref(PREF_TOKEN, token);
+    this.#setToken(token);
     return true;
   }
 
@@ -308,7 +396,7 @@ export class GuestAuthProviderImpl extends AuthProviderImpl {
       return false;
     }
 
-    Services.prefs.setStringPref(PREF_TOKEN, token);
+    this.#setToken(token);
 
     if (
       Services.prefs.getBoolPref(

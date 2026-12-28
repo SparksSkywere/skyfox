@@ -170,6 +170,14 @@ using namespace mozilla::gfx;
 
 static bool sRenderIdleCheckExtended = false;
 static bool sRenderIdleCheckPending = false;
+static bool sRenderIdleCheckShutdown = false;
+
+/* static */
+void WebRenderBridgeParent::ShutdownRenderIdleCheck() {
+  MOZ_ASSERT(CompositorThreadHolder::IsInCompositorThread());
+  // Idle callbacks must stop before the render thread is destroyed.
+  sRenderIdleCheckShutdown = true;
+}
 
 static void NotifyRenderThreadIfIdle();
 
@@ -204,7 +212,7 @@ static void NoteRenderActivity() {
 }
 
 static void NotifyRenderThreadIfIdle() {
-  if (!sRenderIdleCheckPending) {
+  if (sRenderIdleCheckShutdown || !sRenderIdleCheckPending) {
     return;
   }
 
@@ -1945,6 +1953,11 @@ bool WebRenderBridgeParent::ProcessWebRenderParentCommands(
           break;
         }
 
+        if (mAsyncCompositables.find(wr::AsUint64(op.pipelineId())) ==
+            mAsyncCompositables.end()) {
+          break;
+        }
+
         auto* pendingOps =
             mLateInit->mApi->GetPendingAsyncImagePipelineOps(aTxn);
         auto* pendingRemotetextures =
@@ -1964,6 +1977,11 @@ bool WebRenderBridgeParent::ProcessWebRenderParentCommands(
             cmd.get_OpUpdatedAsyncImagePipeline();
         if (!GetCompositorBridge()->OwnsPipelineId(op.pipelineId())) {
           MOZ_ASSERT_UNREACHABLE("Invalid PipelineId!");
+          break;
+        }
+
+        if (mAsyncCompositables.find(wr::AsUint64(op.pipelineId())) ==
+            mAsyncCompositables.end()) {
           break;
         }
 
@@ -2220,6 +2238,12 @@ void WebRenderBridgeParent::MaybeCaptureScreenPixels() {
 mozilla::ipc::IPCResult WebRenderBridgeParent::RecvGetSnapshot(
     NotNull<PTextureParent*> aTexture, bool* aNeedsYFlip) {
   *aNeedsYFlip = false;
+
+  // Snapshots are only taken through the root WRBP, which owns the widget.
+  if (!IsRootWebRenderBridgeParent()) {
+    return IPC_FAIL(this, "GetSnapshot on non-root WebRenderBridgeParent");
+  }
+
   CompositorBridgeParent* cbp = GetRootCompositorBridgeParent();
   if (!EnsureInitialized() || !cbp || cbp->IsPaused()) {
     return IPC_OK();
@@ -2233,13 +2257,6 @@ mozilla::ipc::IPCResult WebRenderBridgeParent::RecvGetSnapshot(
       " Id %" PRIx64 " root %d",
       wr::AsUint64(mPipelineId), wr::AsUint64(mLateInit->mApi->GetId()),
       IsRootWebRenderBridgeParent());
-
-  // This function should only get called in the root WRBP. If this function
-  // gets called in a non-root WRBP, we will set mForceRendering in this WRBP
-  // but it will have no effect because CompositeToTarget (which reads the
-  // flag) only gets invoked in the root WRBP. So we assert that this is the
-  // root WRBP (i.e. has a non-null mWidget) to catch violations of this rule.
-  MOZ_ASSERT(IsRootWebRenderBridgeParent());
 
   RefPtr<TextureHost> texture = TextureHost::AsTextureHost(aTexture);
   if (!texture) {
@@ -2975,8 +2992,14 @@ void WebRenderBridgeParent::MaybeGenerateFrame(VsyncId aId,
   const bool present = true;
   const bool tracked = true;
   fastTxn.GenerateFrame(aId, present, tracked, aReasons);
-  wr::RenderThread::Get()->IncPendingFrameCount(mLateInit->mApi->GetId(), aId,
-                                                start);
+  // The scheduler may advance to another vsync before rendering finishes.
+  const auto& scheduler = mLateInit->mCompositorScheduler;
+  const TimeStamp outputTime =
+      aId.IsValid() && aId == scheduler->GetLastVsyncId()
+          ? scheduler->GetLastVsyncOutputTime()
+          : TimeStamp();
+  wr::RenderThread::Get()->IncPendingFrameCount(
+      mLateInit->mApi->GetId(), {start, aId, outputTime, GetVsyncInterval()});
 
   NoteRenderActivity();
 
@@ -3413,8 +3436,8 @@ TextureFactoryIdentifier WebRenderBridgeParent::GetTextureFactoryIdentifier() {
       XRE_GetProcessType(), capabilities.mMaxTextureSize,
       capabilities.mUseANGLE, capabilities.mUseDComp,
       capabilities.mUseLayerCompositor,
-      mLateInit->mAsyncImageManager->UseCompositorWnd(), false, false, false,
-      supportsD3D11NV12, mLateInit->mApi->GetSyncHandle());
+      mLateInit->mAsyncImageManager->UseCompositorWnd(), supportsD3D11NV12,
+      mLateInit->mApi->GetSyncHandle());
   return ident;
 }
 

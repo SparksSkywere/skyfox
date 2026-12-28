@@ -597,15 +597,29 @@ void CompositorBridgeParent::ScheduleComposition(wr::RenderReasons aReasons) {
   }
 }
 
-void CompositorBridgeParent::SetAPZBridgeParent(
-    const LayersId& aLayersId, RefPtr<APZBridgeParent>&& aApzBridgeParent) {
+mozilla::ipc::IPCResult CompositorBridgeParent::RecvInitAPZBridge(
+    Endpoint<PAPZBridgeParent>&& aEndpoint) {
   MOZ_RELEASE_ASSERT(XRE_IsGPUProcess());
-  MOZ_RELEASE_ASSERT(NS_IsMainThread());
-  StaticMonitorAutoLock lock(CompositorBridgeParent::sIndirectLayerTreesLock);
-  CompositorBridgeParent::LayerTreeState& state =
-      EnsureLayerTreeStateUnderLock(aLayersId, lock);
-  MOZ_RELEASE_ASSERT(!state.mApzBridgeParent);
-  state.mApzBridgeParent = std::move(aApzBridgeParent);
+  MOZ_RELEASE_ASSERT(CompositorThreadHolder::IsInCompositorThread());
+  MOZ_RELEASE_ASSERT(mOptions.UseAPZ());
+  // The mApzcTreeManager should have been created via RecvInitialize()
+  MOZ_RELEASE_ASSERT(mApzcTreeManager);
+
+  auto bridge = MakeRefPtr<APZBridgeParent>(
+      mRootLayerTreeID, RefPtr<IAPZCTreeManager>(mApzcTreeManager));
+  {  // scope lock
+    StaticMonitorAutoLock lock(sIndirectLayerTreesLock);
+    LayerTreeState* state = GetLayerTreeStateUnderLock(mRootLayerTreeID, lock);
+    MOZ_RELEASE_ASSERT(state);
+    MOZ_RELEASE_ASSERT(state->mParent.get() == this);
+    MOZ_RELEASE_ASSERT(!state->mApzBridgeParent);
+    state->mApzBridgeParent = bridge;
+  }
+
+  NS_DispatchToMainThread(NewRunnableMethod<Endpoint<PAPZBridgeParent>&&>(
+      "layers::APZBridgeParent::Open", bridge, &APZBridgeParent::Open,
+      std::move(aEndpoint)));
+  return IPC_OK();
 }
 
 already_AddRefed<PAPZParent> CompositorBridgeParent::AllocPAPZParent(
@@ -762,11 +776,14 @@ void CompositorBridgeParent::SetTestAsyncZoom(
 
 void CompositorBridgeParent::FlushApzRepaints(const LayersId& aLayersId) {
   MOZ_RELEASE_ASSERT(mApzUpdater);
+  MOZ_RELEASE_ASSERT(mApzcTreeManager);
   MOZ_RELEASE_ASSERT(aLayersId.IsValid());
   mApzUpdater->RunOnControllerThread(
       aLayersId, NS_NewRunnableFunction(
                      "layers::CompositorBridgeParent::FlushApzRepaints",
-                     [=]() { APZCTreeManager::FlushApzRepaints(aLayersId); }));
+                     [apzcTreeManager = RefPtr{mApzcTreeManager}, aLayersId]() {
+                       apzcTreeManager->FlushApzRepaints(aLayersId);
+                     }));
 }
 
 void CompositorBridgeParent::GetAPZTestData(const LayersId& aLayersId,
@@ -1722,7 +1739,7 @@ void CompositorBridgeParent::NotifyPipelineRendered(
     const wr::PipelineId& aPipelineId, const wr::Epoch& aEpoch,
     const VsyncId& aCompositeStartId, TimeStamp& aCompositeStart,
     TimeStamp& aRenderStart, TimeStamp& aCompositeEnd,
-    wr::RendererStats* aStats) {
+    const TimeStamp& aPresentationTime, wr::RendererStats* aStats) {
   if (!mWrBridge || !mAsyncImageManager) {
     return;
   }
@@ -1763,8 +1780,9 @@ void CompositorBridgeParent::NotifyPipelineRendered(
   MaybeDeclareStable();
 
   LayersId layersId = isRoot ? LayersId{0} : wrBridge->GetLayersId();
-  (void)compBridge->SendDidComposite(layersId, transactions, aCompositeStart,
-                                     aCompositeEnd);
+  (void)compBridge->SendDidComposite(
+      layersId, transactions,
+      CompositeTimings{aCompositeStart, aCompositeEnd, aPresentationTime});
 
   if (!stats.IsEmpty()) {
     (void)SendNotifyFrameStats(stats);

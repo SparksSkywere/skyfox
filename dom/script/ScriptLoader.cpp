@@ -1059,18 +1059,28 @@ nsresult ScriptLoader::PrepareIncrementalStreamLoader(
   return rv;
 }
 
-void ScriptLoader::NotifyPreloadCoalescing(ModuleLoadRequest* aRequest) {
+void ScriptLoader::NotifyPreloadCoalescing(ScriptLoadRequest* aRequest) {
   ScriptLoadContext* context = aRequest->GetScriptLoadContext();
-  MOZ_ASSERT(aRequest->IsTopLevel());
   MOZ_ASSERT(context->IsLinkPreloadScript());
   MOZ_ASSERT(!context->Channel());
 
+  bool isModule = aRequest->IsModuleRequest();
   auto key = PreloadHashKey::CreateAsScript(
-      aRequest->URI(), aRequest->CORSMode(), JS::loader::ScriptKind::eModule);
-  context->SetIsCoalescedModulePreload();
-  context->NotifyOpen(key, mDocument, /* aIsPreload = */ true,
-                      /* aIsModule = */ true);
-  context->NotifyPreloadCoalescingResult();
+      aRequest->URI(), aRequest->CORSMode(), aRequest->mKind);
+  if (isModule) {
+    MOZ_ASSERT(aRequest->AsModuleRequest()->IsTopLevel());
+    context->SetIsCoalescedModulePreload();
+  }
+  context->NotifyOpen(key, mDocument, /* aIsPreload = */ true, isModule);
+
+  if (isModule) {
+    context->NotifyPreloadCoalescingResult();
+  } else {
+    // A classic preload only gets here when served from the in-memory cache,
+    // so it has already completed successfully.
+    MOZ_ASSERT(aRequest->IsRetrievedFromMemoryCache());
+    context->NotifyStop(NS_OK);
+  }
 }
 
 nsresult ScriptLoader::StartLoadInternal(ScriptLoadRequest* aRequest,
@@ -2044,8 +2054,16 @@ bool ScriptLoader::ProcessInlineScript(nsIScriptElement* aElement,
     //    result given source text and el's node document.
     nsAutoString source;
     aElement->GetScriptText(source);
+    nsTArray<nsString> warnings;
     auto speculationRuleSetResult = SpeculationRuleSet::Parse(
-        NS_ConvertUTF16toUTF8(source), request->BaseURL(), request->BaseURL());
+        NS_ConvertUTF16toUTF8(source), request->BaseURL(), request->BaseURL(),
+        &warnings);
+    SpeculationRuleSet::ReportWarnings(
+        mDocument,
+        SourceLocation(mDocument->GetDocumentURI(),
+                       aElement->GetScriptLineNumber(),
+                       aElement->GetScriptColumnNumber().oneOriginValue()),
+        warnings);
 
     // Like in the import map case above, we register the speculation rules here
     // instead of later in EvaluateScriptElement.
@@ -5727,16 +5745,17 @@ void ScriptLoader::PreloadURI(
 
   ScriptKind scriptKind = ScriptKind::eClassic;
 
-  static const char kASCIIWhitespace[] = "\t\n\f\r ";
-
-  nsAutoString type(aType);
-  type.Trim(kASCIIWhitespace);
-  if (type.LowerCaseEqualsASCII("module")) {
+  if (aType.LowerCaseEqualsASCII("module")) {
     scriptKind = ScriptKind::eModule;
   }
 
+  // https://html.spec.whatwg.org/#prepare-the-script-element
+  // Only the JavaScript MIME type check ignores leading and trailing ASCII
+  // whitespace. See step 11.
+  nsAutoString trimmedType(aType);
+  trimmedType.Trim("\t\n\f\r ");
   if (scriptKind == ScriptKind::eClassic && !aType.IsEmpty() &&
-      !nsContentUtils::IsJavascriptMIMEType(aType)) {
+      !nsContentUtils::IsJavascriptMIMEType(trimmedType)) {
     // Unknown type.  Don't load it.
     return;
   }
@@ -5794,18 +5813,16 @@ void ScriptLoader::PreloadURI(
   // For a <link rel="modulepreload">, if the module is already fetching,
   // fetched, or in the in-memory navigation cache, no channel is created for a
   // network request, and so StartLoadInternal has not registered the request
-  // with the PreloadService. We use context->Channel() to identify these cases,
-  // and have to register before we return: PreloadService::PreloadOrCoalesce
-  // looks the preload up by key right after this and would otherwise find
-  // nothing and fire a spurious error event.
-  if (request->IsModuleRequest()) {
-    ModuleLoadRequest* moduleRequest = request->AsModuleRequest();
-    ScriptLoadContext* context = moduleRequest->GetScriptLoadContext();
-    MOZ_ASSERT_IF(moduleRequest->IsRetrievedFromMemoryCache(),
-                  !context->Channel());
-    if (context->IsLinkPreloadScript() && !context->Channel()) {
-      NotifyPreloadCoalescing(moduleRequest);
-    }
+  // with the PreloadService.  The same applies to a classic
+  // <link rel="preload" as="script"> served from the in-memory cache.  We have
+  // to register before we return: PreloadService::PreloadOrCoalesce looks the
+  // preload up by key right after this and would otherwise find nothing and
+  // fire a spurious error event.
+  ScriptLoadContext* context = request->GetScriptLoadContext();
+  MOZ_ASSERT_IF(request->IsRetrievedFromMemoryCache(), !context->Channel());
+  if (context->IsLinkPreloadScript() && !context->Channel() &&
+      (request->IsModuleRequest() || request->IsRetrievedFromMemoryCache())) {
+    NotifyPreloadCoalescing(request);
   }
 
   PreloadInfo* pi = mPreloads.AppendElement();

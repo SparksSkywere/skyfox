@@ -124,6 +124,8 @@ nsresult HappyEyeballsConnectionAttempt::CreateHappyEyeballs(
     ipPref = happy_eyeballs::IpPreference::Ipv4Only;
   } else if (mConnInfo->GetIPv4Disabled()) {
     ipPref = happy_eyeballs::IpPreference::Ipv6Only;
+  } else if (StaticPrefs::network_dns_disableIPv6()) {
+    ipPref = happy_eyeballs::IpPreference::Ipv4Only;
   } else if (ent->PreferenceKnown() && ent->mPreferIPv4) {
     ipPref = happy_eyeballs::IpPreference::DualStackPreferV4;
   } else if (!ent->PreferenceKnown() &&
@@ -137,12 +139,14 @@ nsresult HappyEyeballsConnectionAttempt::CreateHappyEyeballs(
   // transactions that can't use HTTP/3 (e.g. WebSocket upgrades), so honor it
   // here too. An http3Only conn info (eager Alt-Svc h3 validation) must not
   // race h1/h2: the point is to warm an h3 connection, and racing could settle
-  // on h2 instead.
+  // on h2 instead. HTTP/3 isn't supported through a SOCKS proxy.
   const bool http3Only = mConnInfo->GetHttp3Only();
+  const bool usingSOCKS =
+      mConnInfo->ProxyInfo() && mConnInfo->ProxyInfo()->IsSOCKS();
   happy_eyeballs::HttpVersions httpVersions{
       /* h1 */ !http3Only,
       /* h2 */ !http3Only && StaticPrefs::network_http_http2_enabled(),
-      /* h3 */ nsHttpHandler::IsHttp3Enabled() &&
+      /* h3 */ nsHttpHandler::IsHttp3Enabled() && !usingSOCKS &&
           !(mCaps & NS_HTTP_DISALLOW_HTTP3),
   };
 
@@ -966,10 +970,6 @@ void HappyEyeballsConnectionAttempt::HandleConnectionResult(
   mConnectionEstablisherTable.Remove(aId);
   NetAddr addr = establisher->Addr();
 
-  // A local establisher refuses synchronously in Start() and never reaches
-  // here, so this means an establisher actually attempted a connection.
-  mAllAttemptsRefusedLocal = false;
-
   LOG((
       "HappyEyeballsConnectionAttempt::HandleConnectionResult %p addr=[%s] "
       "family=[%d] id=%" PRIu64 " isUDP=%d",
@@ -1214,8 +1214,6 @@ nsresult HappyEyeballsConnectionAttempt::EstablishTCPConnection(
     if (establisher->RefusedForLocalAddress()) {
       mLocalAddrRefused = true;
       reason = NS_ERROR_CONNECTION_REFUSED;
-    } else {
-      mAllAttemptsRefusedLocal = false;
     }
     ProcessConnectionResult(
         aTarget.is<NetAddr>() ? aTarget.as<NetAddr>() : NetAddr{}, reason, aId);
@@ -1269,8 +1267,6 @@ nsresult HappyEyeballsConnectionAttempt::EstablishUDPConnection(
     if (establisher->RefusedForLocalAddress()) {
       mLocalAddrRefused = true;
       reason = NS_ERROR_CONNECTION_REFUSED;
-    } else {
-      mAllAttemptsRefusedLocal = false;
     }
     ProcessConnectionResult(aAddr, reason, aId);
   }
@@ -1433,23 +1429,23 @@ void HappyEyeballsConnectionAttempt::RetryWithoutTRR() {
 
 bool HappyEyeballsConnectionAttempt::ShouldRetryForLocalAddress(
     happy_eyeballs::FailureReason aReason) const {
-  // A speculative attempt must not open a connection to a local (RFC1918) peer:
-  // that would let a remote origin use a preconnect/speculative connection to
-  // probe the user's local network before any real navigation (Local Network
-  // Access). So while speculative the establisher refuses local peers outright
-  // rather than "just connecting" -- there is no safe way to speculatively
-  // reach a local address. Claim() lifts that restriction (mAllow1918 becomes
-  // true) once a real transaction takes over, but an establisher may already
-  // have refused the peer before the claim raced in, leaving the attempt
-  // terminally failed. This retry recovers that case.
-  //
-  // Retry only when every attempt was a local-peer refusal and the attempt has
-  // since been claimed (mAllow1918 true, so a non-speculative attempt never
-  // qualifies) with a real transaction to reconnect. The fresh retry allows
-  // local addresses, so it can't refuse again or loop.
-  return aReason == happy_eyeballs::FailureReason::Connection &&
-         mLocalAddrRefused && mAllAttemptsRefusedLocal && mAllow1918 &&
-         RealHttpTransaction();
+  // A speculative attempt refuses local (RFC1918) peers so preconnects can't
+  // probe the local network. If it is claimed after such a refusal, retry with
+  // local addresses allowed; the retry can't refuse again, so it can't loop.
+  if (aReason != happy_eyeballs::FailureReason::Connection) {
+    return false;
+  }
+  // A local peer was refused. Other addresses may also have been tried
+  // (bug 2104185).
+  if (!mLocalAddrRefused) {
+    return false;
+  }
+  // Only true once claimed, so a non-speculative attempt never retries.
+  if (!mAllow1918) {
+    return false;
+  }
+  // Nothing to reconnect without a real transaction.
+  return !!RealHttpTransaction();
 }
 
 void HappyEyeballsConnectionAttempt::RetryForLocalAddress() {
@@ -2077,10 +2073,36 @@ bool HappyEyeballsConnectionAttempt::Claim(nsHttpTransaction* newTransaction) {
       mTransaction = newTransaction;
       ReplayTransportStatuses(mTransaction);
     }
+    ScheduleRetryForLocalAddressAfterClaim();
     return true;
   }
 
   return false;
+}
+
+void HappyEyeballsConnectionAttempt::ScheduleRetryForLocalAddressAfterClaim() {
+  // A peer refused while speculative never reached mConnectionEstablisherTable,
+  // so ResetSpeculativeFlags() above cannot revive it, and waiting for the
+  // attempt to fail means waiting out any other candidate's connect timeout
+  // first. Dispatched because Claim() runs while FindConnToClaim iterates the
+  // attempts this removes.
+  if (!mLocalAddrRefused || mLocalAddrRetryScheduled) {
+    return;
+  }
+  if (!mEntry || !RealHttpTransaction()) {
+    return;
+  }
+  mLocalAddrRetryScheduled = true;
+  DispatchToCurrent(NS_NewRunnableFunction(
+      "HappyEyeballsConnectionAttempt::RetryForLocalAddressAfterClaim",
+      [self = RefPtr{this}]() {
+        if (self->IsTerminal() || !self->mEntry ||
+            !self->RealHttpTransaction()) {
+          return;
+        }
+        self->DoRetry(/* aRetryWithoutTRR = */ false,
+                      "RetryForLocalAddressAfterClaim");
+      }));
 }
 
 NS_IMETHODIMP

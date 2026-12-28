@@ -39,6 +39,8 @@ support-files = [
 
 ["test_exempt_domain_file_type_pairs_from_file_type_download_warnings.js"]
 
+["test_extension_install_lists.js"]
+
 ["test_extensions.js"]
 
 ["test_extensions_uninstall.js"]
@@ -52,6 +54,8 @@ support-files = [
 ["test_extensionsettings_private_browsing.js"]
 
 ["test_extensionsettings_runtime_blocked_hosts.js"]
+
+["test_extensionsettings_system_signed.js"]
 
 ["test_extensionsettings_update_url.js"]
 

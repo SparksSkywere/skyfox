@@ -52,14 +52,15 @@ avoid-blacklist-and-whitelist:
         - browser/base/content/test/browser-safebrowsing/browser_whitelisted.js
         - browser/base/content/test/browser-siteIdentity/browser_no_mcb_for_loopback.js
         - browser/base/content/test/browser-trustPanel/browser_trust_panel.js
-        - browser/base/content/test/browser-trustPanel/browser_trust_panel_icon.js
+        - browser/base/content/test/browser-trustPanel/browser_trust_panel_icon_tracker_count.js
         - browser/base/content/test/browser-trustPanel/browser_trust_panel_privacy_metrics_alignment.js
         - browser/base/content/test/browser-trustPanel/browser_trust_panel_telemetry.js
+        - browser/base/content/test/browser-trustPanel/head_trust_icon.js
         - browser/components/enterprisepolicies/Policies.sys.mjs
         - browser/components/migration/ChromeMigrationUtils.sys.mjs
         - browser/components/migration/ChromeProfileMigrator.sys.mjs
         - browser/components/preferences/config/privacy.mjs
-        - browser/components/preferences/config/permissions-data.mjs
+        - browser/components/preferences/settings/permissions.mjs
         - browser/components/resistfingerprinting/test/mochitest/test_bug1354633_media_error.html
         - browser/components/sessionstore/test/browser_crashedTabs.js
         - browser/components/tabbrowser/test/browser/tabMediaIndicator/browser_mute_webAudio.js

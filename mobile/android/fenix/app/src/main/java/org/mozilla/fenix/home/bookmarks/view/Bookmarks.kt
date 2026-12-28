@@ -44,7 +44,7 @@ import mozilla.components.compose.base.menu.DropdownMenu
 import mozilla.components.compose.base.menu.MenuItem
 import mozilla.components.compose.base.text.Text
 import mozilla.components.compose.base.utils.inComposePreview
-import mozilla.components.support.ktx.util.URLStringUtils
+import mozilla.components.support.ktx.util.UrlStringUtils
 import org.mozilla.fenix.components.components
 import org.mozilla.fenix.compose.Image
 import org.mozilla.fenix.home.bookmarks.Bookmark
@@ -82,8 +82,8 @@ fun Bookmarks(
                 testTagsAsResourceId = true
                 testTag = "bookmarks"
             },
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = FirefoxTheme.layout.space.static200),
+        horizontalArrangement = Arrangement.spacedBy(FirefoxTheme.layout.space.static100),
     ) {
         items(bookmarks) { bookmark ->
             BookmarkItem(
@@ -135,10 +135,10 @@ private fun BookmarkItem(
         ) {
             BookmarkImage(bookmark)
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static100))
 
             Text(
-                text = bookmark.title ?: bookmark.url?.let(URLStringUtils::toLosslessDisplayUrl) ?: "",
+                text = bookmark.title ?: bookmark.url?.let(UrlStringUtils::toLosslessDisplayUrl) ?: "",
                 modifier =
                     Modifier.padding(horizontal = FirefoxTheme.layout.space.static50).semantics {
                         testTagsAsResourceId = true

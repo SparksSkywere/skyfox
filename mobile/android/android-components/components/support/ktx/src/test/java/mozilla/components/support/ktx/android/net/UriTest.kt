@@ -4,6 +4,7 @@
 
 package mozilla.components.support.ktx.android.net
 
+import android.annotation.SuppressLint
 import android.content.ContentResolver
 import android.database.Cursor
 import android.database.MatrixCursor
@@ -27,6 +28,8 @@ import org.mockito.Mockito.doReturn
 import org.mockito.Mockito.doThrow
 
 @RunWith(AndroidJUnit4::class)
+// Lint reads the stubs and verifications on mocks below as real calls.
+@SuppressLint("Recycle")
 class UriTest {
 
     @Test
@@ -57,6 +60,18 @@ class UriTest {
             "github.com",
             "https://github.com/mozilla-mobile/android-components".toUri().hostWithoutCommonPrefixes,
         )
+    }
+
+    @Test
+    fun sameHostWithoutMobileSubdomainAs() {
+        assertTrue("https://m.example.com".toUri().sameHostWithoutMobileSubdomainAs("https://example.com".toUri()))
+        assertTrue(
+            "https://en.m.example.com".toUri().sameHostWithoutMobileSubdomainAs("https://en.example.com".toUri())
+        )
+        assertFalse("https://example.com".toUri().sameHostWithoutMobileSubdomainAs("https://example.org".toUri()))
+        assertFalse("".toUri().sameHostWithoutMobileSubdomainAs("".toUri()))
+        assertFalse("https://example.com".toUri().sameHostWithoutMobileSubdomainAs("".toUri()))
+        assertFalse("".toUri().sameHostWithoutMobileSubdomainAs("https://example.com".toUri()))
     }
 
     @Test

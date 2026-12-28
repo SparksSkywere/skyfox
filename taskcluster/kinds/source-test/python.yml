@@ -469,6 +469,8 @@ ts:
         subsuite: ts
     when:
         files-changed:
+            - 'taskcluster/kinds/source-test/mozlint.yml'
+            - 'tools/lint/typescript-typelibs.yml'
             - 'tools/ts/*.py'
             - 'tools/ts/test/python/**'
             - 'xpcom/components/gen_static_components.py'
@@ -517,6 +519,8 @@ mozbuild:
     when:
         files-changed:
             - '**/moz.configure'
+            - 'browser/installer/linux/script/build-install-script.py'
+            - 'browser/installer/linux/script/install-firefox.sh'
             - 'build/moz.configure/**'
             - 'build/test/python/test_gradle_jvmargs.py'
             - 'build/test/python/test_gradle_user_home_seed.py'

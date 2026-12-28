@@ -9,7 +9,6 @@ import kotlin.test.assertNotNull
 import mozilla.components.service.nimbus.messaging.Message
 import mozilla.components.service.nimbus.messaging.MessageData
 import mozilla.components.service.nimbus.messaging.MessageSurfaceId
-import mozilla.components.service.nimbus.messaging.StyleData
 import mozilla.components.support.test.robolectric.testContext
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -56,15 +55,11 @@ class MessagingReducerTest {
 
     private fun createMessage(
         id: String,
-        action: String = "action-1",
         surface: MessageSurfaceId = FenixMessageSurfaceId.HOMESCREEN,
     ): Message =
         Message(
             id = id,
             data = MessageData(surface = surface),
-            action = action,
-            style = StyleData(),
-            triggerIfAll = listOf(),
             metadata = Message.Metadata(id = id),
         )
 

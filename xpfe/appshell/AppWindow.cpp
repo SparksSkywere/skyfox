@@ -24,6 +24,8 @@
 #include "nsGlobalWindowOuter.h"
 #include "nsIAppShell.h"
 #include "nsIAppShellService.h"
+#include "nsIAppStartup.h"
+#include "mozilla/Components.h"
 #include "nsIDocumentViewer.h"
 #include "mozilla/dom/Document.h"
 #include "mozilla/dom/CanonicalBrowsingContext.h"
@@ -514,12 +516,9 @@ NS_IMETHODIMP AppWindow::Destroy() {
   // destroyed window. This is especially necessary when the eldest window
   // in a stack of modal windows is destroyed first. It happens.
   ExitModalLoop(NS_OK);
-  // XXX: Skip unmapping the window on Linux due to GLX hangs on the compositor
-  // thread with NVIDIA driver 310.32. We don't need to worry about user
-  // interactions with destroyed windows on X11 either.
-#ifndef MOZ_WIDGET_GTK
-  if (mWindow) mWindow->Show(false);
-#endif
+  if (mWindow) {
+    mWindow->Show(false);
+  }
 
   // Raise and focus our parent explicitly on Windows, if visible. Apparently
   // Windows gets the z-order and focus wrong otherwise for nested modal
@@ -993,6 +992,7 @@ NS_IMETHODIMP AppWindow::ForceRoundedDimensions() {
 
   // Calculate the chrome UI size.
   CSSIntSize chromeSizeCSS = windowSizeCSS - contentSizeCSS;
+  chromeSizeCSS -= GetOuterToInnerSizeDifferenceInCSSPixels(mWindow, scale);
 
   CSSIntSize targetSizeCSS;
   // Here, we use the available screen dimensions as the input dimensions to
@@ -2443,6 +2443,12 @@ bool AppWindow::RequestWindowClose(nsIWidget* aWidget) {
                                                 : nullptr);
   nsCOMPtr<EventTarget> eventTarget = do_QueryInterface(window);
 
+  // Failing to reset CloseQuitCheck after a quit request has been vetoed would
+  // make this window unclosable.
+  if (window) {
+    nsGlobalWindowOuter::Cast(window)->ResetCloseQuitCheck();
+  }
+
   RefPtr<PresShell> presShell = mDocShell->GetPresShell();
   if (!presShell) {
     mozilla::DebugOnly<bool> dying;
@@ -2457,6 +2463,33 @@ bool AppWindow::RequestWindowClose(nsIWidget* aWidget) {
                                                nullptr, &status)) &&
         status == nsEventStatus_eConsumeNoDefault)
       return false;
+  }
+
+  // The dispatch above runs script, which may have closed the window already.
+  if (mWindow && !mIsHiddenWindow && mRegistered) {
+    // If no other window would outlive this one then closing it quits the
+    // application. Certain quit paths may have already fired a quit application
+    // request through CanClose, so to avoid double-firing the signal, we look
+    // at CloseQuitCheck.
+    using CloseQuitCheck = nsGlobalWindowOuter::CloseQuitCheck;
+    const CloseQuitCheck closeQuitCheck =
+        window ? nsGlobalWindowOuter::Cast(window)->GetCloseQuitCheck()
+               : CloseQuitCheck::NotRun;
+
+    if (closeQuitCheck == CloseQuitCheck::Vetoed) {
+      return false;
+    }
+
+    if (closeQuitCheck == CloseQuitCheck::NotRun) {
+      nsCOMPtr<nsIAppStartup> appStartup =
+          mozilla::components::AppStartup::Service();
+      bool canCloseWindow = true;
+      if (appStartup &&
+          NS_SUCCEEDED(appStartup->CanCloseWindow(&canCloseWindow)) &&
+          !canCloseWindow) {
+        return false;
+      }
+    }
   }
 
   Destroy();

@@ -2,10 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this file,
  * You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-const ECDH_PARAMS = {
-  name: "ECDH",
-  namedCurve: "P-256",
-};
+/** The ECDH curves supported for ECDH-ES, as JWK "crv" values. */
+export const SUPPORTED_CURVES = Object.freeze(["P-256", "P-384"]);
 const AES_PARAMS = {
   name: "AES-GCM",
   length: 256,
@@ -24,7 +22,7 @@ class JWCrypto {
    * algorithm is enc="A256GCM" [1] and the only supported key encryption algorithm
    * is alg="ECDH-ES" [2].
    *
-   * @param {object} key Peer Public JWK.
+   * @param {object} key Peer Public JWK, on one of the supported curves.
    * @param {ArrayBuffer} data
    *
    * [1] https://tools.ietf.org/html/rfc7518#section-5.3
@@ -33,10 +31,11 @@ class JWCrypto {
    * @returns {Promise<string>}
    */
   async generateJWE(key, data) {
-    // Generate an ephemeral key to use just for this encryption.
+    const ecdhParams = ecdhParamsForCurve(key.crv);
+    // Generate an ephemeral key on the peer's curve to use just for this encryption.
     // The public component gets embedded in the JWE header.
-    const epk = await crypto.subtle.generateKey(ECDH_PARAMS, true, [
-      "deriveKey",
+    const epk = await crypto.subtle.generateKey(ecdhParams, true, [
+      "deriveBits",
     ]);
     const ownPublicJWK = await crypto.subtle.exportKey("jwk", epk.publicKey);
     // Remove properties added by our WebCrypto implementation but that aren't typically
@@ -49,7 +48,7 @@ class JWCrypto {
     const peerPublicKey = await crypto.subtle.importKey(
       "jwk",
       key,
-      ECDH_PARAMS,
+      ecdhParams,
       false,
       []
     );
@@ -103,7 +102,7 @@ class JWCrypto {
    * and the only supported key encryption algorithm is alg="ECDH-ES" [2].
    *
    * @param {"ECDH-ES"} algorithm
-   * @param {CryptoKey} key Local private key
+   * @param {CryptoKey} key Local ECDH private key with the "deriveBits" usage.
    *
    * [1] https://tools.ietf.org/html/rfc7518#section-5.3
    * [2] https://tools.ietf.org/html/rfc7518#section-4.6
@@ -124,10 +123,14 @@ class JWCrypto {
     if ("apu" in header || "apv" in header) {
       throw new Error("apu and apv header values are not supported.");
     }
+    const ecdhParams = ecdhParamsForCurve(key.algorithm.namedCurve);
+    if (header.epk?.crv !== ecdhParams.namedCurve) {
+      throw new Error("Ephemeral key curve does not match local key.");
+    }
     const peerPublicKey = await crypto.subtle.importKey(
       "jwk",
       header.epk,
-      ECDH_PARAMS,
+      ecdhParams,
       false,
       []
     );
@@ -159,6 +162,17 @@ class JWCrypto {
 }
 
 /**
+ * @param {string} crv The JWK "crv" or WebCrypto "namedCurve" value.
+ * @returns {EcKeyImportParams}
+ */
+function ecdhParamsForCurve(crv) {
+  if (!SUPPORTED_CURVES.includes(crv)) {
+    throw new Error(`Unsupported curve: ${crv}`);
+  }
+  return { name: "ECDH", namedCurve: crv };
+}
+
+/**
  * Do an ECDH agreement between a public and private key,
  * returning the derived encryption key as specced by
  * JWA RFC.
@@ -171,19 +185,17 @@ class JWCrypto {
  * @returns {Promise<CryptoKey>}
  */
 async function deriveECDHSharedAESKey(privateKey, publicKey, keyUsages) {
-  const params = { ...ECDH_PARAMS, ...{ public: publicKey } };
-  const sharedKey = await crypto.subtle.deriveKey(
-    params,
-    privateKey,
-    AES_PARAMS,
-    true,
-    keyUsages
+  // The KDF input must be the full shared secret, whose size depends on the curve.
+  const sharedKeyBytes = new Uint8Array(
+    await crypto.subtle.deriveBits(
+      { name: "ECDH", public: publicKey },
+      privateKey,
+      null
+    )
   );
   // This is the NIST Concat KDF specialized to a specific set of parameters,
   // which basically turn it into a single application of SHA256.
   // The details are from the JWA RFC.
-  let sharedKeyBytes = await crypto.subtle.exportKey("raw", sharedKey);
-  sharedKeyBytes = new Uint8Array(sharedKeyBytes);
   const info = [
     "\x00\x00\x00\x07A256GCM", // 7-byte algorithm identifier
     "\x00\x00\x00\x00", // empty PartyUInfo

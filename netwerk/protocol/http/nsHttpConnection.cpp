@@ -572,6 +572,23 @@ nsresult nsHttpConnection::Activate(nsAHttpTransaction* trans, uint32_t caps,
   }
   HandOffConnectPhase(trans);
 
+  // A transaction routed to an alt-svc alternate can be dispatched onto a
+  // connection to the origin, e.g. one Happy Eyeballs opened when the origin
+  // won the race against the alternate. Compare ports rather than routed
+  // hosts, because Happy Eyeballs gives a connection to the origin's port a
+  // connection info without a routed host. An alternate on the origin's port
+  // (another host) therefore keeps its Alt-Used.
+  if (nsHttpTransaction* hTrans = trans->QueryHttpTransaction()) {
+    nsHttpConnectionInfo* transCI = hTrans->ConnectionInfo();
+    int32_t connPort = mConnInfo->GetRoutedHost().IsEmpty()
+                           ? mConnInfo->OriginPort()
+                           : mConnInfo->RoutedPort();
+    if (!transCI->GetRoutedHost().IsEmpty() &&
+        transCI->RoutedPort() != connPort) {
+      hTrans->RemoveAltSvcUsedHeader();
+    }
+  }
+
   if (caps & NS_HTTP_LARGE_KEEPALIVE) {
     mDefaultTimeoutFactor = StaticPrefs::network_http_largeKeepaliveFactor();
   }
@@ -746,15 +763,21 @@ nsresult nsHttpConnection::AddTransaction(nsAHttpTransaction* httpTransaction,
   nsHttpConnectionInfo* transCI = httpTransaction->ConnectionInfo();
   if (httpTrans && !transCI->UsingProxy()) {
     // this is a httptransaction object, being dispatched into a H2 session
-    // ensure it does not violate local network access.
+    // ensure it does not violate local network access. When the connection's
+    // own transaction is being moved into a new session the connection is torn
+    // down; otherwise only the denied stream fails, as the session's other
+    // streams may belong to requests that are allowed to use it.
     NetAddr peerAddr;
     if (NS_SUCCEEDED(GetPeerAddr(&peerAddr)) &&
         !httpTrans->AllowedToConnectToIpAddressSpace(
             peerAddr.GetIpAddressSpace())) {
-      mSocketOutCondition = NS_ERROR_LOCAL_NETWORK_ACCESS_DENIED;
-      CloseTransaction(httpTransaction, mSocketOutCondition);
-      httpTransaction->Close(mSocketOutCondition);
-      return mSocketOutCondition;
+      if (httpTransaction == mTransaction) {
+        mSocketOutCondition = NS_ERROR_LOCAL_NETWORK_ACCESS_DENIED;
+        CloseTransaction(mTransaction, mSocketOutCondition);
+        return mSocketOutCondition;
+      }
+      httpTransaction->Close(NS_ERROR_LOCAL_NETWORK_ACCESS_DENIED);
+      return NS_ERROR_LOCAL_NETWORK_ACCESS_DENIED;
     }
   }
 

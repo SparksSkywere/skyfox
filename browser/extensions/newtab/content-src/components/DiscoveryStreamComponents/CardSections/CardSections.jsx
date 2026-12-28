@@ -21,8 +21,6 @@ import { shouldShowOMCHighlight } from "../../../lib/asrouter-message-utils.mjs"
 import { SectionContextMenu } from "../SectionContextMenu/SectionContextMenu";
 import { SectionFollowButton } from "../SectionFollowButton/SectionFollowButton";
 import { InterestPicker } from "../InterestPicker/InterestPicker";
-// @nova-cleanup(move-directory): Update import path after NovaInterestPicker moves to InterestPicker/
-import { InterestPicker as NovaInterestPicker } from "content-src/components/Nova/InterestPicker/InterestPicker";
 import { AdBanner } from "../AdBanner/AdBanner.jsx";
 import { CardCarousel } from "../CardCarousel/CardCarousel";
 import { TopicNavigation } from "../TopicNavigation/TopicNavigation";
@@ -59,8 +57,6 @@ const PREF_CAROUSEL_SLIDE_COUNT = "discoverystream.carousel.slideCount";
 const PREF_EDITORS_PICK_SHOW_BADGE = "discoverystream.editorsPick.showBadge";
 const PREF_TOPIC_NAVIGATION_ENABLED =
   "discoverystream.sections.topicNavigation.enabled";
-// @nova-cleanup(remove-pref): Remove PREF_NOVA_ENABLED
-const PREF_NOVA_ENABLED = "nova.enabled";
 
 // Divides evenly by 2, 3, and 4 to avoid orphan cards in any column layout.
 const DEFAULT_MAX_TILES = 12;
@@ -361,7 +357,7 @@ function CardSection({
   const mayHaveSectionsPersonalization =
     prefs[PREF_SECTIONS_PERSONALIZATION_ENABLED];
   // @nova-cleanup(remove-conditional): Remove novaEnabled, always use Nova layout
-  const novaEnabled = prefs[PREF_NOVA_ENABLED];
+  const novaEnabled = true;
   // @nova-cleanup(remove-conditional): Drop the novaEnabled check
   const carouselEnabled =
     (prefs.trainhopConfig?.carousel?.enabled || prefs[PREF_CAROUSEL_ENABLED]) &&
@@ -878,7 +874,7 @@ function CardSections({
   const personalizationEnabled = prefs[PREF_SECTIONS_PERSONALIZATION_ENABLED];
   const interestPickerEnabled = prefs[PREF_INTEREST_PICKER_ENABLED];
   // @nova-cleanup(remove-conditional): Remove novaEnabled check once classic path is gone
-  const novaEnabled = prefs[PREF_NOVA_ENABLED];
+  const novaEnabled = true;
   // @nova-cleanup(remove-conditional): Drop the novaEnabled check
   const topicNavigationEnabled =
     (prefs.trainhopConfig?.topicNavigation?.enabled ||
@@ -1006,15 +1002,11 @@ function CardSections({
   ) {
     const index = interestPicker.receivedFeedRank - 1;
 
-    // @nova-cleanup(remove-conditional): Remove novaEnabled check, always use NovaInterestPicker
-    const InterestPickerComponent = novaEnabled
-      ? NovaInterestPicker
-      : InterestPicker;
     sectionsToRender.splice(
       // Math.min is used here to ensure the given row stays within the bounds of the sectionsToRender array.
       Math.min(sectionsToRender.length - 1, index),
       0,
-      <InterestPickerComponent
+      <InterestPicker
         title={interestPicker.title}
         subtitle={interestPicker.subtitle}
         interests={interestPicker.sections || []}

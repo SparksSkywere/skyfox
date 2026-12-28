@@ -28,19 +28,28 @@ data class CreditCardIssuerNetwork(
  * @param endRange The end issuer identification number range.
  * @param cardNumberMaxLength A list of the range of maximum card number lengths.
  */
-data class CreditCardIIN(
+data class CreditCardIin(
     val creditCardIssuerNetwork: CreditCardIssuerNetwork,
     val startRange: Int,
     val endRange: Int,
     val cardNumberMaxLength: List<Int>,
 )
 
+private const val DEFAULT_SECURITY_CODE_LENGTH = 3
+private const val AMEX_SECURITY_CODE_LENGTH = 4
+
 /**
  * Enum of supported credit card network types. This list mirrors the networks from
  * https://searchfox.org/firefox-main/source/toolkit/modules/CreditCard.jsm
+ *
+ * @property cardName The name of the credit card network.
+ * @property securityCodeLength The number of digits that the security code of a card of this network must have.
  */
-enum class CreditCardNetworkType(val cardName: String) {
-    AMEX("amex"),
+enum class CreditCardNetworkType(
+    val cardName: String,
+    val securityCodeLength: Int = DEFAULT_SECURITY_CODE_LENGTH,
+) {
+    AMEX("amex", securityCodeLength = AMEX_SECURITY_CODE_LENGTH),
     CARTEBANCAIRE("cartebancaire"),
     DINERS("diners"),
     DISCOVER("discover"),
@@ -49,7 +58,16 @@ enum class CreditCardNetworkType(val cardName: String) {
     MIR("mir"),
     UNIONPAY("unionpay"),
     VISA("visa"),
-    GENERIC(""),
+    GENERIC("");
+
+    /** Returns whether [securityCode] has only digits and the length that this network requires. */
+    fun isValidSecurityCode(securityCode: String): Boolean =
+        securityCode.length == securityCodeLength && securityCode.all { it.isDigit() }
+
+    companion object {
+        /** The length of the longest security code of all networks. */
+        val MAX_SECURITY_CODE_LENGTH = entries.maxOf { it.securityCodeLength }
+    }
 }
 
 /** A mapping of credit card numbers to their respective credit card issuers. */
@@ -129,25 +147,25 @@ internal object CreditCardUtils {
      */
     private val creditCardIINs =
         listOf(
-                CreditCardIIN(
+                CreditCardIin(
                     creditCardIssuerNetwork = AMEX,
                     startRange = 34,
                     endRange = 34,
                     cardNumberMaxLength = listOf(15),
                 ),
-                CreditCardIIN(
+                CreditCardIin(
                     creditCardIssuerNetwork = AMEX,
                     startRange = 37,
                     endRange = 37,
                     cardNumberMaxLength = listOf(15),
                 ),
-                CreditCardIIN(
+                CreditCardIin(
                     creditCardIssuerNetwork = CARTEBANCAIRE,
                     startRange = 4035,
                     endRange = 4035,
                     cardNumberMaxLength = listOf(16),
                 ),
-                CreditCardIIN(
+                CreditCardIin(
                     creditCardIssuerNetwork = CARTEBANCAIRE,
                     startRange = 4360,
                     endRange = 4360,
@@ -155,97 +173,97 @@ internal object CreditCardUtils {
                 ),
                 // We diverge from Wikipedia here, because Diners card
                 // support length of 14-19.
-                CreditCardIIN(
+                CreditCardIin(
                     creditCardIssuerNetwork = DINERS,
                     startRange = 300,
                     endRange = 305,
                     cardNumberMaxLength = listOf(14, 19),
                 ),
-                CreditCardIIN(
+                CreditCardIin(
                     creditCardIssuerNetwork = DINERS,
                     startRange = 3095,
                     endRange = 3095,
                     cardNumberMaxLength = listOf(14, 19),
                 ),
-                CreditCardIIN(
+                CreditCardIin(
                     creditCardIssuerNetwork = DINERS,
                     startRange = 36,
                     endRange = 36,
                     cardNumberMaxLength = listOf(14, 19),
                 ),
-                CreditCardIIN(
+                CreditCardIin(
                     creditCardIssuerNetwork = DINERS,
                     startRange = 38,
                     endRange = 39,
                     cardNumberMaxLength = listOf(14, 19),
                 ),
-                CreditCardIIN(
+                CreditCardIin(
                     creditCardIssuerNetwork = DISCOVER,
                     startRange = 6011,
                     endRange = 6011,
                     cardNumberMaxLength = listOf(16, 19),
                 ),
-                CreditCardIIN(
+                CreditCardIin(
                     creditCardIssuerNetwork = DISCOVER,
                     startRange = 622126,
                     endRange = 622925,
                     cardNumberMaxLength = listOf(16, 19),
                 ),
-                CreditCardIIN(
+                CreditCardIin(
                     creditCardIssuerNetwork = DISCOVER,
                     startRange = 624000,
                     endRange = 626999,
                     cardNumberMaxLength = listOf(16, 19),
                 ),
-                CreditCardIIN(
+                CreditCardIin(
                     creditCardIssuerNetwork = DISCOVER,
                     startRange = 628200,
                     endRange = 628899,
                     cardNumberMaxLength = listOf(16, 19),
                 ),
-                CreditCardIIN(
+                CreditCardIin(
                     creditCardIssuerNetwork = DISCOVER,
                     startRange = 64,
                     endRange = 65,
                     cardNumberMaxLength = listOf(16, 19),
                 ),
-                CreditCardIIN(
+                CreditCardIin(
                     creditCardIssuerNetwork = JCB,
                     startRange = 3528,
                     endRange = 3589,
                     cardNumberMaxLength = listOf(16, 19),
                 ),
-                CreditCardIIN(
+                CreditCardIin(
                     creditCardIssuerNetwork = MASTERCARD,
                     startRange = 2221,
                     endRange = 2720,
                     cardNumberMaxLength = listOf(16),
                 ),
-                CreditCardIIN(
+                CreditCardIin(
                     creditCardIssuerNetwork = MASTERCARD,
                     startRange = 51,
                     endRange = 55,
                     cardNumberMaxLength = listOf(16),
                 ),
-                CreditCardIIN(
+                CreditCardIin(
                     creditCardIssuerNetwork = MIR,
                     startRange = 2200,
                     endRange = 2204,
                     cardNumberMaxLength = listOf(16),
                 ),
-                CreditCardIIN(
+                CreditCardIin(
                     creditCardIssuerNetwork = UNIONPAY,
                     startRange = 62,
                     endRange = 62,
                     cardNumberMaxLength = listOf(16, 19),
                 ),
-                CreditCardIIN(
+                CreditCardIin(
                     creditCardIssuerNetwork = UNIONPAY,
                     startRange = 81,
                     endRange = 81,
                     cardNumberMaxLength = listOf(16, 19),
                 ),
-                CreditCardIIN(
+                CreditCardIin(
                     creditCardIssuerNetwork = VISA,
                     startRange = 4,
                     endRange = 4,
@@ -255,16 +273,16 @@ internal object CreditCardUtils {
             .sortedWith { a, b -> b.startRange - a.startRange }
 
     /**
-     * Returns the [CreditCardIIN] for the provided credit card number.
+     * Returns the [CreditCardIin] for the provided credit card number.
      *
      * Based on
      * https://searchfox.org/mozilla-central/rev/4275e4bd2b2aba34b2c69b314c4b50bdf83520af/toolkit/modules/CreditCard.jsm#229
      *
      * @param cardNumber The credit card number.
-     * @return the [CreditCardIIN] for the provided credit card number or null if it does not match any of the
+     * @return the [CreditCardIin] for the provided credit card number or null if it does not match any of the
      *   recognized credit card issuers.
      */
-    fun getCreditCardIIN(cardNumber: String): CreditCardIIN? {
+    fun getCreditCardIIN(cardNumber: String): CreditCardIin? {
         val safeCardNumber = cardNumber.toCreditCardNumber()
         for (issuer in creditCardIINs) {
             if (issuer.cardNumberMaxLength.size == 1 && issuer.cardNumberMaxLength[0] != safeCardNumber.length) {
@@ -298,9 +316,9 @@ internal object CreditCardUtils {
 }
 
 /**
- * Returns the [CreditCardIIN] for the provided credit card number.
+ * Returns the [CreditCardIin] for the provided credit card number.
  *
- * @return the [CreditCardIIN] for the provided credit card number or null if it does not match any of the recognized
+ * @return the [CreditCardIin] for the provided credit card number or null if it does not match any of the recognized
  *   credit card issuers.
  */
 fun String.creditCardIIN() = CreditCardUtils.getCreditCardIIN(this)
@@ -327,19 +345,14 @@ fun String.validateCreditCardNumber(): Boolean {
     return luhnAlgorithmValidation(creditCardNumber)
 }
 
-/** The number of digits in the security code of an American Express card, which is the longest security code. */
-const val AMEX_SECURITY_CODE_LENGTH = 4
-
-/** The number of digits in the security code of cards that are not American Express cards. */
-const val DEFAULT_SECURITY_CODE_LENGTH = 3
-
-/** Returns whether this credit card number, with or without spaces, is an American Express card number. */
-fun String.isAmexCardNumber(): Boolean =
-    creditCardIIN()?.creditCardIssuerNetwork?.name == CreditCardNetworkType.AMEX.cardName
-
-/** Returns the number of digits that the security code of the card with [cardNumber] must have. */
-fun requiredSecurityCodeLength(cardNumber: String): Int =
-    if (cardNumber.isAmexCardNumber()) AMEX_SECURITY_CODE_LENGTH else DEFAULT_SECURITY_CODE_LENGTH
+/**
+ * Returns the [CreditCardNetworkType] of this credit card number, with or without spaces, or
+ * [CreditCardNetworkType.GENERIC] if it does not match any of the recognized credit card issuers.
+ */
+fun String.creditCardNetworkType(): CreditCardNetworkType {
+    val networkName = creditCardIIN()?.creditCardIssuerNetwork?.name
+    return CreditCardNetworkType.entries.firstOrNull { it.cardName == networkName } ?: CreditCardNetworkType.GENERIC
+}
 
 private const val DECIMAL_BASE = 10
 

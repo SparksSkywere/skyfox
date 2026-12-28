@@ -152,6 +152,7 @@ export let RemotePageAccessManager = {
         "browser.netError.illustration.enabled",
       ],
       RPMGetHostForDisplay: ["*"],
+      RPMGetShortDescriptionArgs: ["*"],
       RPMGetInnermostAsciiHost: ["*"],
       RPMGetHttpResponseHeader: ["*"],
       RPMIsTRROnlyFailure: ["*"],
@@ -194,7 +195,6 @@ export let RemotePageAccessManager = {
       RPMGetFormatURLPref: ["app.support.baseURL"],
       RPMIsWindowPrivate: ["*"],
       RPMGetBoolPref: [
-        "browser.nova.enabled",
         "browser.privateWindowRedesign.enabled",
         "browser.privatebrowsing.introAnimationShown",
       ],
@@ -207,7 +207,6 @@ export let RemotePageAccessManager = {
     "about:editprofile": {
       RPMSendQuery: [
         "Profiles:GetEditProfileContent",
-        "Profiles:UpdateProfileTheme",
         "Profiles:UpdateProfileAvatar",
         "Profiles:SetDesktopShortcut",
       ],
@@ -223,7 +222,6 @@ export let RemotePageAccessManager = {
     "about:newprofile": {
       RPMSendQuery: [
         "Profiles:GetNewProfileContent",
-        "Profiles:UpdateProfileTheme",
         "Profiles:UpdateProfileAvatar",
         "Profiles:GetEditProfileContent",
       ],

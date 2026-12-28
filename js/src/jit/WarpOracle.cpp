@@ -1442,6 +1442,15 @@ AbortReasonOr<Ok> WarpScriptOracle::maybeInlineIC(WarpOpSnapshotList& snapshots,
           return abort(AbortReason::Error);
         }
         break;
+#ifdef NIGHTLY_BUILD
+      case CacheOp::CallRegExpGlobalSearcherResult:
+        reader.argsForCallRegExpGlobalSearcherResult();  // Unused.
+        if (!oracle_->snapshotJitZoneStub(
+                JitZone::StubKind::RegExpGlobalSearcher)) {
+          return abort(AbortReason::Error);
+        }
+        break;
+#endif
       case CacheOp::RegExpBuiltinExecMatchResult:
         reader.argsForRegExpBuiltinExecMatchResult();  // Unused.
         if (!oracle_->snapshotJitZoneStub(JitZone::StubKind::RegExpExecMatch)) {
@@ -1721,7 +1730,7 @@ AbortReasonOr<bool> WarpScriptOracle::maybeInlineCall(
 
   // Read barrier for weak stub data copied into the snapshot.
   Zone* zone = jitCode->zone();
-  if (zone->needsMarkingBarrier()) {
+  if (zone->needsIncrementalBarrier()) {
     TraceWeakCacheIRStub(zone->barrierTracer(), stub, stub->stubInfo());
   }
 
@@ -1745,16 +1754,18 @@ AbortReasonOr<bool> WarpScriptOracle::maybeInlineCall(
         // If we monomorphically inline mutually recursive functions,
         // we can reach this point more than once for the same stub.
         // We should only unlink the stub once.
+        gc::AutoMarkingLock lock(cx_->zone(), icScript_->markingLock());
         ICEntry* entry = icScript_->icEntryForStub(fallbackStub);
         MOZ_ASSERT_IF(entry->firstStub() != stub,
                       entry->firstStub() == stub->next());
         if (entry->firstStub() == stub) {
-          fallbackStub->unlinkStub(cx_->zone(), entry, /*prev=*/nullptr, stub);
+          fallbackStub->unlinkStub(cx_->zone(), entry, /*prev=*/nullptr, stub,
+                                   lock);
         }
         targetScript->setUninlineable();
         info_->inlineScriptTree()->removeCallee(inlineScriptTree);
         if (isTrialInlined) {
-          icScript_->removeInlinedChild(loc.bytecodeToOffset(script_));
+          icScript_->removeInlinedChild(loc.bytecodeToOffset(script_), lock);
         }
         fallbackStub->setTrialInliningState(TrialInliningState::Failure);
         oracle_->ignoreFailedICHash();

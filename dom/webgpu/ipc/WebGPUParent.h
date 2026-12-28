@@ -7,7 +7,6 @@
 
 #include <unordered_map>
 
-#include "base/timer.h"
 #include "mozilla/WeakPtr.h"
 #include "mozilla/dom/ipc/IdType.h"
 #include "mozilla/webgpu/ExternalTexture.h"
@@ -44,7 +43,7 @@ class WebGPUParent final : public PWebGPUParent, public SupportsWeakPtr {
   NS_INLINE_DECL_THREADSAFE_REFCOUNTING(WebGPUParent, override)
 
  public:
-  explicit WebGPUParent(const dom::ContentParentId& aContentId);
+  WebGPUParent(const dom::ContentParentId& aContentId, GeckoChildID aChildID);
 
   void PostAdapterRequestDevice(RawId aDeviceId);
   void BufferUnmap(RawId aDeviceId, RawId aBufferId, bool aFlush);
@@ -165,10 +164,10 @@ class WebGPUParent final : public PWebGPUParent, public SupportsWeakPtr {
   std::unordered_map<RawId, BufferMapData> mSharedMemoryMap;
 
   const dom::ContentParentId mContentId;
+  const GeckoChildID mChildID;
 
  private:
   virtual ~WebGPUParent();
-  void MaintainDevices();
 
   /* Return a `MappedRangeGuard` for the `aSize` bytes at offset
    * `aStart` within `aBufferId`, or `Nothing` on failure.
@@ -182,7 +181,6 @@ class WebGPUParent final : public PWebGPUParent, public SupportsWeakPtr {
                                           uint64_t aStart, uint64_t aSize);
 
   UniquePtr<ffi::WGPUGlobal> mContext;
-  base::RepeatingTimer<WebGPUParent> mTimer;
 
   /// Associated presentation data for each swapchain.
   std::unordered_map<layers::RemoteTextureOwnerId, RefPtr<PresentationData>,

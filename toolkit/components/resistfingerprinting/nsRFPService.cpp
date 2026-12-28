@@ -44,7 +44,6 @@
 #include "mozilla/dom/BrowsingContext.h"
 #include "mozilla/dom/CanvasRenderingContextHelper.h"
 #include "mozilla/dom/CanvasRenderingContext2D.h"
-#include "mozilla/dom/CanvasUtils.h"
 #include "mozilla/dom/CanonicalBrowsingContext.h"
 #include "mozilla/dom/Document.h"
 #include "mozilla/dom/Element.h"
@@ -439,6 +438,10 @@ void nsRFPService::PrefChanged(const char* aPref) {
       NS_WARNING_ASSERTION(NS_SUCCEEDED(rv),
                            "Failed to refresh the fingerprinting overrides");
     }
+    // nsContentUtils' RFP pref callback may run before this one and see the
+    // stale override list, so refresh the sandboxes again now that it's
+    // updated.
+    xpc::RefreshSandboxesRTPCallerType();
   } else if (pref.EqualsLiteral(GLEAN_DATA_SUBMISSION_PREF)) {
     if (XRE_IsParentProcess() &&
         !Preferences::GetBool(GLEAN_DATA_SUBMISSION_PREF, false)) {
@@ -1355,9 +1358,6 @@ nsresult nsRFPService::GetBrowsingSessionKey(
           RFPTarget::CanvasRandomization) &&
       !nsContentUtils::ShouldResistFingerprinting(
           "Checking the target activation globally without local context",
-          RFPTarget::WebGLRandomization) &&
-      !nsContentUtils::ShouldResistFingerprinting(
-          "Checking the target activation globally without local context",
           RFPTarget::EfficientCanvasRandomization)) {
     return NS_ERROR_NOT_AVAILABLE;
   }
@@ -1459,8 +1459,6 @@ Maybe<nsTArray<uint8_t>> nsRFPService::GenerateKey(nsIChannel* aChannel) {
   // protection currently.
   if (!nsContentUtils::ShouldResistFingerprinting(
           aChannel, RFPTarget::CanvasRandomization) &&
-      !nsContentUtils::ShouldResistFingerprinting(
-          aChannel, RFPTarget::WebGLRandomization) &&
       !nsContentUtils::ShouldResistFingerprinting(
           aChannel, RFPTarget::EfficientCanvasRandomization)) {
     return Nothing();
@@ -1697,7 +1695,7 @@ nsresult nsRFPService::GenerateCanvasKeyFromImageData(
   // There is no random key for this cookieJarSettings. This means that the
   // randomization is disabled. So, we can bail out from here without doing
   // anything.
-  if (NS_FAILED(rv)) {
+  if (NS_FAILED(rv) || randomKey.Length() != 32) {
     return NS_ERROR_FAILURE;
   }
 
@@ -1855,9 +1853,8 @@ void nsRFPService::PotentiallyDumpImage(nsIPrincipal* aPrincipal,
 
 // static
 nsresult nsRFPService::RandomizePixels(nsICookieJarSettings* aCookieJarSettings,
-                                       nsIPrincipal* aPrincipal, uint8_t* aData,
-                                       uint32_t aWidth, uint32_t aHeight,
-                                       uint32_t aSize,
+                                       uint8_t* aData, uint32_t aWidth,
+                                       uint32_t aHeight, uint32_t aSize,
                                        gfx::SurfaceFormat aSurfaceFormat) {
   constexpr uint8_t bytesPerChannel = 1;
   constexpr uint8_t bytesPerPixel = 4 * bytesPerChannel;
@@ -1875,15 +1872,15 @@ nsresult nsRFPService::RandomizePixels(nsICookieJarSettings* aCookieJarSettings,
           "Unsupported surface format for pixel randomization");
       return NS_ERROR_INVALID_ARG;
   }
-  return RandomizeElements(aCookieJarSettings, aPrincipal, aData, aSize,
-                           bytesPerPixel, bytesPerChannel, offset, true);
+  return RandomizeElements(aCookieJarSettings, aData, aSize, bytesPerPixel,
+                           bytesPerChannel, offset, true);
 }
 
 // static
 nsresult nsRFPService::RandomizeElements(
-    nsICookieJarSettings* aCookieJarSettings, nsIPrincipal* aPrincipal,
-    uint8_t* aData, uint32_t aSizeInBytes, uint8_t aElementsPerGroup,
-    uint8_t aBytesPerElement, uint8_t aElementOffset, bool aSkipLastElement) {
+    nsICookieJarSettings* aCookieJarSettings, uint8_t* aData,
+    uint32_t aSizeInBytes, uint8_t aElementsPerGroup, uint8_t aBytesPerElement,
+    uint8_t aElementOffset, bool aSkipLastElement) {
   NS_ENSURE_ARG_POINTER(aData);
   MOZ_ASSERT(aElementsPerGroup >= 1);
   MOZ_ASSERT(aBytesPerElement >= 1);
@@ -1897,11 +1894,6 @@ nsresult nsRFPService::RandomizeElements(
   uint32_t groupCount = aSizeInBytes / groupSize;
 
   if (groupCount <= 1) {
-    return NS_OK;
-  }
-
-  if (aPrincipal && CanvasUtils::GetCanvasExtractDataPermission(aPrincipal) ==
-                        nsIPermissionManager::ALLOW_ACTION) {
     return NS_OK;
   }
 
@@ -3046,6 +3038,8 @@ Maybe<RFPTargetSet> nsRFPService::GetOverriddenFingerprintingSettingsForURI(
   if (NS_FAILED(rv)) {
     return Nothing();
   }
+  firstPartyDomain.Trim(".", /* aTrimLeading = */ false,
+                        /* aTrimTrailing = */ true);
 
   // The check is for a first-party load. A first-party load can be a
   // top-level load or a first-party subresource/iframe load. The first-party
@@ -3091,6 +3085,8 @@ Maybe<RFPTargetSet> nsRFPService::GetOverriddenFingerprintingSettingsForURI(
   if (NS_FAILED(rv)) {
     return Nothing();
   }
+  thirdPartyDomain.Trim(".", /* aTrimLeading = */ false,
+                        /* aTrimTrailing = */ true);
 
   // Test {first-party domain, *} scope.
   key.Assign(firstPartyDomain);
@@ -3359,7 +3355,7 @@ nsresult nsRFPService::GenerateRandomizationKeyFromHash(
     nsACString& aHex) {
   MOZ_ASSERT(aHex.IsEmpty(), "aHex should be empty");
 
-  if (aRandomizationKeyStr.IsEmpty()) {
+  if (aRandomizationKeyStr.Length() != 32) {
     return NS_ERROR_INVALID_ARG;
   }
 
@@ -3456,15 +3452,12 @@ void nsRFPService::CalculateFontLocaleAllowlist() {
       sAllowedFonts->ClearAndRetainStorage();
     }
 
-    nsAutoCString acceptLang;
+    nsTArray<nsCString> acceptLangs;
     nsresult rv =
-        intl::LocaleService::GetInstance()->GetAcceptLanguages(acceptLang);
+        intl::LocaleService::GetInstance()->GetAcceptLanguages(acceptLangs);
     NS_ENSURE_SUCCESS_VOID(rv);
 
-    ToLowerCase(acceptLang);
-
-    for (const nsDependentCSubstring& locale :
-         nsCCharSeparatedTokenizer(acceptLang, ',').ToRange()) {
+    for (const auto& locale : acceptLangs) {
       for (const FontInclusionRule& fontRules : fontInclusionRules) {
         for (const LocaleMatchingRule* localeRule = fontRules.langs;
              localeRule->lang != nullptr; localeRule++) {

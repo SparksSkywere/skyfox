@@ -244,7 +244,7 @@ private fun LiveStatus(modifier: Modifier = Modifier) {
                     shape = MaterialTheme.shapes.small,
                 )
                 .clip(MaterialTheme.shapes.small)
-                .padding(horizontal = 8.dp)
+                .padding(horizontal = AcornTheme.layout.space.static100)
     ) {
         Text(
             text = stringResource(R.string.mozac_browser_awesomebar_sport_suggestion_live),
@@ -280,7 +280,7 @@ private fun Team(
                 Image(
                     bitmap = icon.asImageBitmap(),
                     contentDescription = null,
-                    modifier = Modifier.size(64.dp),
+                    modifier = Modifier.size(AcornTheme.layout.size.static800),
                 )
             }
             Text(

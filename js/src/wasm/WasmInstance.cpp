@@ -1028,8 +1028,8 @@ bool Instance::initElems(JSContext* cx, uint32_t tableIndex,
     // Initialize this table of functions without creating any intermediate
     // JSFunctions.
     bool ok = iterElemsFunctions(
-        seg, [&](uint32_t i, void* code, Instance* instance) -> bool {
-          table.setFuncRef(dstOffset + i, code, instance);
+        seg, [&](uint32_t i, uint32_t funcIndex, Instance* instance) -> bool {
+          table.setFuncRef(dstOffset + i, funcIndex, instance);
           return true;
         });
     if (!ok) {
@@ -1080,10 +1080,9 @@ bool Instance::iterElemsFunctions(const ModuleElemSegment& seg,
           // This element is a wasm function imported from another
           // instance. To preserve the === function identity required by
           // the JS embedding spec, we must get the imported function's
-          // underlying CodeRange.funcCheckedCallEntry and Instance so that
-          // future Table.get()s produce the same function object as was
-          // imported.
-          if (!onFunc(i, fun->wasmCheckedCallEntry(), &fun->wasmInstance())) {
+          // underlying function index and Instance so that future
+          // Table.get()s produce the same function object as was imported.
+          if (!onFunc(i, fun->wasmFuncIndex(), &fun->wasmInstance())) {
             return false;
           }
           continue;
@@ -1091,10 +1090,7 @@ bool Instance::iterElemsFunctions(const ModuleElemSegment& seg,
       }
     }
 
-    const CodeRange* codeRange;
-    uint8_t* codeBase;
-    code().funcCodeRange(elemFuncIndex, &codeRange, &codeBase);
-    if (!onFunc(i, codeBase + codeRange->funcCheckedCallEntry(), this)) {
+    if (!onFunc(i, elemFuncIndex, this)) {
       return false;
     }
   }
@@ -1865,7 +1861,8 @@ static bool ArrayCopyFromElem(JSContext* cx, Handle<WasmArrayObject*> arrayObj,
 #ifdef ENABLE_WASM_JSPI
 
 /* static */ void* Instance::contNew(Instance* instance, void* funcRef,
-                                     void* baseFrameStub) {
+                                     void* baseFrameStub,
+                                     uint32_t paramsAreaBytes) {
   MOZ_ASSERT(SASigContNew.failureMode == FailureMode::FailOnNullPtr);
   JSContext* cx = instance->cx();
   Rooted<JSFunction*> target(cx, static_cast<JSFunction*>(funcRef));
@@ -1876,8 +1873,8 @@ static bool ArrayCopyFromElem(JSContext* cx, Handle<WasmArrayObject*> arrayObj,
   MOZ_ASSERT(target->isWasm());
 
   const Code& creatorCode = instance->code();
-  ContObject* cont =
-      ContObject::create(cx, target, baseFrameStub, &creatorCode);
+  ContObject* cont = ContObject::create(cx, target, paramsAreaBytes,
+                                        baseFrameStub, &creatorCode);
   return AnyRef::fromJSObjectOrNull(cont).forCompiledCode();
 }
 
@@ -2464,10 +2461,15 @@ Instance::Instance(JSContext* cx, Handle<WasmInstanceObject*> object,
       hasWasmMxcsr_(false),
 #endif
       allocSites_(nullptr),
-      jsJitExceptionHandler_(
-          cx->runtime()->jitRuntime()->getExceptionTail().value),
       preBarrierCode_(
           cx->runtime()->jitRuntime()->preBarrier(MIRType::WasmAnyRef).value),
+      addressOfLastBufferedWholeCell_(
+          cx->runtime()->gc.addressOfLastBufferedWholeCell()),
+      hasAllocationMetadataBuilder_(
+          cx->realm()->hasAllocationMetadataBuilder()),
+      jsJitExceptionHandler_(
+          cx->runtime()->jitRuntime()->getExceptionTail().value),
+      builtinFailed_(0),
       storeBuffer_(&cx->runtime()->gc.storeBuffer()),
       object_(object),
       code_(std::move(code)),
@@ -2475,15 +2477,7 @@ Instance::Instance(JSContext* cx, Handle<WasmInstanceObject*> object,
       maybeDebug_(std::move(maybeDebug)),
       debugFilter_(nullptr),
       callRefMetrics_(nullptr),
-      maxInitializedGlobalsIndexPlus1_(0),
-#if defined(JS_CODEGEN_X86) || defined(JS_CODEGEN_X64)
-      ieeeMxcsr_(0),
-      wasmMxcsr_(0),
-#endif
-      hasAllocationMetadataBuilder_(
-          cx->realm()->hasAllocationMetadataBuilder()),
-      addressOfLastBufferedWholeCell_(
-          cx->runtime()->gc.addressOfLastBufferedWholeCell()) {
+      maxInitializedGlobalsIndexPlus1_(0) {
   std::fill(std::begin(baselineScratchWords_), std::end(baselineScratchWords_),
             0);
 }

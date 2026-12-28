@@ -13,7 +13,7 @@ use std::{
     collections::HashMap,
     ffi::c_void,
     io,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6},
     num::NonZeroUsize,
     path::PathBuf,
     ptr,
@@ -40,8 +40,8 @@ use neqo_http3::{
 use neqo_transport::{
     stream_id::StreamType, streams::SendGroupId, CongestionControl, Connection,
     ConnectionParameters, DatagramQueueOutcome, Error as TransportError, HyStartCssBaseline,
-    Output, OutputBatch, RandomConnectionIdGenerator, SlowStart, Stats as TransportStats,
-    StreamDataLimit, StreamId, Version,
+    Output, OutputBatch, PtoStopReason, RandomConnectionIdGenerator, SlowStart,
+    Stats as TransportStats, StreamDataLimit, StreamId, Version,
 };
 use nserror::{
     nsresult, NS_BASE_STREAM_WOULD_BLOCK, NS_ERROR_CONNECTION_REFUSED,
@@ -174,6 +174,7 @@ extern "C" {
     pub fn moz_netaddr_get_family(arg: *const NetAddr) -> u16;
     pub fn moz_netaddr_get_network_order_ip(arg: *const NetAddr) -> u32;
     pub fn moz_netaddr_get_ipv6(arg: *const NetAddr) -> *const u8;
+    pub fn moz_netaddr_get_ipv6_scope_id(arg: *const NetAddr) -> u32;
     pub fn moz_netaddr_get_network_order_port(arg: *const NetAddr) -> u16;
 }
 
@@ -220,7 +221,14 @@ fn netaddr_to_socket_addr(arg: *const NetAddr) -> Result<SocketAddr, nsresult> {
                 .try_into()
                 .expect("slice with incorrect length");
             let ipv6 = Ipv6Addr::from(ipv6_slice);
-            return Ok(SocketAddr::new(IpAddr::V6(ipv6), port));
+            // neqo compares the full address with each received packet's source, which
+            // the kernel reports with a zero flowinfo, so only keep the scope.
+            return Ok(SocketAddr::V6(SocketAddrV6::new(
+                ipv6,
+                port,
+                0,
+                moz_netaddr_get_ipv6_scope_id(arg),
+            )));
         }
     }
 
@@ -371,6 +379,8 @@ type SendFunc = extern "C" fn(
     addr_family: u16,
     addr: *const u8,
     port: u16,
+    flowinfo: u32,
+    scope_id: u32,
     data: *const u8,
     size: u32,
 ) -> nsresult;
@@ -385,6 +395,37 @@ fn callback_timeout_us(to: Duration) -> Option<u64> {
         to
     };
     u64::try_from(to.as_nanos().div_ceil(1_000)).ok()
+}
+
+fn call_send_func(
+    send_func: SendFunc,
+    context: *mut c_void,
+    dest: SocketAddr,
+    data: *const u8,
+    size: u32,
+) -> nsresult {
+    match dest {
+        SocketAddr::V4(v4) => send_func(
+            context,
+            AF_INET_U16,
+            v4.ip().octets().as_ptr(),
+            v4.port(),
+            0,
+            0,
+            data,
+            size,
+        ),
+        SocketAddr::V6(v6) => send_func(
+            context,
+            AF_INET6_U16,
+            v6.ip().octets().as_ptr(),
+            v6.port(),
+            v6.flowinfo(),
+            v6.scope_id(),
+            data,
+            size,
+        ),
+    }
 }
 
 #[cfg(unix)]
@@ -752,7 +793,7 @@ impl NeqoHttp3Conn {
             let add = |label: &str, value: usize| {
                 glean::http_3_quic_frame_count
                     .get(&(label.to_string() + postfix))
-                    .add(value.try_into().unwrap_or(i32::MAX));
+                    .add(value.try_into().unwrap_or(u32::MAX));
             };
 
             add("ack", s.ack);
@@ -795,16 +836,31 @@ impl NeqoHttp3Conn {
 
         // neqo's `pto_stops` buckets PTO streaks by length: the highest set bucket
         // is the longest run of consecutive PTOs the connection saw, i.e. how deep
-        // it fell into a black hole. Record that run length once per connection.
-        let max_consecutive_ptos = i64::try_from(
-            stats
+        // it fell into a black hole. Record that run length once per connection,
+        // overall (`None`) and per stop reason.
+        let max_consecutive_ptos = |reason: Option<PtoStopReason>| {
+            let count = stats
                 .pto_stops
                 .iter()
-                .rposition(|stops| stops.values().any(|&n| n > 0))
-                .map_or(0, |i| i + 1),
-        )
-        .unwrap_or(i64::MAX);
-        glean::http_3_max_consecutive_ptos.accumulate_single_sample_signed(max_consecutive_ptos);
+                .rposition(|stops| match reason {
+                    Some(reason) => stops[reason] > 0,
+                    None => stops.values().any(|&n| n > 0),
+                })
+                .map_or(0, |i| i + 1);
+            u64::try_from(count).unwrap_or(u64::MAX)
+        };
+        glean::http_3_max_consecutive_ptos
+            .accumulate_single_sample(max_consecutive_ptos(None));
+
+        for (reason, _) in stats.pto_stops[0].iter() {
+            let max = max_consecutive_ptos(Some(reason));
+            // Without a PTO there is no stop reason.
+            if max > 0 {
+                glean::http_3_max_consecutive_ptos_by_reason
+                    .get(pto_stop_reason_to_glean_label(reason))
+                    .accumulate_single_sample(max);
+            }
+        }
 
         if !static_prefs::pref!("network.http.http3.use_nspr_for_io")
             && static_prefs::pref!("network.http.http3.ecn_report")
@@ -816,13 +872,8 @@ impl NeqoHttp3Conn {
             // A CE mark can't be attributed to a specific ECT type on connections that saw
             // both, so the per-type ratio and count metrics below are gated on exclusivity.
             if rx_ect0_sum > 0 && rx_ect1_sum == 0 {
-                if let Ok(ratio) = i64::try_from((rx_ce_sum * PRECISION_FACTOR) / rx_ect0_sum) {
-                    glean::http_3_ecn_ce_ect0_ratio_received.accumulate_single_sample_signed(ratio);
-                } else {
-                    let msg = "Failed to convert ratio to i64 for use with glean";
-                    warn!("{msg}");
-                    debug_assert!(false, "{msg}");
-                }
+                let ratio = (rx_ce_sum * PRECISION_FACTOR) / rx_ect0_sum;
+                glean::http_3_ecn_ce_ect0_ratio_received.accumulate_single_sample(ratio);
             }
 
             // Per-connection classification of the server's ECN marking (answers "% of servers").
@@ -844,16 +895,11 @@ impl NeqoHttp3Conn {
             let tx_ect0_sum: u64 = stats.ecn_tx_acked.into_values().map(|v| v[Ecn::Ect0]).sum();
             let tx_ce_sum: u64 = stats.ecn_tx_acked.into_values().map(|v| v[Ecn::Ce]).sum();
             if tx_ect0_sum > 0 {
-                if let Ok(ratio) = i64::try_from((tx_ce_sum * PRECISION_FACTOR) / tx_ect0_sum) {
-                    glean::http_3_ecn_ce_ect0_ratio_sent.accumulate_single_sample_signed(ratio);
-                } else {
-                    let msg = "Failed to convert ratio to i64 for use with glean";
-                    warn!("{msg}");
-                    debug_assert!(false, "{msg}");
-                }
+                let ratio = (tx_ce_sum * PRECISION_FACTOR) / tx_ect0_sum;
+                glean::http_3_ecn_ce_ect0_ratio_sent.accumulate_single_sample(ratio);
             }
             for (outcome, value) in stats.ecn_path_validation.into_iter() {
-                let Ok(value) = i32::try_from(value) else {
+                let Ok(value) = u32::try_from(value) else {
                     let msg = format!("Failed to convert {value} to i32 for use with glean");
                     warn!("{msg}");
                     debug_assert!(false, "{msg}");
@@ -886,9 +932,9 @@ impl NeqoHttp3Conn {
 
         // Calculate and collect packet loss ratio. The value is used later to also record the filtered loss ratio for connections that used the congestion controller.
         let loss_ratio =
-            match i64::try_from((stats.lost * PRECISION_FACTOR_USIZE) / stats.packets_tx) {
+            match u64::try_from((stats.lost * PRECISION_FACTOR_USIZE) / stats.packets_tx) {
                 Ok(v) => {
-                    glean::http_3_loss_ratio.accumulate_single_sample_signed(v);
+                    glean::http_3_loss_ratio.accumulate_single_sample(v);
                     Some(v)
                 }
                 Err(e) => {
@@ -926,7 +972,7 @@ impl NeqoHttp3Conn {
         if let Some(final_cwnd) = cwnd_that_grew {
             glean::http_3_final_cwnd.accumulate(final_cwnd as u64);
             if let Some(loss) = loss_ratio {
-                glean::http_3_loss_ratio_filtered.accumulate_single_sample_signed(loss);
+                glean::http_3_loss_ratio_filtered.accumulate_single_sample(loss);
             }
             // Record metrics concerning the slow start exit point below this filter.
             let mut hystart_label = "not_exited";
@@ -975,11 +1021,11 @@ impl NeqoHttp3Conn {
                     .add(1);
                 glean::http_3_slow_start_exit_accuracy
                     .get(accuracy_label)
-                    .accumulate_single_sample_signed(accuracy_cwnd as i64);
+                    .accumulate_single_sample(accuracy_cwnd as u64);
                 if let Some(accuracy_w_max) = accuracy_w_max {
                     glean::http_3_slow_start_exit_accuracy_w_max
                         .get(accuracy_label)
-                        .accumulate_single_sample_signed(accuracy_w_max as i64);
+                        .accumulate_single_sample(accuracy_w_max as u64);
                 }
             } else {
                 glean::http_3_slow_start_exited_filtered
@@ -990,10 +1036,10 @@ impl NeqoHttp3Conn {
             if static_prefs::pref!("network.http.http3.slow_start_algorithm") == 1 {
                 glean::http_3_hystart_css_rounds_finished
                     .get(hystart_label)
-                    .accumulate_single_sample_signed(stats.cc.hystart_css_rounds_finished as i64);
+                    .accumulate_single_sample(stats.cc.hystart_css_rounds_finished as u64);
                 glean::http_3_hystart_css_entries
                     .get(hystart_label)
-                    .accumulate_single_sample_signed(stats.cc.hystart_css_entries as i64);
+                    .accumulate_single_sample(stats.cc.hystart_css_entries as u64);
             }
 
             // Only record SEARCH metrics when SEARCH is enabled (2 == SEARCH, see constructor).
@@ -1008,7 +1054,7 @@ impl NeqoHttp3Conn {
                 // Metrics to tune EXTRA_BINS
                 if let Some(lookback_bins) = stats.cc.search_lookback_bins_needed {
                     glean::http_3_search_lookback_bins
-                        .accumulate_single_sample_signed(lookback_bins as i64);
+                        .accumulate_single_sample(lookback_bins as u64);
                     glean::http_3_search_rtt_inflated.get("inflated").add(1);
                 } else {
                     glean::http_3_search_rtt_inflated
@@ -1019,20 +1065,20 @@ impl NeqoHttp3Conn {
                 if let Some(max_norm_diff) = stats.cc.search_max_norm_diff {
                     glean::http_3_search_max_norm_diff
                         .get(search_label)
-                        .accumulate_single_sample_signed(max_norm_diff as i64);
+                        .accumulate_single_sample(max_norm_diff as u64);
                 }
                 // Metrics to calibrate reset mechanism
                 glean::http_3_search_reset_count
                     .get(search_label)
-                    .accumulate_single_sample_signed(stats.cc.search_reset.count as i64);
+                    .accumulate_single_sample(stats.cc.search_reset.count as u64);
                 if let Some(max_passed_bins) = stats.cc.search_reset.max_passed_bins {
                     glean::http_3_search_max_passed_bins
-                        .accumulate_single_sample_signed(max_passed_bins as i64);
+                        .accumulate_single_sample(max_passed_bins as u64);
                 }
                 // Metrics to gain insights into app-limited behavior during SEARCH slow start
                 glean::http_3_search_zero_bytes_sent
                     .get(search_label)
-                    .accumulate_single_sample_signed(stats.cc.search_zero_sent_bytes as i64);
+                    .accumulate_single_sample(stats.cc.search_zero_sent_bytes as u64);
 
                 // Metrics to evaluate whether the first RTT used to initialize SEARCH is inflated
                 if let Some(first_rtt) = stats.cc.search_first_rtt {
@@ -1040,37 +1086,35 @@ impl NeqoHttp3Conn {
                     let min_us = u64::try_from(stats.min_rtt.as_micros()).unwrap_or(u64::MAX);
                     if min_us > 0 {
                         glean::http_3_search_first_rtt_vs_min_rtt
-                            .accumulate_single_sample_signed((first_us * 100 / min_us) as i64);
+                            .accumulate_single_sample(first_us * 100 / min_us);
                     }
                     // And whether using `min(first, second)` would be a viable fix
                     if let Some(second_rtt) = stats.cc.search_second_rtt {
                         let second_us = u64::try_from(second_rtt.as_micros()).unwrap_or(u64::MAX);
                         if second_us > 0 {
                             glean::http_3_search_first_rtt_vs_second_rtt
-                                .accumulate_single_sample_signed(
-                                    (first_us * 100 / second_us) as i64,
-                                );
+                                .accumulate_single_sample(first_us * 100 / second_us);
                         }
                     }
                 }
             }
         }
 
-        glean::http_3_congestion_event_count.accumulate_single_sample_signed(
+        glean::http_3_congestion_event_count.accumulate_single_sample(
             (stats.cc.congestion_events.ecn + stats.cc.congestion_events.loss)
-                .saturating_sub(stats.cc.congestion_events.spurious) as i64,
+                .saturating_sub(stats.cc.congestion_events.spurious) as u64,
         );
 
         if let Some(peer_max) = stats.pmtud_peer_max_udp_payload {
             if let Ok(v) = i64::try_from(peer_max) {
-                glean::http_3_peer_max_udp_payload.accumulate_single_sample_signed(v);
+                glean::http_3_peer_max_udp_payload.accumulate_single_sample(v as u64);
             }
         }
 
         let rtt_ms = |d: Duration| i64::try_from(d.as_millis()).unwrap_or(i64::MAX);
-        glean::http_3_rtt.accumulate_single_sample_signed(rtt_ms(stats.rtt));
-        glean::http_3_rtt_var.accumulate_single_sample_signed(rtt_ms(stats.rttvar));
-        glean::http_3_min_rtt.accumulate_single_sample_signed(rtt_ms(stats.min_rtt));
+        glean::http_3_rtt.accumulate_single_sample(rtt_ms(stats.rtt) as u64);
+        glean::http_3_rtt_var.accumulate_single_sample(rtt_ms(stats.rttvar) as u64);
+        glean::http_3_min_rtt.accumulate_single_sample(rtt_ms(stats.min_rtt) as u64);
 
         // Ignore connections that never had loss induced congestion events (and prevent dividing by zero).
         if stats.cc.congestion_events.loss != 0 {
@@ -1079,7 +1123,7 @@ impl NeqoHttp3Conn {
                     / stats.cc.congestion_events.loss,
             ) {
                 glean::http_3_spurious_congestion_event_ratio
-                    .accumulate_single_sample_signed(spurious);
+                    .accumulate_single_sample(spurious as u64);
             } else {
                 let msg = "Failed to convert ratio to i64 for use with glean";
                 warn!("{msg}");
@@ -1091,7 +1135,7 @@ impl NeqoHttp3Conn {
         if let Ok(ce_loss) = i32::try_from(stats.cc.congestion_events.loss) {
             glean::http_3_congestion_event_reason
                 .get("loss")
-                .add(ce_loss);
+                .add(ce_loss as u32);
         } else {
             let msg = "Failed to convert to i32 for use with glean";
             warn!("{msg}");
@@ -1100,7 +1144,7 @@ impl NeqoHttp3Conn {
         if let Ok(ce_ecn) = i32::try_from(stats.cc.congestion_events.ecn) {
             glean::http_3_congestion_event_reason
                 .get("ecn-ce")
-                .add(ce_ecn);
+                .add(ce_ecn as u32);
         } else {
             let msg = "Failed to convert to i32 for use with glean";
             warn!("{msg}");
@@ -1404,24 +1448,7 @@ pub extern "C" fn neqo_http3conn_process_output_and_send_use_nspr_for_io(
         let Ok(len) = u32::try_from(dg.data().len()) else {
             return NS_ERROR_UNEXPECTED;
         };
-        let rv = match dg.destination().ip() {
-            IpAddr::V4(v4) => send_func(
-                context,
-                AF_INET_U16,
-                v4.octets().as_ptr(),
-                dg.destination().port(),
-                dg.data().as_ptr(),
-                len,
-            ),
-            IpAddr::V6(v6) => send_func(
-                context,
-                AF_INET6_U16,
-                v6.octets().as_ptr(),
-                dg.destination().port(),
-                dg.data().as_ptr(),
-                len,
-            ),
-        };
+        let rv = call_send_func(send_func, context, dg.destination(), dg.data().as_ptr(), len);
         if rv == NS_BASE_STREAM_WOULD_BLOCK {
             conn.increment_would_block_tx();
             conn.buffered_outbound_datagram = Some(dg);
@@ -1894,6 +1921,17 @@ impl From<TransportError> for CloseError {
             TransportError::UnknownTransportParameter => Self::TransportInternalErrorOther(30),
             TransportError::TooManyPtos => Self::TransportInternalErrorOther(31),
         }
+    }
+}
+
+// Keep in sync with `netwerk/metrics.yaml` `http_3_max_consecutive_ptos_by_reason` metric labels.
+const fn pto_stop_reason_to_glean_label(reason: PtoStopReason) -> &'static str {
+    match reason {
+        PtoStopReason::Ack => "Ack",
+        PtoStopReason::Discarded => "Discarded",
+        PtoStopReason::TooManyPtos => "TooManyPtos",
+        PtoStopReason::IdleTimeout => "IdleTimeout",
+        PtoStopReason::CloseOther => "CloseOther",
     }
 }
 
@@ -3664,5 +3702,20 @@ mod tests {
         assert_eq!(timeout_us(1_000_000), Some(1_000));
         assert_eq!(timeout_us(1_000_001), Some(1_001));
         assert_eq!(callback_timeout_us(Duration::MAX), None);
+    }
+}
+
+// Test function called from C++ gtest
+// Converts `addr` to a `SocketAddr` and hands it to `send_func` the same way
+// the NSPR send path does.
+#[no_mangle]
+pub extern "C" fn neqo_glue_test_netaddr_send_roundtrip(
+    addr: *const NetAddr,
+    context: *mut c_void,
+    send_func: SendFunc,
+) -> nsresult {
+    match netaddr_to_socket_addr(addr) {
+        Ok(socket_addr) => call_send_func(send_func, context, socket_addr, ptr::null(), 0),
+        Err(rv) => rv,
     }
 }

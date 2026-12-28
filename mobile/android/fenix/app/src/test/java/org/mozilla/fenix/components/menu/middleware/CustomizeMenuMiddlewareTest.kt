@@ -165,6 +165,58 @@ class CustomizeMenuMiddlewareTest {
         }
 
     @Test
+    fun `GIVEN the customization was already read WHEN the screen is created THEN show the menu right away`() =
+        runTest {
+            createStore(customization = MutableStateFlow(defaultMenuInfo))
+
+            captureActions.assertLastAction(Update::class) {
+                assertEquals(
+                    defaultMenuInfo.visibleSectionIds + defaultMenuInfo.hiddenSectionIds,
+                    it.items.map { group -> group.id },
+                )
+            }
+        }
+
+    @Test
+    fun `GIVEN the user saved the tools items AND they were already read WHEN the screen is created THEN show the saved ones right away`() =
+        runTest {
+            createStore(
+                customization = MutableStateFlow(defaultMenuInfo),
+                sectionsCustomization = MutableStateFlow(mapOf(TOOLS_GROUP_ID to savedToolsInfo())),
+            )
+
+            captureActions.assertLastAction(Update::class) {
+                assertEquals(
+                    listOf(Text.String(FindInPage.id), Text.String(DesktopSite.id)),
+                    it.toolsItems().map { item -> item.title.text },
+                )
+            }
+        }
+
+    @Test
+    fun `GIVEN the customization of the items was not read yet WHEN the screen is created THEN show the menu only after reading it`() =
+        runTest {
+            val sectionsCustomization = MutableStateFlow<Map<String, CustomizedSectionInfo>?>(null)
+            createStore(
+                customization = MutableStateFlow(defaultMenuInfo),
+                sectionsCustomization = sectionsCustomization,
+            )
+            runCurrent()
+
+            captureActions.assertNotDispatched(Update::class)
+
+            sectionsCustomization.value = mapOf(TOOLS_GROUP_ID to savedToolsInfo())
+            runCurrent()
+
+            captureActions.assertLastAction(Update::class) {
+                assertEquals(
+                    listOf(Text.String(FindInPage.id), Text.String(DesktopSite.id)),
+                    it.toolsItems().map { item -> item.title.text },
+                )
+            }
+        }
+
+    @Test
     fun `WHEN the user changes the menu structure THEN save it`() = runTest {
         val store = createStore()
 
@@ -476,12 +528,18 @@ class CustomizeMenuMiddlewareTest {
     }
 
     @Test
-    fun `WHEN the screen is shown THEN the items of the tools section can be edited`() = runTest {
-        createStore(customization = MutableStateFlow(defaultMenuInfo))
-        runCurrent()
+    fun `WHEN the screen is shown THEN the items of the tools, accounts and settings, and new tab sections can be edited`() =
+        runTest {
+            createStore(customization = MutableStateFlow(defaultMenuInfo))
+            runCurrent()
 
-        captureActions.assertLastAction(Update::class) { assertEquals(setOf(TOOLS_GROUP_ID), it.editableGroupIds) }
-    }
+            captureActions.assertLastAction(Update::class) {
+                assertEquals(
+                    setOf(TOOLS_GROUP_ID, ACCOUNTS_AND_SETTINGS_GROUP_ID, TABS_CONTROLS_GROUP_ID),
+                    it.editableGroupIds,
+                )
+            }
+        }
 
     @Test
     fun `GIVEN the user saved the tools items WHEN the screen is shown THEN show the saved ones`() = runTest {

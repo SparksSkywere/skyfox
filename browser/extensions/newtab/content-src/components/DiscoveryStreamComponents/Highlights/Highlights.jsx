@@ -7,9 +7,6 @@ import { FluentOrText } from "content-src/components/FluentOrText/FluentOrText";
 import React from "react";
 import { SectionIntl } from "content-src/components/Sections/Sections";
 
-// @nova-cleanup(remove-pref): Remove PREF_NOVA_ENABLED
-const PREF_NOVA_ENABLED = "nova.enabled";
-
 export class _Highlights extends React.PureComponent {
   render() {
     const section = this.props.Sections.find(s => s.id === "highlights");
@@ -17,16 +14,11 @@ export class _Highlights extends React.PureComponent {
       return null;
     }
 
-    // @nova-cleanup(remove-conditional): Remove novaEnabled check, always show title
-    const novaEnabled = this.props.Prefs.values[PREF_NOVA_ENABLED];
-
     return (
       <div className="ds-highlights sections-list">
-        {novaEnabled && (
-          <h2 className="ds-highlights-title">
-            <FluentOrText message={section.title} />
-          </h2>
-        )}
+        <h2 className="ds-highlights-title">
+          <FluentOrText message={section.title} />
+        </h2>
         <SectionIntl {...section} isFixed={true} />
       </div>
     );

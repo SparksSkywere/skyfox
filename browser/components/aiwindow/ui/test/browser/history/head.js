@@ -3,10 +3,10 @@
 
 "use strict";
 
-/* import-globals-from ../head.js */
+/* import-globals-from ../head-common.js */
 /* global ContentTaskUtils */
 Services.scriptloader.loadSubScript(
-  "chrome://mochitests/content/browser/browser/components/aiwindow/ui/test/browser/head.js",
+  new URL("head-common.js", getRootDirectory(gTestPath)).href,
   this
 );
 
@@ -148,14 +148,16 @@ function historyResultsToMarkdown(historyResults) {
  * @returns {SearchBrowsingHistoryFunctionFake}
  */
 function getSearchBrowsingHistoryFake(fakeResults) {
-  return async (toolParams, conversation) => {
+  return async (toolParams, { conversation }) => {
     conversation.addSeenUrls(fakeResults.map(({ url }) => url));
     await conversation.addHistoryResults(fakeResults);
     conversation.securityProperties.setPrivateData();
     return {
-      searchTerm: "some search term",
-      count: fakeResults.length,
-      results: fakeResults,
+      result: {
+        searchTerm: "some search term",
+        count: fakeResults.length,
+        results: fakeResults,
+      },
     };
   };
 }

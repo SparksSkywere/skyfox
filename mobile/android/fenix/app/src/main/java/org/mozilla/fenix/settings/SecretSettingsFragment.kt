@@ -16,7 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavDirections
@@ -39,6 +38,7 @@ import org.mozilla.fenix.R
 import org.mozilla.fenix.debugsettings.data.DefaultDebugSettingsRepository
 import org.mozilla.fenix.e2e.SystemInsetsPaddedFragment
 import org.mozilla.fenix.ext.components
+import org.mozilla.fenix.ext.nav
 import org.mozilla.fenix.ext.requireComponents
 import org.mozilla.fenix.ext.showToolbar
 import org.mozilla.fenix.ext.showToolbarWithIconButton
@@ -84,7 +84,12 @@ class SecretSettingsFragment : PreferenceFragmentCompat(), SystemInsetsPaddedFra
                         FirefoxTheme {
                             FilledButton(
                                 text = stringResource(R.string.preferences_debug_settings_reset_defaults),
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp),
+                                modifier =
+                                    Modifier.fillMaxWidth()
+                                        .padding(
+                                            horizontal = FirefoxTheme.layout.space.static200,
+                                            vertical = FirefoxTheme.layout.space.static300,
+                                        ),
                                 onClick = ::showResetConfirmationDialog,
                             )
                         }
@@ -109,7 +114,12 @@ class SecretSettingsFragment : PreferenceFragmentCompat(), SystemInsetsPaddedFra
                 contentDescription = getString(R.string.settings_search_button_content_description),
                 iconResId = iconsR.drawable.mozac_ic_search_24,
                 onClick = {
-                    findNavController().navigate(R.id.action_secretSettingsFragment_to_secretSettingsSearchFragment)
+                    findNavController()
+                        .nav(
+                            R.id.secretSettingsPreference,
+                            SecretSettingsFragmentDirections
+                                .actionSecretSettingsFragmentToSecretSettingsSearchFragment(),
+                        )
                 },
             )
         } else {
@@ -393,6 +403,11 @@ class SecretSettingsFragment : PreferenceFragmentCompat(), SystemInsetsPaddedFra
             onPreferenceChangeListener = SharedPreferenceUpdater()
         }
 
+        requirePreference<SwitchPreferenceCompat>(R.string.pref_key_enable_search_shortcut_suggestions).apply {
+            isChecked = settings.shouldShowShortcutSuggestions
+            onPreferenceChangeListener = SharedPreferenceUpdater()
+        }
+
         requirePreference<SwitchPreferenceCompat>(R.string.pref_key_enable_uninstall_survey).apply {
             isVisible = true
             isChecked = context.components.settings.uninstallSurveyFeatureFlagEnabled
@@ -409,14 +424,26 @@ class SecretSettingsFragment : PreferenceFragmentCompat(), SystemInsetsPaddedFra
             onPreferenceChangeListener = SharedPreferenceUpdater()
         }
 
-        requirePreference<SwitchPreferenceCompat>(R.string.pref_key_open_links_in_video_sharing_feature_enabled).apply {
-            isVisible = Config.channel.isDebug
-            isChecked = settings.openLinksInVideoSharingFeatureEnabled
+        requirePreference<SwitchPreferenceCompat>(R.string.pref_key_enable_sync_per_device).apply {
+            isChecked = settings.syncPerDeviceEnabled
+            // Once enabled, per-device sync semantics can't be disabled.
+            isEnabled = !isChecked
+            onPreferenceChangeListener = Preference.OnPreferenceChangeListener { preference, newValue ->
+                if (newValue == true) {
+                    settings.syncPerDeviceEnabled = true
+                    preference.isEnabled = false
+                }
+                newValue == true
+            }
+        }
+
+        requirePreference<SwitchPreferenceCompat>(R.string.pref_key_enable_per_device_sync_notice).apply {
+            isChecked = settings.perDeviceSyncNoticeEnabled
             onPreferenceChangeListener = SharedPreferenceUpdater()
         }
 
-        requirePreference<SwitchPreferenceCompat>(R.string.pref_key_enable_homepage_customization).apply {
-            isChecked = settings.enableHomepageCustomization
+        requirePreference<SwitchPreferenceCompat>(R.string.pref_key_open_links_in_video_sharing_feature_enabled).apply {
+            isChecked = settings.openLinksInVideoSharingFeatureEnabled
             onPreferenceChangeListener = SharedPreferenceUpdater()
         }
 

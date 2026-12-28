@@ -121,11 +121,7 @@ class AppStoreTest {
                 Message(
                     "message",
                     MessageData(surface = FenixMessageSurfaceId.HOMESCREEN),
-                    "action",
-                    mockk(),
-                    emptyList(),
-                    emptyList(),
-                    mockk(),
+                    metadata = mockk(),
                 )
             appStore.dispatch(UpdateMessageToShow(message))
 

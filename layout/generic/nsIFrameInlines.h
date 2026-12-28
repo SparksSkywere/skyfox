@@ -83,11 +83,9 @@ bool nsIFrame::IsStickyPositioned() const {
   return StyleDisplay()->IsStickyPositioned(this);
 }
 
-bool nsIFrame::IsAbsolutelyPositioned(
-    const nsStyleDisplay* aStyleDisplay) const {
+bool nsIFrame::IsAbsolutelyPositioned() const {
   return HasAnyStateBits(NS_FRAME_OUT_OF_FLOW) &&
-         StyleDisplayWithOptionalParam(aStyleDisplay)
-             ->IsAbsolutelyPositioned(this);
+         StyleDisplay()->IsAbsolutelyPositioned(this);
 }
 
 inline bool nsIFrame::IsTrueOverflowContainer() const {
@@ -108,7 +106,10 @@ bool nsIFrame::IsInlineOutside() const {
 }
 
 bool nsIFrame::IsColumnSpan() const {
-  return IsBlockOutside() && StyleColumn()->IsColumnSpanStyle();
+  return IsBlockOutside() &&
+         (StyleColumn()->IsColumnSpanStyle() ||
+          Style()->GetPseudoType() ==
+              mozilla::PseudoStyleType::MozColumnSpanWrapper);
 }
 
 bool nsIFrame::IsColumnSpanInMulticolSubtree() const {

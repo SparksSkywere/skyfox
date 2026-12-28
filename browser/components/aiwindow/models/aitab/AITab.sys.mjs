@@ -4,8 +4,9 @@
 
 /** @import { ChatConversation } from "moz-src:///browser/components/aiwindow/ui/modules/ChatConversation.sys.mjs" */
 /** @import { Conversation } from "moz-src:///browser/components/aiwindow/models/Conversation.sys.mjs" */
-/** @import { A2UISurface, ValidationEnv } from "moz-src:///browser/components/aiwindow/models/aitab/AITabValidation.sys.mjs" */
+/** @import { A2UISurface, ValidationEnv, ValidationError } from "moz-src:///browser/components/aiwindow/models/aitab/AITabValidation.sys.mjs" */
 /** @import { AITabSource } from "moz-src:///browser/components/aiwindow/models/aitab/AITabSources.sys.mjs" */
+/** @import { AITabRow } from "moz-src:///browser/components/aiwindow/ui/modules/AITabStore.sys.mjs" */
 
 import { isSmartPageURL } from "chrome://browser/content/aiwindow/modules/TrustedInternalURLs.mjs";
 import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
@@ -24,11 +25,13 @@ import {
 import { AITabValidation } from "moz-src:///browser/components/aiwindow/models/aitab/AITabValidation.sys.mjs";
 import {
   DEFAULT_AITAB_PAGE_TYPE,
+  doesAITabPageOwnConversation,
   getAITabPageType,
 } from "moz-src:///browser/components/aiwindow/ui/modules/AITabPageTypes.sys.mjs";
 
 const lazy = XPCOMUtils.declareLazy({
   A2UI: "moz-src:///browser/components/aiwindow/ui/modules/A2UI.sys.mjs",
+  AIStorage: "moz-src:///toolkit/components/ai/AIStorage.sys.mjs",
   AIWindow:
     "moz-src:///browser/components/aiwindow/ui/modules/AIWindow.sys.mjs",
   AITabStore:
@@ -61,6 +64,7 @@ const lazy = XPCOMUtils.declareLazy({
       maxLogLevelPref: "browser.smartwindow.conversation.logLevel",
     }),
   l10n: () => new Localization(["preview/aiWindow.ftl"], true),
+  aiSchemeEnabled: { pref: "browser.smartwindow.aitab.ai-scheme.enabled" },
 });
 
 // Heading for the `modifyInstructions` section. A modification continues the
@@ -68,6 +72,23 @@ const lazy = XPCOMUtils.declareLazy({
 // instructions apply to: the one the model wrote last.
 const MODIFY_CONTENT_HEADING =
   "## Instructions for modifications from previous response";
+
+// How many times the model is asked to correct a reply that is not valid JSON
+// or a surface that fails validation, before the generation fails with
+// "invalid_json" or "invalid_format". The limit is for the generation, not for
+// each type of failure.
+const MAX_FORMAT_RETRIES = 1;
+// Cap on the validation errors the correction request lists, and on the length
+// of each. One mistake repeated across a table's rows makes one error per row,
+// and an error can quote what the model wrote.
+const MAX_RETRY_ERRORS = 10;
+const MAX_RETRY_ERROR_CHARS = 300;
+// Heading for the correction request. The validation errors follow it.
+const RETRY_CONTENT_HEADING =
+  "## Your previous response did not match the required format";
+// The instruction that closes the correction request.
+const RETRY_INSTRUCTION =
+  "Correct these errors and return the complete JSON object again. Change only what the errors name. Return only the JSON object.";
 
 // Cap on each free-text parameter the model fills in (`focus` and
 // `modifyInstructions`). Both re-enter the generation prompt, and nothing the
@@ -86,6 +107,24 @@ const AITAB_VIEWER_BASE = "about:smartpage?page=";
 
 const HISTORY_LIMIT_ERROR = "No more modifications are supported";
 
+const SAVE_FAILED_RESULT = Object.freeze({
+  error: "the page could not be saved",
+  code: "save_failed",
+});
+
+/**
+ * How AITab.persistPage writes a page: as a new page, as the next version of
+ * a stored page, or as a new page under the slug reserved as its
+ * `metadata.id`.
+ */
+export const AITAB_PERSIST_ACTIONS = Object.freeze({
+  CREATE: "create",
+  EDIT: "edit",
+  CREATE_RESERVED: "create-reserved",
+});
+
+/** @typedef {(typeof AITAB_PERSIST_ACTIONS)[keyof typeof AITAB_PERSIST_ACTIONS]} AITabPersistAction */
+
 /**
  * How a surface came to be: what was asked for, and what it was built from.
  *
@@ -100,7 +139,7 @@ const HISTORY_LIMIT_ERROR = "No more modifications are supported";
  * display. Not sent to the viewer, which only receives the surface.
  *
  * @typedef {object} AITabMetadata
- * @property {string} id - Slug of `title` (see `#slugify`), or the slug being
+ * @property {string} id - Slug of `title` (see `slugify`), or the slug being
  *   revised when this generation modified an existing page.
  * @property {string} [convId] - Id of the chat that owns the page being
  *   revised, which keeps it whichever chat asked for the revision. Absent for
@@ -125,17 +164,24 @@ const HISTORY_LIMIT_ERROR = "No more modifications are supported";
  * `deniedUrls` lists the requested URLs that the conversation's security
  * properties refused to read, so the page was built without them.
  *
- * @typedef {{metadata: AITabMetadata, surface: A2UISurface, deniedUrls: string[]} | {error: string, code: string}} AITabResult
+ * `stored` is the row the page was saved as, present only when generateAITab
+ * was given a `slugSuggestion` and so saved the page itself.
+ *
+ * @typedef {{metadata: AITabMetadata, surface: A2UISurface, deniedUrls: string[], stored?: AITabRow} | {error: string, code: string}} AITabResult
  */
 
 /**
- * The aitab prompt set: a conversation wired to the aitab model, and the two
+ * The aitab prompt set: a conversation wired to the aitab model, and the
  * prompt templates to render into it.
  *
  * @typedef {object} PromptSet
  * @property {Conversation} conversation - Conversation wired to the aitab
  *   model: the one being continued, or a fresh one.
- * @property {string} system - System-instructions template, taking `{schemas}`.
+ * @property {string} system - System-instructions template, taking `{schemas}`
+ *   and optionally `{pageTypeInstructions}`.
+ * @property {string} addendum - The page type's system prompt addendum
+ *   template, filled into the system prompt's `{pageTypeInstructions}`, or ""
+ *   when there is none.
  * @property {string} user - User-data template, taking `{focus}` and `{pageContent}`.
  */
 
@@ -148,15 +194,17 @@ const HISTORY_LIMIT_ERROR = "No more modifications are supported";
  */
 export class AITab {
   /**
-   * Build the viewer URL for a stored page. The page data stays in the
-   * database and is loaded from the slug, so nothing about the page travels
-   * in the URL.
+   * Build the viewer URL for a stored page: its ai: origin when pages are
+   * stored there, about:smartpage otherwise. Nothing about the page travels in
+   * the URL.
    *
    * @param {string} slug - The persisted page's slug.
    * @returns {string}
    */
   static buildViewerURL(slug) {
-    return `${AITAB_VIEWER_BASE}${slug}`;
+    return lazy.aiSchemeEnabled
+      ? `ai://${slug}/`
+      : `${AITAB_VIEWER_BASE}${slug}`;
   }
 
   /**
@@ -183,12 +231,23 @@ export class AITab {
     await lazy.AITabStore.deleteBySlug(page.slug);
 
     // Delete the generation conversation because it holds the text extracted
-    // from every source page. Leave the chat named by `convId` because it is the
-    // user's own conversation, which outlives the page. Pages stored before
-    // `toolConvId` was recorded have no generation conversation to delete.
+    // from every source page. Leave `convId` intact for page types backed by
+    // the user's own chat, and delete it when the page type declares ownership
+    // (such as RESEARCH).
+    const convIdsToDelete = [];
     if (page.toolConvId) {
+      convIdsToDelete.push(page.toolConvId);
+    }
+    if (
+      page.convId &&
+      page.convId !== page.toolConvId &&
+      doesAITabPageOwnConversation(page.pageType)
+    ) {
+      convIdsToDelete.push(page.convId);
+    }
+    for (const convId of convIdsToDelete) {
       try {
-        await lazy.ConversationStore.deleteConversationById(page.toolConvId);
+        await lazy.ConversationStore.deleteConversationById(convId);
       } catch (error) {
         lazy.console.error(
           "Deleted an AI Tab page but could not delete its conversation",
@@ -199,11 +258,24 @@ export class AITab {
 
     try {
       await lazy.PlacesUtils.history.remove([
-        ...new Set([this.buildViewerURL(page.slug), ...historyUrls]),
+        ...new Set([
+          `${AITAB_VIEWER_BASE}${page.slug}`,
+          `ai://${page.slug}/`,
+          ...historyUrls,
+        ]),
       ]);
     } catch (error) {
       lazy.console.error(
         "Deleted an AI Tab page but could not remove it from history",
+        error
+      );
+    }
+
+    try {
+      await lazy.AIStorage.clear(page.slug);
+    } catch (error) {
+      lazy.console.error(
+        "Deleted an AI Tab page but could not clear its ai: origin",
         error
       );
     }
@@ -247,7 +319,7 @@ export class AITab {
    * Each URL's readable content is pulled via get_page_content, then an LLM
    * composes a structured A2UI surface that is validated against the packaged
    * catalog. The validated surface and its derived metadata are returned to the
-   * caller — nothing is persisted and no HTML is assembled here (rendering
+   * caller, to save with persistPage — no HTML is assembled here (rendering
    * happens in about:smartpage). If generation fails, an `error` string
    * describing the problem is returned instead.
    *
@@ -255,6 +327,11 @@ export class AITab {
    * conversation that composed that page is loaded and continued, so the model
    * edits the surface it already wrote rather than being handed it back as
    * source content. Only a page belonging to `conversation` can be revised.
+   *
+   * `slugSuggestion` reserves the new page's slug before generation starts, so
+   * the caller knows it while the page is still being generated. The page is
+   * then saved here. Nothing is stored until it is saved, so if generation
+   * fails the slug never names a page.
    *
    * @param {object} options
    * @param {string[]} [options.urlList] - The URLs to include, already expanded
@@ -270,11 +347,15 @@ export class AITab {
    * @param {number} [options.pageType] - One of AITAB_PAGE_TYPES, for a new
    *   page. A revision keeps the type of the page it revises.
    * @param {string} [options.howInitiated] - How the generation was requested,
-   *   for telemetry: tab_list, tab_group, fxms, chat, chat_followup or
-   *   refresh.
+   *   for telemetry: tab_list, tab_group, fxms, chat, chat_followup,
+   *   digest or refresh.
    * @param {AbortSignal} [options.signal] - Cancels the generation. Checked at
    *   every await boundary here and in #generateStructuredSurface, and passed to
    *   the page extractions so they can be torn down early.
+   * @param {string} [options.slugSuggestion] - The slug the caller would like
+   *   for a new page. It is slugified and sent back to the caller with `onSlugReserved`.
+   * @param {function(string): void} [options.onSlugReserved] - Called with
+   *   the reserved slug before the page is generated.
    * @param {ChatConversation} conversation
    * @returns {Promise<AITabResult>} The derived metadata and validated
    *   surface, or an error description.
@@ -289,12 +370,19 @@ export class AITab {
       pageType = DEFAULT_AITAB_PAGE_TYPE,
       howInitiated = "chat",
       signal,
+      slugSuggestion,
+      onSlugReserved,
     } = {},
     conversation
   ) {
     if (!getAITabPageType(pageType)) {
       throw new Error(
         `generateAITab() called with unknown page type ${pageType}`
+      );
+    }
+    if (slugSuggestion && modifySlug) {
+      throw new Error(
+        "generateAITab() cannot reserve a slug for a modification"
       );
     }
 
@@ -321,20 +409,20 @@ export class AITab {
     }
 
     const startTime = ChromeUtils.now();
-    const stats = { charsRead: 0, charsOut: 0 };
-    const result = await AITab.#generate(
-      {
-        urls,
-        rawText,
-        slug,
-        focus,
-        modifyInstructions,
-        pageType,
-        signal,
-        stats,
-      },
-      conversation
-    );
+    const stats = { charsRead: 0, charsOut: 0, retryReason: "" };
+    const options = {
+      urls,
+      rawText,
+      slug,
+      focus,
+      modifyInstructions,
+      pageType,
+      signal,
+      stats,
+      slugSuggestion,
+      onSlugReserved,
+    };
+    const result = await AITab.#generate(options, conversation);
 
     const completeExtra = {
       is_success: !result.error,
@@ -351,6 +439,9 @@ export class AITab {
     if (result.error) {
       completeExtra.error = result.code;
     }
+    if (stats.retryReason) {
+      completeExtra.retry_reason = stats.retryReason;
+    }
     if (slug) {
       Glean.smartWindow.aitabEditComplete.record(completeExtra);
     } else {
@@ -361,7 +452,78 @@ export class AITab {
   }
 
   /**
-   * The body of generateAITab, with its options already normalized.
+   * Stores a generated page. A new page gets a slug of its own and belongs to
+   * `conversation`; a modification is written as the next version of the slug
+   * it revised, keeps the chat that owns it, and the versions it replaces are
+   * dropped: only one is kept for now. A page whose slug was reserved is
+   * stored under exactly that slug. The page is also written as the AITab
+   * document of its ai: origin.
+   *
+   * @param {AITabResult} result - A successful result from generateAITab.
+   * @param {ChatConversation} conversation - The chat that asked for the page.
+   * @param {AITabPersistAction} actionType - One of AITAB_PERSIST_ACTIONS.
+   * @returns {Promise<AITabRow>} The row that was written: `uuid` identifies
+   *   this one version, `slug` the page across every version of it.
+   */
+  static async persistPage({ metadata, surface }, conversation, actionType) {
+    const { context, convId, pageType, toolConvId, ...pageMetadata } = metadata;
+    const page = {
+      convId: convId ?? conversation.id,
+      toolConvId,
+      slug: metadata.id,
+      pageType,
+      title: metadata.title,
+      context,
+      components: { metadata: pageMetadata, surface },
+    };
+
+    let stored;
+    switch (actionType) {
+      case AITAB_PERSIST_ACTIONS.EDIT:
+        stored = await lazy.AITabStore.edit(page);
+        // Nothing loads an older version yet, so keeping them would leave
+        // behind a full copy of the page once per revision. Best-effort: the
+        // version just written is already the one that resolves by slug, so a
+        // failed prune leaves a stale row rather than a broken page.
+        await lazy.AITabStore.deleteVersionsBefore(
+          stored.slug,
+          stored.version
+        ).catch(e =>
+          lazy.console.error("Could not prune old AI Tab versions", e.message)
+        );
+        break;
+      case AITAB_PERSIST_ACTIONS.CREATE_RESERVED:
+        stored = await lazy.AITabStore.createReserved(page);
+        break;
+      case AITAB_PERSIST_ACTIONS.CREATE:
+        stored = await lazy.AITabStore.create(page);
+        break;
+      default:
+        throw new Error(
+          `persistPage() called with unknown action ${actionType}`
+        );
+    }
+
+    if (actionType != AITAB_PERSIST_ACTIONS.EDIT) {
+      await lazy.AIStorage.clear(stored.slug).catch(e =>
+        lazy.console.error("Could not clear the ai: origin", e.message)
+      );
+    }
+
+    await lazy.AIStorage.putPage(stored.slug, {
+      title: page.title,
+      components: page.components,
+    }).catch(e =>
+      lazy.console.error("Could not store the AI Tab page", e.message)
+    );
+
+    return stored;
+  }
+
+  /**
+   * The body of generateAITab, with its options already normalized. Refuses a
+   * request it cannot build a page for before doing any work, then reserves
+   * the slug if one was suggested, and composes the page.
    *
    * @param {object} options
    * @param {string[]} options.urls
@@ -372,14 +534,30 @@ export class AITab {
    * @param {number} options.pageType - The type for a new page; ignored for a
    *   revision.
    * @param {AbortSignal} [options.signal]
-   * @param {{charsRead: number, charsOut: number}} options.stats - Filled in
-   *   with the characters sent to and received from the model.
+   * @param {{charsRead: number, charsOut: number, retryReason: string}} options.stats -
+   *   Filled in with the characters sent to and received from the model, and
+   *   the error code of a reply that the model was asked to correct.
+   * @param {string} [options.slugSuggestion] - Reserve this slug, slugified,
+   *   for a new page, and save the page under it.
+   * @param {function(string): void} [options.onSlugReserved] - Called with
+   *   the reserved slug before the page is composed.
    * @param {ChatConversation} conversation
    * @returns {Promise<AITabResult|{error: string, code: string}>} On failure,
    *   `code` is the canonical error code reported to telemetry.
    */
   static async #generate(
-    { urls, rawText, slug, focus, modifyInstructions, pageType, signal, stats },
+    {
+      urls,
+      rawText,
+      slug,
+      focus,
+      modifyInstructions,
+      pageType,
+      signal,
+      stats,
+      slugSuggestion,
+      onSlugReserved,
+    },
     conversation
   ) {
     // A modification already has a page to work from, so it needs no material
@@ -410,6 +588,84 @@ export class AITab {
       }
     }
 
+    const pageOptions = {
+      urls,
+      rawText,
+      focus,
+      modifyInstructions,
+      pageType,
+      signal,
+      stats,
+      prior,
+    };
+    if (!slugSuggestion) {
+      return AITab.#composePage(pageOptions, conversation);
+    }
+
+    let reservedSlug;
+    try {
+      reservedSlug = await lazy.AITabStore.reserveSlug(
+        AITab.slugify(slugSuggestion)
+      );
+    } catch (error) {
+      lazy.console.error("Could not reserve an AI Tab slug", error);
+      return SAVE_FAILED_RESULT;
+    }
+
+    try {
+      onSlugReserved?.(reservedSlug);
+      const result = await AITab.#composePage(pageOptions, conversation);
+      if (result.error) {
+        return result;
+      }
+
+      result.metadata.id = reservedSlug;
+      try {
+        const stored = await AITab.persistPage(
+          result,
+          conversation,
+          AITAB_PERSIST_ACTIONS.CREATE_RESERVED
+        );
+        return { ...result, stored };
+      } catch (error) {
+        lazy.console.error("Could not save the AI Tab page", error);
+        return SAVE_FAILED_RESULT;
+      }
+    } finally {
+      lazy.AITabStore.releaseSlug(reservedSlug);
+    }
+  }
+
+  /**
+   * Read the sources, have the model compose the surface, and derive the
+   * page's metadata.
+   *
+   * @param {object} options - As #generate takes them.
+   * @param {string[]} options.urls
+   * @param {string} options.rawText
+   * @param {string} options.focus
+   * @param {string} [options.modifyInstructions]
+   * @param {number} options.pageType
+   * @param {AbortSignal} [options.signal]
+   * @param {{charsRead: number, charsOut: number, retryReason: string}} options.stats
+   * @param {{page: object, conversation: Conversation}|null} options.prior -
+   *   The page being revised, from AITabSources.loadPageToModify.
+   * @param {ChatConversation} conversation
+   * @returns {Promise<AITabResult|{error: string, code: string}>}
+   */
+  static async #composePage(
+    {
+      urls,
+      rawText,
+      focus,
+      modifyInstructions,
+      pageType,
+      signal,
+      stats,
+      prior,
+    },
+    conversation
+  ) {
     const effectivePageType = prior ? prior.page.pageType : pageType;
     const sources = await AITabSources.collectSources({
       urls,
@@ -441,6 +697,7 @@ export class AITab {
       focus: focusText,
       modifyInstructions: instructions,
       priorConversation: prior?.conversation,
+      pageType: effectivePageType,
       allowedLinks: conversation?.securityProperties.untrustedInput
         ? AITab.#allowedLinks({ conversation, readUrls, prior })
         : null,
@@ -510,7 +767,7 @@ export class AITab {
 
     /** @type {AITabMetadata} */
     const metadata = {
-      id: prior ? prior.page.slug : AITab.#slugify(title),
+      id: prior ? prior.page.slug : AITab.slugify(title),
       convId: prior?.page.convId,
       pageType: effectivePageType,
       toolConvId: toolConversation.id,
@@ -737,11 +994,14 @@ export class AITab {
    *   surface `priorConversation` already produced.
    * @param {Conversation} [options.priorConversation] The conversation to
    *   continue; a fresh one is built when there is none.
+   * @param {number} options.pageType One of AITAB_PAGE_TYPES, which picks the
+   *   system prompt addendum if needed.
    * @param {Set<string>|null} options.allowedLinks URLs the surface may link
    *   to, as expandSurfaceUrlTokens takes them.
    * @param {AbortSignal} [options.signal] - Cancels the generation.
-   * @param {{charsRead: number, charsOut: number}} options.stats - Filled in
-   *   with the characters sent to and received from the model.
+   * @param {{charsRead: number, charsOut: number, retryReason: string}} options.stats -
+   *   Filled in with the characters sent to and received from the model, and
+   *   the error code of a reply that the model was asked to correct.
    * @returns {Promise<{surface: A2UISurface, conversation: Conversation}
    *   | {error: string}>}
    */
@@ -750,6 +1010,7 @@ export class AITab {
     focus,
     modifyInstructions,
     priorConversation,
+    pageType,
     allowedLinks,
     signal,
     stats,
@@ -757,20 +1018,25 @@ export class AITab {
     try {
       const { env } = await AITabValidation.loadAssets();
 
-      const { conversation, system, user } =
-        await AITab.#resolvePromptSet(priorConversation);
+      const { conversation, system, addendum, user } =
+        await AITab.#resolvePromptSet(priorConversation, pageType);
       const isoTimestamp = lazy.getLocalIsoTime() ?? "";
       const promptEnv = {
-        locale: Services.locale.appLocaleAsBCP47,
+        locale: Services.locale.appLocale,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         todayDate: isoTimestamp.split("T")[0],
       };
       // An upsert at index 0, so a continued conversation is re-pointed at
       // today's catalog rather than the one it was first generated against.
+      // The system prompt can be rendered with an optional addendum containing
+      // additional instructions for specific page types, like digests.
       conversation.setSystemMessage(
         lazy.renderPrompt(system, {
           ...promptEnv,
           schemas: AITab.#schemaText(env),
+          pageTypeInstructions: addendum
+            ? lazy.renderPrompt(addendum, promptEnv)
+            : "",
         })
       );
 
@@ -803,7 +1069,7 @@ export class AITab {
       // URLs only reach the model as tokens, so any link it emits can be traced
       // back to a URL it was actually given.
       const urlTokenizer = new UrlTokenizer();
-      const args = AITab.#tokenizedMessages(conversation, urlTokenizer);
+      let args = AITab.#tokenizedMessages(conversation, urlTokenizer);
 
       // Measured on the wire format, so this is the payload run() sends rather
       // than an estimate of it. Only a continued conversation can reach the
@@ -824,72 +1090,123 @@ export class AITab {
       }
 
       stats.charsRead = charsRead;
-      // An AbortSignal cannot be structured-cloned to the engine actor.
-      // We pass it between functions in the calling process to identify
-      // when it's aborted. When that happens, the engine sends a
-      // cancellation message with a request ID so the backend
-      // aborts the HTTP request to the model.
-      const response = await conversation.run({
-        args,
-        token: await lazy.AuthProvider.getToken(),
-        signal,
-      });
+      for (let retries = 0; ; retries++) {
+        // An AbortSignal cannot be structured-cloned to the engine actor.
+        // We pass it between functions in the calling process to identify
+        // when it's aborted. When that happens, the engine sends a
+        // cancellation message with a request ID so the backend
+        // aborts the HTTP request to the model.
+        const response = await conversation.run({
+          args,
+          token: await lazy.AuthProvider.getToken(),
+          signal,
+        });
 
-      if (signal?.aborted) {
-        return CANCELED_RESULT;
+        if (signal?.aborted) {
+          return CANCELED_RESULT;
+        }
+
+        const text = response?.finalOutput?.trim();
+        stats.charsOut += text?.length ?? 0;
+        lazy.console.debug(
+          `model returned ${text?.length || 0} chars`,
+          text ? text.slice(0, 500) : response
+        );
+        if (!text) {
+          return {
+            error: "the model returned an empty response",
+            code: "empty_response",
+          };
+        }
+
+        // What is wrong with the reply, when the model can be asked to
+        // correct it.
+        let failureObject;
+        const parsed = AITabSurface.parsePageConfig(text);
+        if (!parsed) {
+          lazy.console.error("model did not return valid JSON:", text);
+          failureObject = {
+            error: "the model did not return valid JSON",
+            code: "invalid_json",
+            errors: [{ message: AITab.#jsonSyntaxError(text) }],
+          };
+        } else if (parsed.error && typeof parsed.error == "string") {
+          lazy.console.warn("Model returned response error", parsed.error);
+          return {
+            error: sanitizeUntrustedContent(parsed.error),
+            code: "content_related",
+          };
+        } else {
+          const surface = AITabSurface.repairValidations(
+            AITabSurface.expandSurfaceUrlTokens(
+              parsed,
+              urlTokenizer,
+              allowedLinks
+            )
+          );
+
+          const result = AITabValidation.buildSurface(surface, env);
+          if (result.ok) {
+            // Record what the model wrote, with its URLs expanded as the user
+            // turn's are. `run()` does not add its own reply, and a later
+            // modification continues this conversation to revise this
+            // surface, so without this there would be nothing there to revise.
+            conversation.addAssistantMessage(JSON.stringify(result.surface));
+
+            lazy.console.debug("structured surface validated successfully");
+            return { surface: result.surface, conversation };
+          }
+
+          lazy.console.error(
+            "surface failed validation",
+            result.errors,
+            surface
+          );
+          failureObject = {
+            error: "the generated page did not match the required format",
+            code: "invalid_format",
+            errors: result.errors,
+          };
+        }
+
+        // A reply that stopped at the output limit of the model stops at the
+        // same place on a second attempt, so that attempt is not made.
+        const isCutOff = response.finishReason == "length";
+        if (isCutOff || retries >= MAX_FORMAT_RETRIES) {
+          return { error: failureObject.error, code: failureObject.code };
+        }
+
+        // Show the model its own reply and what is wrong with it, so that it
+        // can correct the surface. The two messages go into this request only:
+        // the conversation keeps the user turn and the surface that passes, so
+        // a later modification does not carry the failed attempt.
+        const correction = urlTokenizer.tokenizeText(
+          AITab.#correctionRequest(failureObject.errors)
+        );
+        const retryArgs = [
+          ...args,
+          { role: "assistant", content: text },
+          { role: "user", content: correction },
+        ];
+
+        // The correction request is held to the same ceiling as the history
+        // it adds to. A modification that reaches it has no room left for
+        // another turn; a first generation keeps its own error.
+        const retryLength = JSON.stringify(retryArgs).length;
+        if (retryLength > MAX_HISTORY_CHARS) {
+          lazy.console.warn(
+            `not asking for a correction: the request is ${retryLength} chars`
+          );
+          return priorConversation
+            ? { error: HISTORY_LIMIT_ERROR, code: "history_limit" }
+            : { error: failureObject.error, code: failureObject.code };
+        }
+
+        stats.charsRead += correction.length;
+        stats.retryReason = failureObject.code;
+        args = retryArgs;
+        lazy.console.debug("asking the model to correct the surface");
       }
-
-      const text = response?.finalOutput?.trim();
-      stats.charsOut = text?.length ?? 0;
-      lazy.console.debug(
-        `model returned ${text?.length || 0} chars`,
-        text ? text.slice(0, 500) : response
-      );
-      if (!text) {
-        return {
-          error: "the model returned an empty response",
-          code: "empty_response",
-        };
-      }
-
-      const parsed = AITabSurface.parsePageConfig(text);
-      if (!parsed) {
-        lazy.console.error("model did not return valid JSON:", text);
-        return {
-          error: "the model did not return valid JSON",
-          code: "invalid_json",
-        };
-      }
-
-      if (parsed.error && typeof parsed.error == "string") {
-        lazy.console.warn("Model returned response error", parsed.error);
-        return {
-          error: sanitizeUntrustedContent(parsed.error),
-          code: "content_related",
-        };
-      }
-
-      const surface = AITabSurface.repairValidations(
-        AITabSurface.expandSurfaceUrlTokens(parsed, urlTokenizer, allowedLinks)
-      );
-
-      const result = AITabValidation.buildSurface(surface, env);
-      if (!result.ok) {
-        lazy.console.error("surface failed validation", result.errors, surface);
-        return {
-          error: "the generated page did not match the required format",
-          code: "invalid_format",
-        };
-      }
-
-      // Record what the model wrote, with its URLs expanded as the user turn's
-      // are. `run()` does not add its own reply, and a later modification
-      // continues this conversation to revise this surface, so without this
-      // there would be nothing there to revise.
-      conversation.addAssistantMessage(JSON.stringify(result.surface));
-
-      lazy.console.debug("structured surface validated successfully");
-      return { surface: result.surface, conversation };
     } catch (error) {
       if (signal?.aborted) {
         return CANCELED_RESULT;
@@ -903,6 +1220,75 @@ export class AITab {
   }
 
   /**
+   * The message that asks the model to correct a reply that is not valid JSON
+   * or a surface that failed validation: a heading, the errors, then the
+   * instruction.
+   *
+   * @param {ValidationError[]} errors - The errors buildSurface() returned, or
+   *   one error that has the message of the JSON parser.
+   * @returns {string}
+   */
+  static #correctionRequest(errors) {
+    errors = AITab.#specificErrors(errors);
+    const lines = errors.slice(0, MAX_RETRY_ERRORS).map(error => {
+      const where = [
+        error.component && `id "${error.component}"`,
+        error.dataPath,
+        error.instanceLocation,
+      ].filter(Boolean);
+      const description = String(error.message ?? error.error ?? "invalid");
+      return `- ${[...where, description].join(": ")}`.slice(
+        0,
+        MAX_RETRY_ERROR_CHARS
+      );
+    });
+    if (errors.length > lines.length) {
+      lines.push(`- (${errors.length - lines.length} more errors)`);
+    }
+    return `${RETRY_CONTENT_HEADING}\n\n${lines.join("\n")}\n\n${RETRY_INSTRUCTION}`;
+  }
+
+  /**
+   * The validation errors that name a problem the model can correct. For one
+   * bad value, a JsonSchema validator also reports the keywords around it:
+   * "$ref" and "properties" on the way to it, then "additionalProperties" and
+   * a false schema for the property, because a property that fails its schema
+   * is not counted as a known one. Those are dropped. A false schema with no
+   * other error at its location is a property the schema does not have, and is
+   * kept with a description that says so.
+   *
+   * @param {ValidationError[]} errors - The errors buildSurface() returned.
+   * @returns {ValidationError[]}
+   */
+  static #specificErrors(errors) {
+    const WRAPPERS = new Set([
+      "properties",
+      "additionalProperties",
+      "false",
+      "$ref",
+    ]);
+    const sameValue = (a, b) =>
+      a.component === b.component && a.dataPath === b.dataPath;
+    const specific = errors.filter(error => !WRAPPERS.has(error.keyword));
+    for (const error of errors) {
+      const at = error.instanceLocation;
+      if (
+        error.keyword == "false" &&
+        !specific.some(
+          other =>
+            sameValue(other, error) &&
+            (other.instanceLocation == at ||
+              other.instanceLocation?.startsWith(`${at}/`))
+        )
+      ) {
+        specific.push({ ...error, error: "this property is not allowed" });
+      }
+    }
+    // Never an empty list: the surface did fail validation.
+    return specific.length ? specific : errors;
+  }
+
+  /**
    * Load the aitab prompt templates and engine from Remote Settings. The
    * "ai-window-prompts" collection ships a packaged dump
    * (services/settings/dumps/main/ai-window-prompts.json), so the records are
@@ -913,9 +1299,10 @@ export class AITab {
    * @param {Conversation} [existing] - Conversation to render the templates
    *   into, for a modification, which gets an aitab engine attached; a fresh
    *   one is built when there is none.
+   * @param {number} pageType - One of AITAB_PAGE_TYPES.
    * @returns {Promise<PromptSet>}
    */
-  static async #resolvePromptSet(existing) {
+  static async #resolvePromptSet(existing, pageType) {
     let conversation = existing;
     if (conversation) {
       const { engine, parameters } = await lazy.buildEngineForFeature(
@@ -926,13 +1313,41 @@ export class AITab {
     } else {
       conversation = await lazy.buildConversation(lazy.MODEL_FEATURES.AITAB);
     }
-    const [{ prompt: system }, { prompt: user }] = await Promise.all([
+    const [{ prompt: system }, addendum, { prompt: user }] = await Promise.all([
       lazy.loadPrompt(lazy.MODEL_FEATURES.AITAB, {
         module: "system-instructions",
       }),
+      AITab.#loadSystemPromptAddendum(pageType),
       lazy.loadPrompt(lazy.MODEL_FEATURES.AITAB, { module: "user-data" }),
     ]);
-    return { conversation, system, user };
+    return { conversation, system, addendum, user };
+  }
+
+  /**
+   * Load the optional system prompt addendum for a page type (see
+   * AITabPageTypeDescriptor.systemPromptAddendum).
+   *
+   * @param {number} pageType - One of AITAB_PAGE_TYPES.
+   * @returns {Promise<string>} The addendum template, or "" when the page type
+   *   has none or no record exists for it.
+   */
+  static async #loadSystemPromptAddendum(pageType) {
+    const module = getAITabPageType(pageType)?.systemPromptAddendum;
+    if (!module) {
+      return "";
+    }
+    try {
+      const { prompt } = await lazy.loadPrompt(lazy.MODEL_FEATURES.AITAB, {
+        module,
+      });
+      return prompt;
+    } catch (error) {
+      if (error?.clientReason !== "v2ModuleUnavailable") {
+        throw error;
+      }
+      lazy.console.warn(`No ${module} prompt record; generating without it`);
+      return "";
+    }
   }
 
   /**
@@ -960,12 +1375,33 @@ export class AITab {
   }
 
   /**
+   * Why the span that parsePageConfig() reads from `text` is not JSON, in the
+   * words of the parser.
+   *
+   * @param {string} text
+   * @returns {string}
+   */
+  static #jsonSyntaxError(text) {
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+    if (start < 0 || end <= start) {
+      return "the response has no JSON object";
+    }
+    try {
+      JSON.parse(text.slice(start, end + 1));
+    } catch (error) {
+      return `the response is not valid JSON: ${error.message}`;
+    }
+    return "the response is not valid JSON";
+  }
+
+  /**
    * Turn a title into a lowercase kebab-case slug.
    *
    * @param {string} title
    * @returns {string}
    */
-  static #slugify(title) {
+  static slugify(title) {
     const slug = title
       .slice(0, 60)
       .toLowerCase()

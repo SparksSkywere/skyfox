@@ -425,13 +425,13 @@ def test_default_desktop_binary(app, platform, env, which, expected):
     with mock.patch("cmdline.sys.platform", platform):
         with mock.patch.dict(os.environ, env, clear=True):
             with mock.patch("cmdline.shutil.which", side_effect=which.get):
-                with mock.patch("cmdline.os.path.isfile", return_value=True):
+                with mock.patch.object(Path, "is_file", return_value=True):
                     assert default_desktop_binary(app) == expected
 
 
 def test_default_desktop_binary_not_installed():
     with mock.patch("cmdline.sys.platform", "darwin"):
-        with mock.patch("cmdline.os.path.isfile", return_value=False):
+        with mock.patch.object(Path, "is_file", return_value=False):
             assert default_desktop_binary("chrome") is None
 
 
@@ -603,6 +603,23 @@ def test_verify_options_gecko_profile_on_chromium(capsys, fake_binary, app):
     _assert_parser_error(
         capsys, parser, args, "Gecko profiling is not supported on Chrome/Chromium!"
     )
+
+
+@pytest.mark.parametrize(
+    "extra,expected",
+    [
+        [["--extra-profiler-run"], True],
+        [["--gecko-profile"], False],
+        [["--gecko-profile", "--extra-profiler-run"], False],
+    ],
+)
+def test_verify_options_gecko_profile_disables_extra_profiler_run(
+    fake_binary, extra, expected
+):
+    """Check that --gecko-profile turns off --extra-profiler-run."""
+    parser, args = _parse("--binary", fake_binary, *extra)
+    verify_options(parser, args)
+    assert args.extra_profiler_run is expected
 
 
 @pytest.mark.parametrize(

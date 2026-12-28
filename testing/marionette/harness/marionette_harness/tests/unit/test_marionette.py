@@ -38,7 +38,7 @@ class TestMarionette(MarionetteTestCase):
 
     @run_if_manage_instance("Only runnable if Marionette manages the instance")
     def test_marionette_active_port_file(self):
-        active_port_file = os.path.join(
+        active_port_file = self.marionette.port_file or os.path.join(
             self.marionette.instance.profile.profile, "MarionetteActivePort"
         )
         self.assertTrue(
@@ -86,6 +86,30 @@ class TestMarionette(MarionetteTestCase):
             second_marionette.DEFAULT_SHUTDOWN_TIMEOUT
         )
         self.assertEqual(exit_code, EXIT_CODE_NOT_AVAILABLE)
+
+    @run_if_manage_instance("Only runnable if Marionette manages the instance")
+    def test_system_allocated_port(self):
+        requested_port = self.marionette.requested_port
+        self.marionette.requested_port = 0
+        self.marionette.instance.marionette_port = 0
+
+        try:
+            for in_app in [False, True]:
+                self.marionette.restart(in_app=in_app, clean=not in_app)
+
+                self.assertNotEqual(self.marionette.port, 0)
+                self.assertTrue(os.path.isfile(self.marionette.port_file))
+                self.assertEqual(
+                    self.marionette.port,
+                    Marionette.read_active_port(
+                        self.marionette.profile_path, self.marionette.port_file
+                    ),
+                )
+                self.assertEqual(1, self.marionette.execute_script("return 1"))
+        finally:
+            self.marionette.requested_port = requested_port
+            self.marionette.instance.marionette_port = requested_port
+            self.marionette.restart(in_app=False, clean=True)
 
     def test_single_active_session(self):
         self.assertEqual(1, self.marionette.execute_script("return 1"))
@@ -144,7 +168,7 @@ class TestMarionette(MarionetteTestCase):
 
 class TestContext(MarionetteTestCase):
     def setUp(self):
-        MarionetteTestCase.setUp(self)
+        super().setUp()
         self.marionette.set_context(self.marionette.CONTEXT_CONTENT)
 
     def get_context(self):

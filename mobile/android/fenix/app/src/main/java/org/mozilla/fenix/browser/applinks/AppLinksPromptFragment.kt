@@ -248,7 +248,7 @@ private fun AppLinkRedirectBottomSheetContent(
                     color = MaterialTheme.colorScheme.surface,
                     shape = MaterialTheme.shapes.large,
                 )
-                .padding(top = 8.dp)
+                .padding(top = FirefoxTheme.layout.space.static100)
                 .fillMaxWidth()
     ) {
         AppHeader(
@@ -262,12 +262,12 @@ private fun AppLinkRedirectBottomSheetContent(
                 Modifier.heightIn(max = maxScrollableHeight)
                     .verticalScroll(rememberScrollState())
                     .padding(
-                        start = 16.dp,
-                        top = 8.dp,
-                        end = 16.dp,
-                        bottom = 16.dp,
+                        start = FirefoxTheme.layout.space.static200,
+                        top = FirefoxTheme.layout.space.static100,
+                        end = FirefoxTheme.layout.space.static200,
+                        bottom = FirefoxTheme.layout.space.static200,
                     ),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(FirefoxTheme.layout.space.static200),
         ) {
             AppLinkDetailsSection(config, initialExpanded = initialDetailsExpanded)
         }
@@ -298,7 +298,7 @@ private fun AppLinkItem(
             Modifier.fillMaxWidth()
                 .background(color = MaterialTheme.colorScheme.surfaceContainerHigh)
                 .clickable(onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = FirefoxTheme.layout.space.static200, vertical = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -404,8 +404,8 @@ private fun AppLinkDetailItem(
                 .clip(shape = MaterialTheme.shapes.extraSmall)
                 .background(color = MaterialTheme.colorScheme.surfaceContainerHigh)
                 .padding(
-                    horizontal = 16.dp,
-                    vertical = 8.dp,
+                    horizontal = FirefoxTheme.layout.space.static200,
+                    vertical = FirefoxTheme.layout.space.static100,
                 )
     ) {
         Text(
@@ -452,7 +452,12 @@ private fun AppLinkActionButtons(
     onCancel: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
+        modifier =
+            Modifier.padding(
+                    horizontal = FirefoxTheme.layout.space.static200,
+                    vertical = FirefoxTheme.layout.space.static100,
+                )
+                .fillMaxWidth(),
         horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -464,7 +469,7 @@ private fun AppLinkActionButtons(
             )
         }
 
-        Spacer(modifier = Modifier.size(8.dp))
+        Spacer(modifier = Modifier.size(FirefoxTheme.layout.space.static100))
 
         FilledButton(
             text = stringResource(AppLinksR.string.mozac_feature_applinks_confirm_dialog_confirm_2),
@@ -481,12 +486,17 @@ private fun AppHeader(
 ) {
     Row(
         modifier =
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).semantics(mergeDescendants = true) {},
+            Modifier.fillMaxWidth()
+                .padding(
+                    horizontal = FirefoxTheme.layout.space.static150,
+                    vertical = FirefoxTheme.layout.space.static100,
+                )
+                .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier =
-                Modifier.size(32.dp)
+                Modifier.size(FirefoxTheme.layout.size.static400)
                     .clip(RoundedCornerShape(4.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             contentAlignment = Alignment.Center,
@@ -495,20 +505,20 @@ private fun AppHeader(
                 Icon(
                     painter = rememberDrawablePainter(appIcon),
                     contentDescription = null,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(FirefoxTheme.layout.size.static300),
                     tint = null,
                 )
             } else {
                 Icon(
                     painter = painterResource(iconsR.drawable.mozac_ic_globe_24),
                     contentDescription = null,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(FirefoxTheme.layout.size.static300),
                     tint = MaterialTheme.colorScheme.onSurface,
                 )
             }
         }
 
-        Spacer(modifier = Modifier.size(8.dp))
+        Spacer(modifier = Modifier.size(FirefoxTheme.layout.space.static100))
 
         Column {
             Text(

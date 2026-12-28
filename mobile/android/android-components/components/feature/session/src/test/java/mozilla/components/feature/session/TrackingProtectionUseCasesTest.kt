@@ -21,6 +21,7 @@ import mozilla.components.browser.state.state.createTab
 import mozilla.components.browser.state.store.BrowserStore
 import mozilla.components.concept.engine.Engine
 import mozilla.components.concept.engine.EngineSession
+import mozilla.components.concept.engine.content.blocking.BlockedTrackerHost
 import mozilla.components.concept.engine.content.blocking.TrackerLog
 import mozilla.components.concept.engine.content.blocking.TrackingProtectionEvent
 import mozilla.components.concept.engine.content.blocking.TrackingProtectionException
@@ -264,7 +265,7 @@ class TrackingProtectionUseCasesTest {
     fun `GIVEN a request to fetch tracking events WHEN successful THEN invoke the success callback`() {
         val dateFrom = 1000L
         val dateTo = 2000L
-        val events = listOf(TrackingProtectionEvent(1, 5, "2023-01-01"))
+        val events = listOf(TrackingProtectionEvent(TrackingProtectionEvent.TRACKERS, 5, "2023-01-01"))
         whenever(engine.getTrackingProtectionEventsByDateRange(eq(dateFrom), eq(dateTo), any(), any())).then {
             it.getArgument<(List<TrackingProtectionEvent>) -> Unit>(2).invoke(events)
         }
@@ -274,6 +275,22 @@ class TrackingProtectionUseCasesTest {
 
         verify(engine).getTrackingProtectionEventsByDateRange(eq(dateFrom), eq(dateTo), any(), any())
         assertEquals(events, capturedEvents)
+    }
+
+    @Test
+    fun `GIVEN a request to fetch blocked tracker hosts WHEN successful THEN invoke the success callback`() {
+        val dateFrom = 1000L
+        val dateTo = 2000L
+        val hosts = listOf(BlockedTrackerHost("doubleclick.net", TrackingProtectionEvent.TRACKING_COOKIES, 5))
+        whenever(engine.getBlockedTrackerHostsByDateRange(eq(dateFrom), eq(dateTo), any(), any())).then {
+            it.getArgument<(List<BlockedTrackerHost>) -> Unit>(2).invoke(hosts)
+        }
+        var capturedHosts: List<BlockedTrackerHost>? = null
+
+        useCases.fetchBlockedTrackerHosts(dateFrom, dateTo, onSuccess = { capturedHosts = it })
+
+        verify(engine).getBlockedTrackerHostsByDateRange(eq(dateFrom), eq(dateTo), any(), any())
+        assertEquals(hosts, capturedHosts)
     }
 
     @Test
@@ -313,6 +330,19 @@ class TrackingProtectionUseCasesTest {
         }
 
         useCases.fetchTrackingEvents(0L, 0L, onSuccess = {}, onError = onError)
+
+        verify(onError).invoke(error)
+    }
+
+    @Test
+    fun `GIVEN a request to fetch blocked tracker hosts WHEN an error is encountered THEN call the error callback`() {
+        val error = Exception("Test error")
+        val onError: (Throwable) -> Unit = mock()
+        whenever(engine.getBlockedTrackerHostsByDateRange(eq(0L), eq(0L), any(), any())).then {
+            it.getArgument<(Throwable) -> Unit>(3).invoke(error)
+        }
+
+        useCases.fetchBlockedTrackerHosts(0L, 0L, onSuccess = {}, onError = onError)
 
         verify(onError).invoke(error)
     }

@@ -23,6 +23,7 @@ export class ViewState {
   #reportSentView;
 
   #reportURL;
+  #stopTrackingFavicon;
   currentTabURL;
   currentTabWebcompatDetailsPromise;
 
@@ -209,6 +210,40 @@ export class ViewState {
     for (const input of this.urlInputs) {
       input.favicon = favicon;
     }
+  }
+
+  /**
+   * Keeps the URL inputs' favicon in step with the selected tab's until the
+   * given panel is hidden, as the tab's icon can arrive after the panel opens.
+   */
+  trackCurrentTabFavicon(panel) {
+    if (this.#stopTrackingFavicon) {
+      return;
+    }
+    const { gBrowser } = this.#doc.documentGlobal;
+    const onTabAttrModified = ({ target, detail }) => {
+      if (target == gBrowser.selectedTab && detail.changed.includes("image")) {
+        this.updateFaviconFromCurrentTab();
+      }
+    };
+    gBrowser.tabContainer.addEventListener(
+      "TabAttrModified",
+      onTabAttrModified
+    );
+    const onPopupHidden = event => {
+      if (event.target == panel) {
+        this.#stopTrackingFavicon();
+      }
+    };
+    this.#stopTrackingFavicon = () => {
+      gBrowser.tabContainer.removeEventListener(
+        "TabAttrModified",
+        onTabAttrModified
+      );
+      panel.removeEventListener("popuphidden", onPopupHidden);
+      this.#stopTrackingFavicon = null;
+    };
+    panel.addEventListener("popuphidden", onPopupHidden);
   }
 
   focusInput(view, input) {
@@ -699,6 +734,10 @@ export var ReportBrokenSite = new (class ReportBrokenSite {
     const cmd = document.getElementById("cmd_reportBrokenSite");
     const allowedByPolicy = Services.policies.isAllowed("feedbackCommands");
     cmd.toggleAttribute("hidden", !allowedByPolicy);
+    document.documentElement.toggleAttribute(
+      "report-broken-site-disabled",
+      !allowedByPolicy
+    );
     const app = document.documentGlobal.PanelMultiView.getViewNode(
       document,
       "appMenu-report-broken-site-button"
@@ -710,9 +749,6 @@ export var ReportBrokenSite = new (class ReportBrokenSite {
     const trustPanelButton = document.getElementById(
       "trustpanel-report-broken-site-button"
     );
-    if (trustPanelButton) {
-      trustPanelButton.hidden = !allowedByPolicy;
-    }
     if (canReportUrl) {
       cmd.removeAttribute("disabled");
       app.removeAttribute("disabled");
@@ -991,6 +1027,7 @@ export var ReportBrokenSite = new (class ReportBrokenSite {
       state.resetURLToCurrentTab();
     }
     state.updateFaviconFromCurrentTab();
+    state.trackCurrentTabFavicon(target.closest("panel"));
 
     this.#recordGleanEvent("opened", { source });
 

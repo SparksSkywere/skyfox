@@ -21,7 +21,7 @@ ChromeUtils.defineESModuleGetters(lazy, {
 ChromeUtils.defineLazyGetter(
   lazy,
   "l10n",
-  () => new Localization(["preview/widgets.ftl"])
+  () => new Localization(["browser/customWidgets.ftl"])
 );
 
 const AlertNotification = Components.Constructor(
@@ -31,6 +31,8 @@ const AlertNotification = Components.Constructor(
 );
 
 const ORDER_PREF = "browser.widgets.studio.order";
+const EXPANDED_GROUPS_PREF = "browser.widgets.studio.expandedGroups";
+const NEWTAB_ORDER_PREF = "browser.newtabpage.activity-stream.widgets.order";
 const WIDGETS_VIEW = "viewWidgetsSidebar";
 const NOTIFICATIONS = {
   CREATED: "custom-widgets-notification-created",
@@ -92,15 +94,18 @@ async function openSidebar() {
  * opens that sidebar.
  *
  * @param {string} l10nId - One of NOTIFICATIONS.
+ * @param {object} [args] - Fluent arguments for the message.
  * @returns {Promise<void>} Resolves once the notification is shown or skipped.
  */
-async function notify(l10nId) {
+async function notify(l10nId, args) {
   try {
     if (isSidebarShowing()) {
       return;
     }
 
-    let [{ attributes }] = await lazy.l10n.formatMessages([{ id: l10nId }]);
+    let [{ attributes }] = await lazy.l10n.formatMessages([
+      { id: l10nId, args },
+    ]);
     let title = attributes.find(attribute => attribute.name == "title").value;
     let body = attributes.find(attribute => attribute.name == "body").value;
     let alertsService = Cc["@mozilla.org/alerts-service;1"].getService(
@@ -205,6 +210,36 @@ export class WidgetsController {
   }
 
   /**
+   * @type {Array<string>} The widget ids in the order New Tab shows them, as
+   *   its ExtensionWidgetsFeed saves them.
+   */
+  get newtabOrder() {
+    return [
+      ...new Set(
+        Services.prefs
+          .getStringPref(NEWTAB_ORDER_PREF, "")
+          .split(",")
+          .filter(Boolean)
+      ),
+    ];
+  }
+
+  /** @type {Array<string>} The names of the open Custom Widgets sidebar groups. */
+  get expandedGroups() {
+    return Services.prefs
+      .getStringPref(EXPANDED_GROUPS_PREF, "sidebar")
+      .split(",")
+      .filter(Boolean);
+  }
+
+  /**
+   * @param {Array<string>} groups - the names of the groups to keep open
+   */
+  set expandedGroups(groups) {
+    Services.prefs.setStringPref(EXPANDED_GROUPS_PREF, groups.join(","));
+  }
+
+  /**
    * All generated widgets.
    *
    * @type {Array<Widget>}
@@ -240,7 +275,7 @@ export class WidgetsController {
     WidgetsController.lastFailure.clear();
     try {
       let addon = await lazy.WidgetCreator.create({ prompt, widgetId });
-      notify(NOTIFICATIONS.CREATED);
+      notify(NOTIFICATIONS.CREATED, { name: addon.name });
       return addon.id;
     } catch (error) {
       if (error.name == "AbortError") {
@@ -327,6 +362,8 @@ export class WidgetsController {
     this.host.requestUpdate();
   };
 
+  #requestUpdate = () => this.host.requestUpdate();
+
   /**
    * Removes the ids of widgets that are no longer installed from the saved
    * order.
@@ -368,6 +405,8 @@ export class WidgetsController {
     );
     lazy.WidgetManager.on("change", this.#update);
     Services.prefs.addObserver(ORDER_PREF, this.#update);
+    Services.prefs.addObserver(EXPANDED_GROUPS_PREF, this.#requestUpdate);
+    Services.prefs.addObserver(NEWTAB_ORDER_PREF, this.#requestUpdate);
     this.#update();
     this.#prune().catch(console.error);
     let { pending } = lazy.WidgetCreator;
@@ -379,6 +418,8 @@ export class WidgetsController {
   hostDisconnected() {
     lazy.WidgetManager.off("change", this.#update);
     Services.prefs.removeObserver(ORDER_PREF, this.#update);
+    Services.prefs.removeObserver(EXPANDED_GROUPS_PREF, this.#requestUpdate);
+    Services.prefs.removeObserver(NEWTAB_ORDER_PREF, this.#requestUpdate);
     this.#listeners?.abort();
     this.#listeners = null;
   }

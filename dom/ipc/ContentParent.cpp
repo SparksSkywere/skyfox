@@ -364,7 +364,7 @@ class OriginsListLoadCallback final : public nsIOriginsListLoadCallback {
   NS_DECL_ISUPPORTS
 
   // nsIOriginsListLoadCallback
-  NS_IMETHODIMP OnOriginsListLoaded(nsIArray* aEntries) {
+  NS_IMETHODIMP OnOriginsListLoaded(nsIArray* aEntries) override {
     if (NS_WARN_IF(!mContentParent)) {
       return NS_ERROR_FAILURE;
     }
@@ -1872,6 +1872,23 @@ void ContentParent::ProcessingError(Result aCode, const char* aReason) {
   }
 }
 
+void ContentParent::HandleFatalError(const char* aErrorMsg) {
+#ifndef FUZZING
+  mozilla::ipc::ProtocolErrorBreakpoint(aErrorMsg);
+
+#  ifdef DEBUG
+  MOZ_CRASH_UNSAFE_PRINTF("IPC FatalError in PContent: %s", aErrorMsg);
+#  endif
+
+  // Kill the content process instead of crashing.
+  KillHard(aErrorMsg);
+#endif
+
+  if (CanSend()) {
+    GetIPCChannel()->InduceConnectionError();
+  }
+}
+
 void ContentParent::ActorDestroy(ActorDestroyReason why) {
 #ifdef FUZZING_SNAPSHOT
   MOZ_FUZZING_IPC_DROP_PEER("ContentParent::ActorDestroy");
@@ -2738,7 +2755,7 @@ bool ContentParent::InitInternal(ProcessPriority aInitialPriority) {
 
   OSPreferences::GetInstance()->GetSystemLocales(xpcomInit.sysLocales());
 
-  LocaleService::GetInstance()->GetAppLocalesAsBCP47(xpcomInit.appLocales());
+  LocaleService::GetInstance()->GetAppLocales(xpcomInit.appLocales());
   LocaleService::GetInstance()->GetRequestedLocales(
       xpcomInit.requestedLocales());
 
@@ -3003,7 +3020,8 @@ bool ContentParent::InitInternal(ProcessPriority aInitialPriority) {
 
   gpm->AddListener(this);
 
-  if (StaticPrefs::media_rdd_process_enabled()) {
+  if (StaticPrefs::media_rdd_process_enabled() &&
+      StaticPrefs::media_rdd_process_eager_launch()) {
     // Ensure the RDD process has been started.
     RDDProcessManager* rdd = RDDProcessManager::Get();
     rdd->LaunchRDDProcess();
@@ -3974,7 +3992,7 @@ ContentParent::Observe(nsISupports* aSubject, const char* aTopic,
     (void)SendNotifyEmptyHTTPCache();
   } else if (!strcmp(aTopic, "intl:app-locales-changed")) {
     nsTArray<nsCString> appLocales;
-    LocaleService::GetInstance()->GetAppLocalesAsBCP47(appLocales);
+    LocaleService::GetInstance()->GetAppLocales(appLocales);
     (void)SendUpdateAppLocales(appLocales);
   } else if (!strcmp(aTopic, "intl:requested-locales-changed")) {
     nsTArray<nsCString> requestedLocales;

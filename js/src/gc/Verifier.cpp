@@ -380,7 +380,7 @@ void gc::GCRuntime::endVerifyPreBarriers() {
     }
 
     MOZ_ASSERT(!zone->wasGCStarted());
-    MOZ_ASSERT(!zone->needsMarkingBarrier());
+    MOZ_ASSERT(!zone->needsIncrementalBarrier());
   }
 
   verifyPreData = nullptr;
@@ -422,9 +422,7 @@ void gc::GCRuntime::endVerifyPreBarriers() {
         "when snapshot was taken (see above)");
   }
 
-  marker().reset();
-  resetDelayedMarking();
-  resetDeferredWeakMaps();
+  resetMarkingWork();
 
   for (AllZonesIter zone(this); !zone.done(); zone.next()) {
 #  ifdef JS_GC_CONCURRENT_MARKING
@@ -1351,8 +1349,18 @@ void GCRuntime::checkHeapBeforeMinorGC(AutoHeapSession& session) {
   }
 }
 
-void js::gc::MaybeSleepForConcurrentMarkingMutatorDelays(JSContext* cx) {
-  if (cx->runtime()->hasZealMode(ZealMode::ConcurrentMarkingMutatorDelays)) {
+void js::gc::MaybeSleepForConcurrentMarkingMutatorDelays(Cell* cell) {
+  if (!cell->isTenured()) {
+    // Concurrent marking does not mark nursery things.
+    return;
+  }
+
+  JSRuntime* rt = cell->asTenured().runtimeFromMainThread();
+  MaybeSleepForConcurrentMarkingMutatorDelays(rt);
+}
+
+void js::gc::MaybeSleepForConcurrentMarkingMutatorDelays(JSRuntime* rt) {
+  if (rt->hasZealMode(ZealMode::ConcurrentMarkingMutatorDelays)) {
     ThisThread::SleepMilliseconds(1);
   }
 }

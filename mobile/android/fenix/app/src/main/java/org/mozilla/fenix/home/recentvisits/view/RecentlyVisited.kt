@@ -54,9 +54,6 @@ private const val VISITS_PER_COLUMN = 3
 
 private val recentlyVisitedItemMaxWidth = 320.dp
 
-private val horizontalArrangementSpacing = 32.dp
-private val contentPadding = 16.dp
-
 /**
  * A list of recently visited items.
  *
@@ -75,6 +72,8 @@ fun RecentlyVisited(
     onRecentVisitClick: (RecentlyVisitedItem, pageNumber: Int) -> Unit = { _, _ -> },
 ) {
     val isSingleColumn by remember(recentVisits) { derivedStateOf { recentVisits.size <= VISITS_PER_COLUMN } }
+    val contentPadding = FirefoxTheme.layout.space.static200
+    val horizontalArrangementSpacing = FirefoxTheme.layout.space.static400
 
     Row(
         modifier =
@@ -85,7 +84,7 @@ fun RecentlyVisited(
                 )
                 .padding(
                     horizontal = contentPadding,
-                    vertical = 8.dp,
+                    vertical = FirefoxTheme.layout.space.static100,
                 )
     ) {
         HomepageCard(

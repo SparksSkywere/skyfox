@@ -19,7 +19,6 @@
 #include "LoadContextInfo.h"
 #include "NetworkMarker.h"
 #include "ThirdPartyUtil.h"
-#include "mozilla/AntiTrackingRedirectHeuristic.h"
 #include "mozilla/AntiTrackingUtils.h"
 #include "mozilla/Attributes.h"
 #include "mozilla/BasePrincipal.h"
@@ -4479,7 +4478,8 @@ bool nsHttpChannel::ResponseWouldVary(nsICacheEntry* entry) {
     LOG(
         ("nsHttpChannel::ResponseWouldVary [channel=%p] "
          "stored value = \"%s\"\n",
-         this, lastVal.get()));
+         this,
+         PromiseFlatCString(SanitizeHeaderValueForLog(token, lastVal)).get()));
 
     // Look for value of "Cookie" in the request headers
     nsHttpAtom atom = nsHttp::ResolveAtom(token);
@@ -5464,6 +5464,11 @@ nsHttpChannel::OnCacheEntryCheck(nsICacheEntry* entry, uint32_t* aResult) {
           ("Cached data size does not match the Content-Length header "
            "[content-length=%" PRId64 " size=%" PRId64 "]\n",
            contentLength, size));
+
+      if (IsResumable(size, contentLength) && ResponseWouldVary(entry)) {
+        LOG(("  partial entry doesn't match based on Vary, refetching"));
+        return NS_OK;
+      }
 
       rv = MaybeSetupByteRangeRequest(size, contentLength);
       StoreCachedContentIsPartial(NS_SUCCEEDED(rv) && LoadIsPartialRequest());
@@ -6467,7 +6472,10 @@ nsresult nsHttpChannel::UpdateCacheEntryHeaders(nsICacheEntry* entry,
               LOG(
                   ("nsHttpChannel::ProcessVaryCacheEntryHeaders [this=%p] "
                    "cookie-value %s",
-                   this, val.get()));
+                   this,
+                   PromiseFlatCString(
+                       SanitizeHeaderValueForLog(nsHttp::Cookie.val(), val))
+                       .get()));
               rv = Hash(val.get(), hash);
               // If hash failed, store a string not very likely
               // to be the result of subsequent hashes
@@ -8071,18 +8079,8 @@ void nsHttpChannel::AsyncOpenFinal(TimeStamp aTimeStamp) {
   // We skip the check in case this is an internal redirected channel
   if (NS_ShouldClassifyChannel(this, ClassifyType::ETP)) {
     RefPtr<nsHttpChannel> self = this;
-    willCallback = NS_SUCCEEDED(
-        AsyncUrlChannelClassifier::CheckChannel(this, [self]() -> void {
-          nsCOMPtr<nsIURI> uri;
-          self->GetURI(getter_AddRefs(uri));
-          MOZ_ASSERT(uri);
-
-          // Finish the AntiTracking Heuristic before
-          // MaybeResolveProxyAndBeginConnect().
-          FinishAntiTrackingRedirectHeuristic(self, uri);
-
-          self->MaybeResolveProxyAndBeginConnect();
-        }));
+    willCallback = NS_SUCCEEDED(AsyncUrlChannelClassifier::CheckChannel(
+        this, [self]() -> void { self->MaybeResolveProxyAndBeginConnect(); }));
   }
 
   if (!willCallback) {
@@ -8528,7 +8526,7 @@ nsresult nsHttpChannel::BeginConnect() {
       return NS_OK;
     }
 
-    ReEvaluateReferrerAfterTrackingStatusIsKnown();
+    PinOverriddenReferrerPolicy();
   }
 
   MaybeStartDNSPrefetch();
@@ -9551,7 +9549,11 @@ nsHttpChannel::OnStartRequest(nsIRequest* request) {
     // the response head may be null if the transaction was cancelled.  in
     // which case we just need to call OnStartRequest/OnStopRequest.
     if (mResponseHead) {
-      if (AntiTrackingUtils::ProcessStorageAccessHeadersShouldRetry(this)) {
+      // A range request resuming an interrupted concurrent cache read has
+      // already delivered OnStartRequest and data to the listener, so it
+      // must not be redirected to a new channel.
+      if (!LoadOnStartRequestCalled() &&
+          AntiTrackingUtils::ProcessStorageAccessHeadersShouldRetry(this)) {
         // force reload. Doom cache to avoid redirect loop
         if (mCacheEntry) {
           mCacheEntry->AsyncDoom(nullptr);
@@ -12627,7 +12629,7 @@ nsresult nsHttpChannel::RedirectToInterceptedChannel() {
   return rv;
 }
 
-void nsHttpChannel::ReEvaluateReferrerAfterTrackingStatusIsKnown() {
+void nsHttpChannel::PinOverriddenReferrerPolicy() {
   nsCOMPtr<nsICookieJarSettings> cjs;
   if (mLoadInfo) {
     (void)mLoadInfo->GetCookieJarSettings(getter_AddRefs(cjs));
@@ -12635,36 +12637,33 @@ void nsHttpChannel::ReEvaluateReferrerAfterTrackingStatusIsKnown() {
   if (!cjs) {
     cjs = net::CookieJarSettings::Create(mLoadInfo->GetLoadingPrincipal());
   }
-  if (cjs->GetRejectThirdPartyContexts()) {
-    bool isPrivate = mLoadInfo->GetOriginAttributes().IsPrivateBrowsing();
-    // If our referrer has been set before, and our referrer policy is unset
-    // (default policy) if we thought the channel wasn't a third-party
-    // tracking channel, we may need to set our referrer with referrer policy
-    // once again to ensure our defaults properly take effect now.
-    if (mReferrerInfo) {
-      ReferrerInfo* referrerInfo =
-          static_cast<ReferrerInfo*>(mReferrerInfo.get());
+  if (!cjs->GetRejectThirdPartyContexts() || !mReferrerInfo) {
+    return;
+  }
 
-      if (referrerInfo->IsPolicyOverrided() &&
-          referrerInfo->ReferrerPolicy() ==
-              ReferrerInfo::GetDefaultReferrerPolicy(nullptr, nullptr,
-                                                     isPrivate)) {
-        nsCOMPtr<nsIReferrerInfo> newReferrerInfo =
-            referrerInfo->CloneWithNewPolicy(
-                ReferrerInfo::GetDefaultReferrerPolicy(this, mURI, isPrivate));
-        // The arguments passed to SetReferrerInfoInternal here should mirror
-        // the arguments passed in
-        // HttpChannelChild::RecvOverrideReferrerInfoDuringBeginConnect().
-        SetReferrerInfoInternal(newReferrerInfo, false, true, true);
+  ReferrerInfo* referrerInfo = static_cast<ReferrerInfo*>(mReferrerInfo.get());
+  bool isPrivate = mLoadInfo->GetOriginAttributes().IsPrivateBrowsing();
+  dom::ReferrerPolicy defaultPolicy =
+      ReferrerInfo::GetDefaultReferrerPolicy(isPrivate);
+  if (!referrerInfo->IsPolicyOverrided() ||
+      referrerInfo->ReferrerPolicy() != defaultPolicy) {
+    return;
+  }
 
-        nsCOMPtr<nsIParentChannel> parentChannel;
-        NS_QueryNotificationCallbacks(this, parentChannel);
-        RefPtr<HttpChannelParent> httpParent = do_QueryObject(parentChannel);
-        if (httpParent) {
-          httpParent->OverrideReferrerInfoDuringBeginConnect(newReferrerInfo);
-        }
-      }
-    }
+  // Make the default policy the original policy so that recomputing the
+  // referrer, here or in the child, can't reapply a less restricted policy
+  // that was overridden.
+  nsCOMPtr<nsIReferrerInfo> newReferrerInfo =
+      referrerInfo->CloneWithNewPolicy(defaultPolicy);
+  // The arguments passed to SetReferrerInfoInternal here should mirror the
+  // arguments passed in HttpChannelChild::OnStartRequest().
+  SetReferrerInfoInternal(newReferrerInfo, false, true, true);
+
+  nsCOMPtr<nsIParentChannel> parentChannel;
+  NS_QueryNotificationCallbacks(this, parentChannel);
+  RefPtr<HttpChannelParent> httpParent = do_QueryObject(parentChannel);
+  if (httpParent) {
+    httpParent->OverrideReferrerInfoDuringBeginConnect(newReferrerInfo);
   }
 }
 

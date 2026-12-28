@@ -287,13 +287,12 @@ JitCode* BaselineCacheIRCompiler::compile() {
   perfSpewer_.endRecording();
 
   Linker linker(masm);
-  JitCode* newStubCode = linker.newCode(cx_, CodeKind::Baseline);
+  JitCode* newStubCode =
+      linker.newCode(cx_, CodeKind::Baseline, localTracingSlots_);
   if (!newStubCode) {
     cx_->recoverFromOutOfMemory();
     return nullptr;
   }
-
-  newStubCode->setLocalTracingSlots(localTracingSlots_);
 
   return newStubCode;
 }
@@ -2355,7 +2354,7 @@ ICAttachResult js::jit::AttachBaselineCacheIRStubLocked(
       stub->setTrialInliningState(TrialInliningState::Failure);
       // Ensure we stop using the callee's trial inlining ICScript.
       stub->discardStubs(cx->zone(), icEntry, *lock);
-      icScript->removeInlinedChild(stub->pcOffset());
+      icScript->removeInlinedChild(stub->pcOffset(), *lock);
       break;
     case TrialInliningState::Failure:
       break;
@@ -3008,6 +3007,7 @@ bool BaselineCacheIRCompiler::emitCallNativeShared(
   masm.push(argcReg);
 
   masm.push(FrameDescriptor(FrameType::BaselineStub));
+  masm.stripReturnAddress();
   masm.pushRegs(ICTailCallReg, FramePointer);
   masm.loadJSContext(scratch);
   masm.enterFakeExitFrameForNative(scratch, scratch, isConstructing);
@@ -4027,12 +4027,11 @@ static void CallRegExpStub(MacroAssembler& masm, size_t jitZoneStubOffset,
 }
 
 // Used to move inputs to the registers expected by the RegExp stub.
-static void SetRegExpStubInputRegisters(MacroAssembler& masm,
-                                        Register* regexpSrc,
-                                        Register regexpDest, Register* inputSrc,
-                                        Register inputDest,
-                                        Register* lastIndexSrc,
-                                        Register lastIndexDest) {
+static void SetRegExpStubInputRegisters(
+    MacroAssembler& masm, Register* regexpSrc, Register regexpDest,
+    Register* inputSrc, Register inputDest, Register* lastIndexSrc,
+    Register lastIndexDest, Register* useGlobalModeCacheSrc = nullptr,
+    Register useGlobalModeCacheDest = InvalidReg) {
   MoveResolver& moves = masm.moveResolver();
   if (*regexpSrc != regexpDest) {
     masm.propagateOOM(moves.addMove(MoveOperand(*regexpSrc),
@@ -4048,6 +4047,13 @@ static void SetRegExpStubInputRegisters(MacroAssembler& masm,
     masm.propagateOOM(moves.addMove(MoveOperand(*lastIndexSrc),
                                     MoveOperand(lastIndexDest), MoveOp::INT32));
     *lastIndexSrc = lastIndexDest;
+  }
+  if (useGlobalModeCacheSrc &&
+      *useGlobalModeCacheSrc != useGlobalModeCacheDest) {
+    masm.propagateOOM(moves.addMove(MoveOperand(*useGlobalModeCacheSrc),
+                                    MoveOperand(useGlobalModeCacheDest),
+                                    MoveOp::GENERAL));
+    *useGlobalModeCacheSrc = useGlobalModeCacheDest;
   }
 
   masm.propagateOOM(moves.resolve());
@@ -4145,10 +4151,12 @@ bool BaselineCacheIRCompiler::emitCallRegExpSearcherResult(
 
   {
     masm.bind(&vmCall);
+    masm.Push(Imm32(false));
     masm.PushRegs(lastIndex, input, regexp);
 
-    using Fn = bool (*)(JSContext*, HandleObject regexp, HandleString input,
-                        int32_t lastIndex, int32_t* result);
+    using Fn =
+        bool (*)(JSContext*, HandleObject regexp, HandleString input,
+                 int32_t lastIndex, bool useGlobalModeCache, int32_t* result);
     callVM<Fn, RegExpSearcherRaw>(masm);
   }
 
@@ -4159,6 +4167,64 @@ bool BaselineCacheIRCompiler::emitCallRegExpSearcherResult(
   stubFrame.leave(masm);
   return true;
 }
+
+#ifdef NIGHTLY_BUILD
+bool BaselineCacheIRCompiler::emitCallRegExpGlobalSearcherResult(
+    ObjOperandId regexpId, StringOperandId inputId, Int32OperandId lastIndexId,
+    BooleanOperandId useGlobalModeCacheId, uint32_t stubOffset) {
+  JitSpew(JitSpew_Codegen, "%s", __FUNCTION__);
+
+  AutoOutputRegister output(*this);
+  Register regexp = allocator.useRegister(masm, regexpId);
+  Register input = allocator.useRegister(masm, inputId);
+  Register lastIndex = allocator.useRegister(masm, lastIndexId);
+  Register useGlobalModeCache =
+      allocator.useRegister(masm, useGlobalModeCacheId);
+  Register scratch = output.valueReg().scratchReg();
+
+  allocator.discardStack(masm);
+
+  AutoStubFrame stubFrame(*this);
+  stubFrame.enter(masm, scratch);
+
+  SetRegExpStubInputRegisters(masm, &regexp, RegExpSearcherRegExpReg, &input,
+                              RegExpSearcherStringReg, &lastIndex,
+                              RegExpSearcherLastIndexReg, &useGlobalModeCache,
+                              RegExpUseGlobalModeCacheReg);
+  // Ensure `scratch` doesn't conflict with the stub's input registers.
+  scratch = ReturnReg;
+
+  masm.reserveStack(RegExpReservedStack);
+
+  Label done, vmCall;
+  CallRegExpStub(masm, JitZone::offsetOfRegExpGlobalSearcherStub(), scratch,
+                 &vmCall);
+  masm.branch32(Assembler::Equal, scratch, Imm32(RegExpSearcherResultFailed),
+                &vmCall);
+
+  masm.jump(&done);
+
+  {
+    masm.bind(&vmCall);
+    masm.Push(useGlobalModeCache);
+    masm.Push(lastIndex);
+    masm.Push(input);
+    masm.Push(regexp);
+
+    using Fn =
+        bool (*)(JSContext*, HandleObject regexp, HandleString input,
+                 int32_t lastIndex, bool useGlobalModeCache, int32_t* result);
+    callVM<Fn, RegExpSearcherRaw>(masm);
+  }
+
+  masm.bind(&done);
+
+  masm.tagValue(JSVAL_TYPE_INT32, ReturnReg, output.valueReg());
+
+  stubFrame.leave(masm);
+  return true;
+}
+#endif
 
 bool BaselineCacheIRCompiler::emitRegExpBuiltinExecMatchResult(
     ObjOperandId regexpId, StringOperandId inputId, uint32_t stubOffset) {

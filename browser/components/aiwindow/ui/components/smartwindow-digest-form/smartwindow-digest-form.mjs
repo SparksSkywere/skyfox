@@ -40,6 +40,8 @@ const { XPCOMUtils } = ChromeUtils.importESModule(
   "resource://gre/modules/XPCOMUtils.sys.mjs"
 );
 const lazy = XPCOMUtils.declareLazy({
+  DigestActivity:
+    "moz-src:///browser/components/aiwindow/ui/modules/DigestActivity.sys.mjs",
   DigestManager:
     "moz-src:///browser/components/aiwindow/models/memories/digests/DigestManager.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
@@ -138,8 +140,7 @@ export class SmartWindowDigestForm extends MozLitElement {
     this.frequency = schedule.type ?? DIGEST_SCHEDULE_TYPE.DAILY;
     this.weekday = schedule.weekday ?? new Date().getDay();
     this.hour = schedule.hour ?? DEFAULT_HOUR;
-    // Not saved yet: DigestStore gets a length field in bug 2085182.
-    this.length = DIGEST_LENGTH.STANDARD;
+    this.length = digest.length ?? DIGEST_LENGTH.STANDARD;
     this.fieldErrors = { description: null, sources: null };
     this.saving = false;
   }
@@ -362,6 +363,7 @@ export class SmartWindowDigestForm extends MozLitElement {
       description: this.description.trim(),
       domains: this.domains,
       schedule: this.#buildSchedule(),
+      length: this.length,
     };
     this.saving = true;
     try {
@@ -372,6 +374,7 @@ export class SmartWindowDigestForm extends MozLitElement {
       if (this.#isEdit) {
         this.#showUpdatedHint();
       } else {
+        lazy.DigestActivity.markEnabled(digest.id);
         this.#showToast({ type: "success", digest });
       }
       this.#dispatch("digest-form:save-success", {

@@ -44,6 +44,9 @@ const { GeneratedWidgetExtension } = ChromeUtils.importESModule(
 const { WidgetManager } = ChromeUtils.importESModule(
   "moz-src:///toolkit/components/widgets/WidgetManager.sys.mjs"
 );
+const { ExtensionCommon } = ChromeUtils.importESModule(
+  "resource://gre/modules/ExtensionCommon.sys.mjs"
+);
 const { ExtensionPermissions } = ChromeUtils.importESModule(
   "resource://gre/modules/ExtensionPermissions.sys.mjs"
 );
@@ -391,10 +394,7 @@ add_task(async function test_a_planted_startup_cache_entry_is_ignored() {
     originControls: false,
   };
   await restart(() =>
-    StartupCache.manifests.set(
-      [id, "1", Services.locale.appLocaleAsBCP47],
-      planted
-    )
+    StartupCache.manifests.set([id, "1", Services.locale.appLocale], planted)
   );
   let policy = WebExtensionPolicy.getByID(id);
   Assert.ok(policy?.active, "Widget started");
@@ -517,6 +517,34 @@ add_task(async function test_the_pref_stops_and_starts_widgets() {
   await GeneratedWidgetsProvider.uninstall(id);
 });
 
+add_task(async function test_a_generated_widget_offers_medium_and_large() {
+  let id = await install();
+  let branch = Services.prefs.getStringPref(
+    `extensions.widgets.${ExtensionCommon.makeWidgetId(id)}.prefBranch`
+  );
+  let sizePref = `${branch}.size`;
+  await restart(() => Services.prefs.setStringPref(sizePref, "small"));
+
+  let widget = WidgetManager.getWidgetByID(id);
+  Assert.deepEqual(widget.sizes, ["medium", "large"], "Medium and large only");
+  Assert.equal(widget.size, "large", "A saved small comes back at the default");
+  Assert.equal(
+    Services.prefs.getStringPref(sizePref),
+    "small",
+    "The saved choice is kept"
+  );
+
+  widget.size = "medium";
+  widget.size = "small";
+  Assert.equal(widget.size, "medium", "Small can't be chosen");
+  Assert.equal(
+    Services.prefs.getStringPref(sizePref),
+    "medium",
+    "Medium stays saved"
+  );
+  await GeneratedWidgetsProvider.uninstall(id);
+});
+
 add_task(async function test_an_update_keeps_the_origin_and_data() {
   let id = await install({ files: STORING_FILES });
   let widget = ExtensionTestUtils.expectExtension(id);
@@ -587,6 +615,38 @@ add_task(async function test_an_update_keeps_the_origin_and_data() {
   await GeneratedWidgetsProvider.update(id, await writePackage());
   Assert.equal(await storedVersion(id), "3", "Next version");
   await GeneratedWidgetsProvider.uninstall(id);
+});
+
+add_task(async function test_read_files_returns_the_package_files() {
+  let files = { ...FILES, "lib/a b.js": "export let value = 1;" };
+  let id = await install({ files });
+  await restart(() =>
+    writeZip(id, {
+      ...files,
+      "widget.json": widgetJSON({ name: "Rewritten widget" }),
+    })
+  );
+  Assert.deepEqual(
+    Object.fromEntries(await GeneratedWidgetsProvider.readFiles(id)),
+    {
+      ...files,
+      "manifest.json": JSON.stringify(
+        { manifest_version: 3, name: NAME, description: PROMPT },
+        null,
+        2
+      ),
+    },
+    "Package files"
+  );
+  await GeneratedWidgetsProvider.uninstall(id);
+});
+
+add_task(async function test_read_files_needs_an_installed_widget() {
+  await Assert.rejects(
+    GeneratedWidgetsProvider.readFiles(`unknown${ID_SUFFIX}`),
+    /is not installed/,
+    "Unknown widget"
+  );
 });
 
 add_task(async function test_a_failed_update_restores_the_widget() {

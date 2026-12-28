@@ -22,7 +22,7 @@ import mozilla.components.concept.ai.controls.AIFeatureBlock
 import mozilla.components.concept.ai.controls.AIFeatureRegistry
 import mozilla.components.concept.integrity.RequestHashProvider
 import mozilla.components.feature.addons.AddonManager
-import mozilla.components.feature.addons.amo.AMOAddonsProvider
+import mozilla.components.feature.addons.amo.AmoAddonsProvider
 import mozilla.components.feature.addons.update.DefaultAddonUpdater
 import mozilla.components.feature.autofill.AutofillConfiguration
 import mozilla.components.feature.summarize.PageSummaryFeature
@@ -61,6 +61,7 @@ import org.mozilla.fenix.R
 import org.mozilla.fenix.autofill.AutofillConfirmActivity
 import org.mozilla.fenix.autofill.AutofillSearchActivity
 import org.mozilla.fenix.autofill.AutofillUnlockActivity
+import org.mozilla.fenix.browser.applinks.isBrowserFirstFeatureEnabled
 import org.mozilla.fenix.browser.relay.ErrorMessages
 import org.mozilla.fenix.browser.relay.RelayFeatureIntegration
 import org.mozilla.fenix.components.appstate.AppAction
@@ -103,6 +104,7 @@ import org.mozilla.fenix.home.middleware.HomeTelemetryMiddleware
 import org.mozilla.fenix.home.setup.store.DefaultSetupChecklistRepository
 import org.mozilla.fenix.home.setup.store.SetupChecklistPreferencesMiddleware
 import org.mozilla.fenix.home.setup.store.SetupChecklistTelemetryMiddleware
+import org.mozilla.fenix.home.sports.SportsWidgetDefaultVisibilityMiddleware
 import org.mozilla.fenix.home.sports.SportsWidgetRefreshMiddleware
 import org.mozilla.fenix.ipprotection.store.DefaultIPProtectionPromptRepository
 import org.mozilla.fenix.listentopage.ListenToPageAIControlFeature
@@ -208,7 +210,7 @@ class Components(
     val addonsProvider by lazy {
         // Check if we have a customized (overridden) AMO collection (supported in Nightly & Beta)
         if (FeatureFlags.customExtensionCollectionFeature && settings.amoCollectionOverrideConfigured()) {
-            AMOAddonsProvider(
+            AmoAddonsProvider(
                 context,
                 core.client,
                 collectionUser = settings.overrideAmoUser,
@@ -217,7 +219,7 @@ class Components(
         }
         // Use build config otherwise
         else if (BuildConfig.AMO_COLLECTION_USER.isNotEmpty() && BuildConfig.AMO_COLLECTION_NAME.isNotEmpty()) {
-            AMOAddonsProvider(
+            AmoAddonsProvider(
                 context,
                 core.client,
                 serverURL = BuildConfig.AMO_SERVER_URL,
@@ -228,7 +230,7 @@ class Components(
         }
         // Fall back to defaults
         else {
-            AMOAddonsProvider(context, core.client, maxCacheAgeInMinutes = AMO_COLLECTION_MAX_CACHE_AGE)
+            AmoAddonsProvider(context, core.client, maxCacheAgeInMinutes = AMO_COLLECTION_MAX_CACHE_AGE)
         }
     }
 
@@ -384,6 +386,7 @@ class Components(
                                 settings.migrateLastReviewPromptTimePrefIfNeeded(nimbus.events)
                             },
                         AppVisualCompletenessMiddleware(performance.visualCompletenessQueue),
+                        SportsWidgetDefaultVisibilityMiddleware(settings = settings),
                         SportsWidgetRefreshMiddleware(
                             merinoSportsUpdater = lazy { sports.merinoSportsUpdater },
                             merinoMatchesStorage = lazy { sports.merinoMatchesStorage },
@@ -422,7 +425,11 @@ class Components(
         )
     }
 
-    private fun setupSportsWidgetState() = SportsWidgetState(isVisible = settings.showHomepageWrexhamWidget)
+    private fun setupSportsWidgetState() =
+        SportsWidgetState(
+            isVisible = settings.showHomepageWrexhamWidget,
+            shouldShowOnboarding = settings.shouldShowWrexhamWidgetOnboarding,
+        )
 
     private fun setupChecklistState() =
         if (settings.showSetupChecklist) {
@@ -505,9 +512,10 @@ class Components(
             add(context.getString(R.string.pref_key_show_homepage_weather_widget))
         }
 
-        if (!settings.enableHomepageCustomization) {
-            add(context.getString(R.string.pref_key_homepage_search_location_top))
-            add(context.getString(R.string.pref_key_enable_homepage_searchbar2))
+        if (!isBrowserFirstFeatureEnabled(settings)) {
+            add(context.getString(R.string.pref_key_open_links_in_video_sharing_always))
+            add(context.getString(R.string.pref_key_open_links_in_video_sharing_ask))
+            add(context.getString(R.string.pref_key_open_links_in_video_sharing_never))
         }
     }
 

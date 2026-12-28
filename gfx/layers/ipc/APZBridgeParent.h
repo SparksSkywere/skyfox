@@ -16,10 +16,11 @@ class APZBridgeParent final : public PAPZBridgeParent {
   NS_INLINE_DECL_THREADSAFE_REFCOUNTING(APZBridgeParent, final)
 
  public:
-  explicit APZBridgeParent(const LayersId& aLayersId);
+  APZBridgeParent(const LayersId& aLayersId,
+                  RefPtr<IAPZCTreeManager>&& aTreeManager);
 
-  static void Create(const LayersId& aLayersId,
-                     Endpoint<PAPZBridgeParent>&& aEndpoint);
+  // Binds aEndpoint on the main thread.
+  void Open(Endpoint<PAPZBridgeParent>&& aEndpoint);
 
   mozilla::ipc::IPCResult RecvReceiveMultiTouchInputEvent(
       const MultiTouchInput& aEvent, bool aWantsCallback,
@@ -61,7 +62,8 @@ class APZBridgeParent final : public PAPZBridgeParent {
 
   mozilla::ipc::IPCResult RecvSetKeyboardMap(const KeyboardMap& aKeyboardMap);
 
-  mozilla::ipc::IPCResult RecvSetDPI(const float& aDpiValue);
+  mozilla::ipc::IPCResult RecvSetDPI(
+      const float& aDpiValue, const CSSToLayoutDeviceScale& aWidgetScale);
 
   mozilla::ipc::IPCResult RecvSetBrowserGestureResponse(
       const uint64_t& aInputBlockId, const BrowserGestureResponse& aResponse);

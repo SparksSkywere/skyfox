@@ -18,7 +18,7 @@ import mozrunner
 from mozlog import get_proxy_logger
 from mozprofile.profile import Profile
 
-from talos import heavy, utils
+from talos import utils
 from talos.gecko_profile import GeckoProfile
 from talos.utils import TalosError, run_in_debug_mode
 
@@ -96,11 +96,6 @@ class FFSetup:
         extensions = self.browser_config["extensions"][:]
         if self.test_config.get("extensions"):
             extensions.extend(self.test_config["extensions"])
-
-        # downloading a profile instead of using the empty one
-        if self.test_config["profile"] is not None:
-            path = heavy.download_profile(self.test_config["profile"])
-            self.test_config["profile_path"] = path
 
         profile_path = os.path.normpath(self.test_config["profile_path"])
         LOG.info(f"Cloning profile located at {profile_path}")
@@ -298,13 +293,13 @@ class FFSetup:
                 for _gcda in _gcda_files_found:
                     # want to copy the existing directory structure but put it under archive-dir
                     # need to remove preceding '/' from _gcda file name so can join the path
-                    gcda_archive_file = os.path.join(
+                    gcda_archive_file = os.path.join(  # noqa: PTH118
                         gcov_prefix,
                         gcda_archive_folder_name,
                         self.test_config["name"],
                         _gcda.strip(gcov_prefix + "//"),
                     )
-                    gcda_archive_dest = Path(os.path.dirname(gcda_archive_file))
+                    gcda_archive_dest = Path(os.path.dirname(gcda_archive_file))  # noqa: PTH120
 
                     # create archive folder, mirroring structure
                     if not gcda_archive_dest.exists():

@@ -247,6 +247,14 @@ start = "2022-03-12"
 end = "2027-04-23"
 notes = "This crate is written and solely maintained by a mozilla employee."
 
+[[wildcard-audits.framehop-in-process]]
+who = "Markus Stange <mstange@mozilla.com>"
+criteria = "safe-to-deploy"
+user-id = 20227 # Markus Stange (mstange)
+start = "2026-12-03"
+end = "2027-12-03"
+notes = "This crate is written and solely maintained by a mozilla employee."
+
 [[wildcard-audits.freetype]]
 who = "Bobby Holley <bobbyholley@gmail.com>"
 criteria = "safe-to-deploy"
@@ -1785,13 +1793,6 @@ delta = "0.6.0 -> 0.6.1"
 who = "Chris Martin <marti4d@live.ca>"
 criteria = "safe-to-deploy"
 delta = "0.6.1 -> 0.8.0"
-
-[[audits.crash-context]]
-who = "Simon Chopin <schopin@mozilla.com>"
-criteria = "safe-to-deploy"
-delta = "0.8.0 -> 0.8.0@git:d5ec275ce1276947f09f205a581fe2b3cf90178f"
-importable = false
-notes = "All changes done by Mozilla staff."
 
 [[audits.crc32fast]]
 who = "Alex Franchuk <afranchuk@mozilla.com>"
@@ -4816,6 +4817,18 @@ criteria = "safe-to-deploy"
 delta = "0.13.0 -> 0.14.0"
 notes = "Code either written or reviewed and merged by Mozilla staff."
 
+[[audits.minidump-writer]]
+who = "Gabriele Svelto <gsvelto@mozilla.com>"
+criteria = "safe-to-deploy"
+delta = "0.14.0 -> 0.14.1"
+notes = "All changes were authored or reviewed by Mozilla employees"
+
+[[audits.minidump-writer]]
+who = "Chris Martin <marti4d@live.ca>"
+criteria = "safe-to-deploy"
+delta = "0.14.1 -> 0.15.0"
+notes = "Completely written by Mozilla staff"
+
 [[audits.miniz_oxide]]
 who = "Mike Hommey <mh+mozilla@glandium.org>"
 criteria = "safe-to-deploy"
@@ -5194,7 +5207,12 @@ who = [
     "Jim Blandy <jimb@red-bean.com>",
 ]
 criteria = "safe-to-deploy"
-delta = "30.0.0 -> 30.0.0@git:bce463b5194ae1b28e05c1b7afc90af586df9210"
+delta = "30.0.0 -> 31.0.0"
+
+[[audits.naga]]
+who = "Jim Blandy <jimb@red-bean.com>"
+criteria = "safe-to-deploy"
+delta = "31.0.0 -> 31.0.0@git:f872ef51a4c01cdb0a2de7e9240d917ee9d5d2cb"
 importable = false
 
 [[audits.naga-types]]
@@ -5213,7 +5231,12 @@ who = [
     "Jim Blandy <jimb@red-bean.com>",
 ]
 criteria = "safe-to-deploy"
-delta = "30.0.0 -> 30.0.0@git:bce463b5194ae1b28e05c1b7afc90af586df9210"
+delta = "30.0.0 -> 31.0.0"
+
+[[audits.naga-types]]
+who = "Jim Blandy <jimb@red-bean.com>"
+criteria = "safe-to-deploy"
+delta = "31.0.0 -> 31.0.0@git:f872ef51a4c01cdb0a2de7e9240d917ee9d5d2cb"
 importable = false
 
 [[audits.net2]]
@@ -5401,6 +5424,16 @@ of the generated bindings.
 who = "Erich Gubler <erichdongubler@gmail.com>"
 criteria = "safe-to-deploy"
 delta = "0.6.3 -> 0.6.5"
+
+[[audits.objc2-av-foundation]]
+who = "Paul Adenot <padenot@mozilla.com>"
+criteria = "safe-to-deploy"
+version = "0.3.2"
+notes = """
+Generated Apple AVFoundation bindings from the objc2 project. The existing
+objc2 audit covers the generator. Reviewed the crate configuration, handwritten
+code, and the microphone authorization bindings used by Firefox.
+"""
 
 [[audits.objc2-core-foundation]]
 who = "Andy Leiserson <aleiserson@mozilla.com>"
@@ -5928,6 +5961,12 @@ who = "Simon Chopin <schopin@mozilla.com>"
 criteria = "safe-to-deploy"
 version = "0.2.0"
 notes = "Authored by Mozilla staff."
+
+[[audits.process-backend]]
+who = "Chris Martin <marti4d@live.ca>"
+criteria = "safe-to-deploy"
+delta = "0.2.0 -> 0.2.1"
+notes = "Completely written by Mozilla staff"
 
 [[audits.process-reader]]
 who = "Simon Chopin <schopin@mozilla.com>"
@@ -8332,7 +8371,12 @@ who = [
     "Jim Blandy <jimb@red-bean.com>",
 ]
 criteria = "safe-to-deploy"
-delta = "30.0.0 -> 30.0.0@git:bce463b5194ae1b28e05c1b7afc90af586df9210"
+delta = "30.0.0 -> 31.0.0"
+
+[[audits.wgpu-core]]
+who = "Jim Blandy <jimb@red-bean.com>"
+criteria = "safe-to-deploy"
+delta = "31.0.0 -> 31.0.0@git:f872ef51a4c01cdb0a2de7e9240d917ee9d5d2cb"
 importable = false
 
 [[audits.wgpu-core-deps-apple]]
@@ -8392,7 +8436,40 @@ who = [
     "Jim Blandy <jimb@red-bean.com>",
 ]
 criteria = "safe-to-deploy"
-delta = "30.0.0 -> 30.0.0@git:bce463b5194ae1b28e05c1b7afc90af586df9210"
+delta = "30.0.0 -> 31.0.0"
+
+[[audits.wgpu-core-deps-apple]]
+who = "Jim Blandy <jimb@red-bean.com>"
+criteria = "safe-to-deploy"
+delta = "31.0.0 -> 31.0.0@git:f872ef51a4c01cdb0a2de7e9240d917ee9d5d2cb"
+importable = false
+
+[[audits.wgpu-core-deps-linux-android-bsd]]
+who = [
+    "Andy Leiserson <aleiserson@mozilla.com>",
+    "Jim Blandy <jimb@red-bean.com>",
+]
+criteria = "safe-to-deploy"
+version = "31.0.0"
+
+[[audits.wgpu-core-deps-linux-android-bsd]]
+who = "Jim Blandy <jimb@red-bean.com>"
+criteria = "safe-to-deploy"
+delta = "31.0.0 -> 31.0.0@git:f872ef51a4c01cdb0a2de7e9240d917ee9d5d2cb"
+importable = false
+
+[[audits.wgpu-core-deps-windows]]
+who = [
+    "Andy Leiserson <aleiserson@mozilla.com>",
+    "Jim Blandy <jimb@red-bean.com>",
+]
+criteria = "safe-to-deploy"
+version = "31.0.0"
+
+[[audits.wgpu-core-deps-windows]]
+who = "Jim Blandy <jimb@red-bean.com>"
+criteria = "safe-to-deploy"
+delta = "31.0.0 -> 31.0.0@git:f872ef51a4c01cdb0a2de7e9240d917ee9d5d2cb"
 importable = false
 
 [[audits.wgpu-core-deps-windows-linux-android]]
@@ -8448,6 +8525,36 @@ delta = "29.0.0 -> 30.0.0"
 who = "Teodor Tanasoaia <ttanasoaia@mozilla.com>"
 criteria = "safe-to-deploy"
 delta = "30.0.0 -> 30.0.0@git:93e00976015c937fc86f02bd9efcf343c6ce5e5d"
+importable = false
+
+[[audits.wgpu-core-remote]]
+who = [
+    "Andy Leiserson <aleiserson@mozilla.com>",
+    "Teodor Tanasoaia <ttanasoaia@mozilla.com>",
+    "Jim Blandy <jimb@red-bean.com>",
+]
+criteria = "safe-to-deploy"
+version = "31.0.0"
+
+[[audits.wgpu-core-remote]]
+who = "Jim Blandy <jimb@red-bean.com>"
+criteria = "safe-to-deploy"
+delta = "31.0.0 -> 31.0.0@git:f872ef51a4c01cdb0a2de7e9240d917ee9d5d2cb"
+importable = false
+
+[[audits.wgpu-core-remote-types]]
+who = [
+    "Andy Leiserson <aleiserson@mozilla.com>",
+    "Teodor Tanasoaia <ttanasoaia@mozilla.com>",
+    "Jim Blandy <jimb@red-bean.com>",
+]
+criteria = "safe-to-deploy"
+version = "31.0.0"
+
+[[audits.wgpu-core-remote-types]]
+who = "Jim Blandy <jimb@red-bean.com>"
+criteria = "safe-to-deploy"
+delta = "31.0.0 -> 31.0.0@git:f872ef51a4c01cdb0a2de7e9240d917ee9d5d2cb"
 importable = false
 
 [[audits.wgpu-hal]]
@@ -8585,7 +8692,12 @@ who = [
     "Jim Blandy <jimb@red-bean.com>",
 ]
 criteria = "safe-to-deploy"
-delta = "30.0.0 -> 30.0.0@git:bce463b5194ae1b28e05c1b7afc90af586df9210"
+delta = "30.0.0 -> 31.0.0"
+
+[[audits.wgpu-hal]]
+who = "Jim Blandy <jimb@red-bean.com>"
+criteria = "safe-to-deploy"
+delta = "31.0.0 -> 31.0.0@git:f872ef51a4c01cdb0a2de7e9240d917ee9d5d2cb"
 importable = false
 
 [[audits.wgpu-naga-bridge]]
@@ -8615,7 +8727,26 @@ who = [
     "Jim Blandy <jimb@red-bean.com>",
 ]
 criteria = "safe-to-deploy"
-delta = "30.0.0 -> 30.0.0@git:bce463b5194ae1b28e05c1b7afc90af586df9210"
+delta = "30.0.0 -> 31.0.0"
+
+[[audits.wgpu-naga-bridge]]
+who = "Jim Blandy <jimb@red-bean.com>"
+criteria = "safe-to-deploy"
+delta = "31.0.0 -> 31.0.0@git:f872ef51a4c01cdb0a2de7e9240d917ee9d5d2cb"
+importable = false
+
+[[audits.wgpu-sync]]
+who = [
+    "Andy Leiserson <aleiserson@mozilla.com>",
+    "Jim Blandy <jimb@red-bean.com>",
+]
+criteria = "safe-to-deploy"
+version = "31.0.0"
+
+[[audits.wgpu-sync]]
+who = "Jim Blandy <jimb@red-bean.com>"
+criteria = "safe-to-deploy"
+delta = "31.0.0 -> 31.0.0@git:f872ef51a4c01cdb0a2de7e9240d917ee9d5d2cb"
 importable = false
 
 [[audits.wgpu-types]]
@@ -8748,7 +8879,12 @@ who = [
     "Jim Blandy <jimb@red-bean.com>",
 ]
 criteria = "safe-to-deploy"
-delta = "30.0.0 -> 30.0.0@git:bce463b5194ae1b28e05c1b7afc90af586df9210"
+delta = "30.0.0 -> 31.0.0"
+
+[[audits.wgpu-types]]
+who = "Jim Blandy <jimb@red-bean.com>"
+criteria = "safe-to-deploy"
+delta = "31.0.0 -> 31.0.0@git:f872ef51a4c01cdb0a2de7e9240d917ee9d5d2cb"
 importable = false
 
 [[audits.whatsys]]
@@ -9120,6 +9256,12 @@ user-id = 6741 # Alice Ryhl (Darksonn)
 start = "2021-01-11"
 end = "2027-02-06"
 
+[[trusted.canonical_json]]
+criteria = "safe-to-deploy"
+user-id = 97694 # Mathieu Leplatre (leplatrem)
+start = "2020-08-17"
+end = "2027-12-08"
+
 [[trusted.cc]]
 criteria = "safe-to-deploy"
 user-id = 2915 # Amanieu d'Antras (Amanieu)
@@ -9149,6 +9291,34 @@ criteria = "safe-to-deploy"
 user-id = 6743 # Ed Page (epage)
 start = "2022-04-15"
 end = "2025-08-21"
+
+[[trusted.cubeb]]
+criteria = "safe-to-deploy"
+user-id = 1258 # Paul Adenot (padenot)
+start = "2026-12-08"
+end = "2027-12-07"
+notes = "Mozilla-developed package."
+
+[[trusted.cubeb-backend]]
+criteria = "safe-to-deploy"
+user-id = 1258 # Paul Adenot (padenot)
+start = "2026-12-08"
+end = "2027-12-07"
+notes = "Mozilla-developed package."
+
+[[trusted.cubeb-core]]
+criteria = "safe-to-deploy"
+user-id = 1258 # Paul Adenot (padenot)
+start = "2026-12-08"
+end = "2027-12-07"
+notes = "Mozilla-developed package."
+
+[[trusted.cubeb-sys]]
+criteria = "safe-to-deploy"
+user-id = 1258 # Paul Adenot (padenot)
+start = "2026-12-08"
+end = "2027-12-07"
+notes = "Mozilla-developed package."
 
 [[trusted.derive_arbitrary]]
 criteria = "safe-to-deploy"

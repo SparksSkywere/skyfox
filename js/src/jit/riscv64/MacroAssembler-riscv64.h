@@ -141,7 +141,6 @@ class MacroAssemblerRiscv64 : public Assembler {
   MoveResolver moveResolver_;
 
   static bool SupportsFloatingPoint() { return true; }
-  static bool SupportsUnalignedAccesses() { return true; }
   static bool SupportsFastUnalignedFPAccesses() { return true; }
   static bool SupportsFloat64To16() { return HasZfhminExtension(); }
   static bool SupportsFloat32To16() { return HasZfhminExtension(); }
@@ -194,11 +193,18 @@ class MacroAssemblerRiscv64 : public Assembler {
   // immediates
   BufferOffset ma_liPatchable(Register dest, Imm32 imm);
   BufferOffset ma_liPatchable(Register dest, ImmPtr imm) {
-    return li_ptr(dest, uintptr_t(imm.value));
+    int64_t value = int64_t(uintptr_t(imm.value));
+    if (RVFlags::HasSmallAddressSpace() && IsShortLiPtrImmediate(value)) {
+      return li_ptr_short(dest, value);
+    }
+    return li_ptr(dest, value);
   }
   // Use the shorter li_ptr when the value fits, as pointers and placeholders
   // such as -1 do. Any value patched in later must fit too.
   BufferOffset ma_liPatchable(Register dest, ImmWord imm) {
+    if (RVFlags::HasSmallAddressSpace() && IsShortLiPtrImmediate(imm.value)) {
+      return li_ptr_short(dest, imm.value);
+    }
     if (IsLiPtrImmediate(imm.value)) {
       return li_ptr(dest, imm.value);
     }
@@ -425,43 +431,34 @@ class MacroAssemblerRiscv64 : public Assembler {
 
   template <typename CvtFunc>
   void RoundFloatingPointToInteger(Register rd, FPURegister fs, Register result,
-                                   CvtFunc fcvt_generator,
-                                   bool Inexact = false);
+                                   CvtFunc fcvt_generator);
 
   void Clear_if_nan_d(Register rd, FPURegister fs);
   void Clear_if_nan_s(Register rd, FPURegister fs);
 
   // Convert double to unsigned word.
-  void Trunc_uw_d(Register rd, FPURegister fs, Register result = InvalidReg,
-                  bool Inexact = false);
+  void Trunc_uw_d(Register rd, FPURegister fs, Register result = InvalidReg);
 
   // Convert double to signed word.
-  void Trunc_w_d(Register rd, FPURegister fs, Register result = InvalidReg,
-                 bool Inexact = false);
+  void Trunc_w_d(Register rd, FPURegister fs, Register result = InvalidReg);
 
   // Convert double to unsigned long.
-  void Trunc_ul_d(Register rd, FPURegister fs, Register result = InvalidReg,
-                  bool Inexact = false);
+  void Trunc_ul_d(Register rd, FPURegister fs, Register result = InvalidReg);
 
   // Convert single to signed long.
-  void Trunc_l_d(Register rd, FPURegister fs, Register result = InvalidReg,
-                 bool Inexact = false);
+  void Trunc_l_d(Register rd, FPURegister fs, Register result = InvalidReg);
 
   // Convert single to signed word.
-  void Trunc_w_s(Register rd, FPURegister fs, Register result = InvalidReg,
-                 bool Inexact = false);
+  void Trunc_w_s(Register rd, FPURegister fs, Register result = InvalidReg);
 
   // Convert single to unsigned word.
-  void Trunc_uw_s(Register rd, FPURegister fs, Register result = InvalidReg,
-                  bool Inexact = false);
+  void Trunc_uw_s(Register rd, FPURegister fs, Register result = InvalidReg);
 
   // Convert single to unsigned long.
-  void Trunc_ul_s(Register rd, FPURegister fs, Register result = InvalidReg,
-                  bool Inexact = false);
+  void Trunc_ul_s(Register rd, FPURegister fs, Register result = InvalidReg);
 
   // Convert single to signed long.
-  void Trunc_l_s(Register rd, FPURegister fs, Register result = InvalidReg,
-                 bool Inexact = false);
+  void Trunc_l_s(Register rd, FPURegister fs, Register result = InvalidReg);
 
   // Round double functions
   void Trunc_d_d(FPURegister fd, FPURegister fs);
@@ -476,52 +473,42 @@ class MacroAssemblerRiscv64 : public Assembler {
   void Ceil_s_s(FPURegister fd, FPURegister fs);
 
   // Round single to signed word.
-  void Round_w_s(Register rd, FPURegister fs, Register result = InvalidReg,
-                 bool Inexact = false);
+  void Round_w_s(Register rd, FPURegister fs, Register result = InvalidReg);
 
   // Round double to signed word.
-  void Round_w_d(Register rd, FPURegister fs, Register result = InvalidReg,
-                 bool Inexact = false);
+  void Round_w_d(Register rd, FPURegister fs, Register result = InvalidReg);
 
   // Ceil single to signed word.
-  void Ceil_w_s(Register rd, FPURegister fs, Register result = InvalidReg,
-                bool Inexact = false);
+  void Ceil_w_s(Register rd, FPURegister fs, Register result = InvalidReg);
 
   // Ceil double to signed word.
-  void Ceil_w_d(Register rd, FPURegister fs, Register result = InvalidReg,
-                bool Inexact = false);
+  void Ceil_w_d(Register rd, FPURegister fs, Register result = InvalidReg);
 
   // Ceil single to signed long.
-  void Ceil_l_s(Register rd, FPURegister fs, Register result = InvalidReg,
-                bool Inexact = false);
+  void Ceil_l_s(Register rd, FPURegister fs, Register result = InvalidReg);
 
   // Ceil double to signed long.
-  void Ceil_l_d(Register rd, FPURegister fs, Register result = InvalidReg,
-                bool Inexact = false);
+  void Ceil_l_d(Register rd, FPURegister fs, Register result = InvalidReg);
 
   // Floor single to signed word.
-  void Floor_w_s(Register rd, FPURegister fs, Register result = InvalidReg,
-                 bool Inexact = false);
+  void Floor_w_s(Register rd, FPURegister fs, Register result = InvalidReg);
 
   // Floor double to signed word.
-  void Floor_w_d(Register rd, FPURegister fs, Register result = InvalidReg,
-                 bool Inexact = false);
+  void Floor_w_d(Register rd, FPURegister fs, Register result = InvalidReg);
 
   // Floor single to signed long.
-  void Floor_l_s(Register rd, FPURegister fs, Register result = InvalidReg,
-                 bool Inexact = false);
+  void Floor_l_s(Register rd, FPURegister fs, Register result = InvalidReg);
 
   // Floor double to signed long.
-  void Floor_l_d(Register rd, FPURegister fs, Register result = InvalidReg,
-                 bool Inexact = false);
+  void Floor_l_d(Register rd, FPURegister fs, Register result = InvalidReg);
 
   // Round single to signed long, ties to max magnitude (or away from zero).
   void RoundMaxMag_l_s(Register rd, FPURegister fs,
-                       Register result = InvalidReg, bool Inexact = false);
+                       Register result = InvalidReg);
 
   // Round double to signed long, ties to max magnitude (or away from zero).
   void RoundMaxMag_l_d(Register rd, FPURegister fs,
-                       Register result = InvalidReg, bool Inexact = false);
+                       Register result = InvalidReg);
 
   void Clz32(Register rd, Register rs);
   void Ctz32(Register rd, Register rs);
@@ -1316,7 +1303,7 @@ class MacroAssemblerRiscv64Compat : public MacroAssemblerRiscv64 {
 
   void convertUInt64ToDouble(Register src, FloatRegister dest);
 
-  void breakpoint(uint32_t value = 0);
+  void resumableBreakpoint(uint32_t value = 0);
   void crash();
 
   void checkStackAlignment() {
@@ -1326,7 +1313,7 @@ class MacroAssemblerRiscv64Compat : public MacroAssemblerRiscv64 {
     Register scratch = temps.Acquire();
     andi(scratch, sp, ABIStackAlignment - 1);
     ma_b(scratch, zero, &aligned, Equal, ShortJump);
-    breakpoint();
+    crash();
     bind(&aligned);
 #endif
   };

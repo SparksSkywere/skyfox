@@ -101,7 +101,7 @@ add_task(async function test_checkOptInRegion() {
 
   // First case: If home region is in the opt-in list, showWeatherOptIn should be true
   // Region._setHomeRegion() is the supported way to control region in tests:
-  // https://firefox-source-docs.mozilla.org/toolkit/modules/toolkit_modules/Region.html#testing
+  // https://source.firefox.dev/docs/toolkit/modules/toolkit_modules/Region.html#testing
   // We used false here because that second argument is a change observer that will fire an event.
   // So keeping it false silently sets the region for our test
   Region._setHomeRegion("FR", false);
@@ -515,8 +515,6 @@ add_task(async function test_fetch_weather_with_geolocation() {
 
 // Bug 2046143: the Nova widget shows the opt-in prompt in place of weather, so
 // the feed must not geolocate + fetch location weather before the user opts in.
-// The gate is scoped to nova.enabled so the legacy widget (which renders its
-// opt-in dialog only over a fetched suggestion) keeps fetching as before.
 add_task(async function test_fetch_weather_optin_gate() {
   const VALID_GEOLOCATION = {
     country_code: "DE",
@@ -529,7 +527,6 @@ add_task(async function test_fetch_weather_optin_gate() {
     {
       desc: "nova + region opt-in required, not accepted -> no fetch",
       values: {
-        "nova.enabled": true,
         "system.showWeatherOptIn": true,
         "weather.optInAccepted": false,
       },
@@ -538,7 +535,6 @@ add_task(async function test_fetch_weather_optin_gate() {
     {
       desc: "nova + trainhop opt-in required, not accepted -> no fetch",
       values: {
-        "nova.enabled": true,
         trainhopConfig: { weather: { weatherOptInEnabled: true } },
         "weather.optInAccepted": false,
       },
@@ -568,7 +564,6 @@ add_task(async function test_fetch_weather_optin_gate() {
     {
       desc: "nova + opt-in required, accepted -> fetch",
       values: {
-        "nova.enabled": true,
         "system.showWeatherOptIn": true,
         "weather.optInAccepted": true,
       },
@@ -577,17 +572,7 @@ add_task(async function test_fetch_weather_optin_gate() {
     {
       desc: "nova + non-opt-in region -> fetch",
       values: {
-        "nova.enabled": true,
         "system.showWeatherOptIn": false,
-        "weather.optInAccepted": false,
-      },
-      shouldFetch: true,
-    },
-    {
-      desc: "legacy (nova disabled) + opt-in required, not accepted -> still fetch",
-      values: {
-        "nova.enabled": false,
-        "system.showWeatherOptIn": true,
         "weather.optInAccepted": false,
       },
       shouldFetch: true,
@@ -729,15 +714,12 @@ function setupFetchHelperHarness(sandbox, outcomes, hourlyOutcomes = null) {
 
   const feed = new WeatherFeed();
 
-  // When testing hourly retries, enable the forecast widget so _fetchHelper
+  // When testing hourly retries, enable a large weather widget so _fetchHelper
   // calls fetchHourlyForecasts inside its Promise.all.
-  // weather.display and widgets.system.weatherForecast.enabled are the two
-  // flags _fetchHelper checks to decide whether to call fetchHourlyForecasts.
   const prefValues =
     hourlyOutcomes !== null
       ? {
-          "weather.display": "detailed",
-          "widgets.system.weatherForecast.enabled": true,
+          "widgets.system.weather.enabled": true,
           "widgets.weather.size": "large",
         }
       : {};
@@ -938,8 +920,7 @@ add_task(async function test_fetchHelper_small_size_skips_hourly() {
       return {
         Prefs: {
           values: {
-            "weather.display": "detailed",
-            "widgets.system.weatherForecast.enabled": true,
+            "widgets.system.weather.enabled": true,
             "widgets.weather.size": "small",
           },
         },
@@ -967,52 +948,77 @@ add_task(async function test_fetchHelper_small_size_skips_hourly() {
   sandbox.restore();
 });
 
-add_task(async function test_isEnabled_classic_mode() {
-  let sandbox = sinon.createSandbox();
-  sandbox.stub(WeatherFeed.prototype, "PersistentCache").returns({
-    set: () => {},
-    get: () => {},
-  });
+add_task(async function test_fetchHelper_unset_size_skips_hourly() {
+  const sandbox = sinon.createSandbox();
 
-  let feed = new WeatherFeed();
+  sandbox.stub(WeatherFeed.prototype, "restartFetchTimer").returns(undefined);
+
+  const feed = new WeatherFeed();
   feed.store = {
+    dispatch: sinon.spy(),
     getState() {
       return {
         Prefs: {
           values: {
-            showWeather: true,
-            "system.showWeather": true,
-            "nova.enabled": false,
-            "widgets.weather.enabled": false,
+            "widgets.system.weather.enabled": true,
+            "widgets.weather.size": "",
           },
         },
       };
     },
   };
+  feed.merino = {
+    fetchWeatherReport: sinon.stub().resolves({ city_name: "SidebarCity" }),
+    fetchHourlyForecasts: sinon.stub().resolves([{ hour: 0 }]),
+  };
 
-  Assert.ok(
-    feed.isEnabled(),
-    "isEnabled returns true when showWeather is true in classic mode"
-  );
+  await feed._fetchHelper(1, "q");
 
-  feed.store.getState = () => ({
-    Prefs: {
-      values: {
-        showWeather: false,
-        "system.showWeather": true,
-        "nova.enabled": false,
-        "widgets.weather.enabled": true,
-      },
-    },
-  });
-
-  Assert.ok(
-    !feed.isEnabled(),
-    "isEnabled returns false when showWeather is false in classic mode"
+  Assert.equal(
+    feed.merino.fetchHourlyForecasts.callCount,
+    0,
+    "hourly not fetched when no size is saved and the default is small"
   );
 
   sandbox.restore();
 });
+
+add_task(
+  async function test_fetchHelper_widgets_settings_visible_fetches_hourly() {
+    const sandbox = sinon.createSandbox();
+
+    sandbox.stub(WeatherFeed.prototype, "restartFetchTimer").returns(undefined);
+
+    const feed = new WeatherFeed();
+    feed.store = {
+      dispatch: sinon.spy(),
+      getState() {
+        return {
+          Prefs: {
+            values: {
+              "widgets.weather.size": "large",
+              trainhopConfig: { widgetsSettings: { weatherVisible: true } },
+            },
+          },
+        };
+      },
+    };
+    feed.merino = {
+      fetchWeatherReport: sinon.stub().resolves({ city_name: "RowCity" }),
+      fetchHourlyForecasts: sinon.stub().resolves([{ hour: 0 }]),
+    };
+
+    await feed._fetchHelper(1, "q");
+
+    Assert.equal(
+      feed.merino.fetchHourlyForecasts.callCount,
+      1,
+      "hourly fetched for a large widget shown via widgetsSettings, before the region resolves"
+    );
+
+    sandbox.restore();
+  }
+);
 
 add_task(async function test_isEnabled_via_trainhop_namespace() {
   let sandbox = sinon.createSandbox();
@@ -1027,7 +1033,6 @@ add_task(async function test_isEnabled_via_trainhop_namespace() {
       return {
         Prefs: {
           values: {
-            "nova.enabled": true,
             "widgets.weather.enabled": true,
             trainhopConfig: { widgetWeather: { visible: true } },
           },
@@ -1059,7 +1064,6 @@ add_task(async function test_isEnabled_nova_mode() {
           values: {
             showWeather: true,
             "system.showWeather": true,
-            "nova.enabled": true,
             "widgets.weather.enabled": true,
           },
         },
@@ -1077,7 +1081,6 @@ add_task(async function test_isEnabled_nova_mode() {
       values: {
         showWeather: true,
         "system.showWeather": true,
-        "nova.enabled": true,
         "widgets.weather.enabled": false,
       },
     },
@@ -1107,7 +1110,6 @@ add_task(async function test_onPrefChanged_widgets_weather_enabled() {
           values: {
             showWeather: true,
             "system.showWeather": true,
-            "nova.enabled": true,
             "widgets.weather.enabled": false,
           },
         },
@@ -1135,7 +1137,6 @@ add_task(async function test_onPrefChanged_widgets_weather_enabled() {
       values: {
         showWeather: true,
         "system.showWeather": true,
-        "nova.enabled": true,
         "widgets.weather.enabled": true,
       },
     },
@@ -1223,8 +1224,7 @@ const GEOLOCATION_SUCCESS = {
   },
 };
 const FORECAST_PREFS = {
-  "weather.display": "detailed",
-  "widgets.system.weatherForecast.enabled": true,
+  "widgets.system.weather.enabled": true,
   "widgets.weather.size": "large",
 };
 
@@ -1549,5 +1549,182 @@ add_task(async function test_merino_result_weather_location_detect() {
     Assert.deepEqual(location, expectedLocation, "Detected location");
     Assert.deepEqual(getMerinoResults(), expected, "Recorded results");
     sandbox.restore();
+  }
+});
+
+/**
+ * Compares the query params of every request the mock Merino server received
+ * with the expected ones, in any order. `sid` is random, so it's only checked
+ * to be a UUID. The geolocation request's `seq` isn't compared either: that
+ * request comes from GeolocationUtils, which keeps one client for the whole
+ * file.
+ *
+ * @param {string} flow
+ *   Names the New Tab flow in the assertion message.
+ * @param {object[]} expected
+ *   One params object per request, without `sid`, and without `seq` for the
+ *   geolocation request.
+ */
+function checkMerinoRequests(flow, expected) {
+  let toCanonical = params => {
+    params.sort();
+    return params.toString();
+  };
+  let actual = MerinoTestUtils.server.requests.map(request => {
+    let params = new URLSearchParams(request.queryString);
+    if (params.has("seq")) {
+      Assert.stringMatches(
+        params.get("sid"),
+        /^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i,
+        `${flow}: a request with seq has a UUID sid`
+      );
+      params.delete("sid");
+    }
+    if (params.get("providers") === "geolocation") {
+      params.delete("seq");
+    }
+    return toCanonical(params);
+  });
+  Assert.deepEqual(
+    actual.sort(),
+    expected.map(params => toCanonical(new URLSearchParams(params))).sort(),
+    `${flow}: the Merino requests New Tab depends on`
+  );
+}
+
+/**
+ * Sets a home region until the returned function restores the previous one.
+ * Without a home region, a change that adds `country` to every Merino request
+ * wouldn't show up in these tests.
+ *
+ * @returns {Function}
+ */
+function setTestHomeRegion() {
+  let previousRegion = Region.home;
+  Region._setHomeRegion("GB", false);
+  return () => {
+    if (previousRegion) {
+      Region._setHomeRegion(previousRegion, false);
+    }
+  };
+}
+
+add_task(async function test_merino_request_params_picked_location() {
+  MerinoTestUtils.server.reset();
+  respondByRequestType();
+  let sandbox = sinon.createSandbox();
+  let restoreRegion = setTestHomeRegion();
+  try {
+    let feed = makeMerinoFeed(sandbox, {
+      ...FORECAST_PREFS,
+      "weather.query": "55488",
+    });
+
+    await feed._fetchHelper(0);
+
+    checkMerinoRequests("Weather for a picked location", [
+      {
+        q: "55488",
+        providers: "accuweather",
+        request_type: "weather",
+        source: "newtab",
+        seq: "0",
+      },
+      {
+        q: "55488",
+        source: "newtab",
+        city: "Toronto",
+        region: "ON",
+        country: "CA",
+      },
+    ]);
+  } finally {
+    sandbox.restore();
+    restoreRegion();
+    MerinoTestUtils.server.reset();
+  }
+});
+
+add_task(async function test_merino_request_params_automatic_location() {
+  MerinoTestUtils.server.reset();
+  respondByRequestType();
+  let sandbox = sinon.createSandbox();
+  let restoreRegion = setTestHomeRegion();
+  try {
+    let feed = makeMerinoFeed(sandbox, FORECAST_PREFS);
+
+    await feed._fetchHelper(0);
+
+    checkMerinoRequests("Weather for the automatic location", [
+      { q: "", providers: "geolocation" },
+      {
+        q: "",
+        providers: "accuweather",
+        request_type: "weather",
+        source: "newtab",
+        city: "Yokohama",
+        region: "Kanagawa",
+        country: "JP",
+        seq: "0",
+      },
+      { source: "newtab", city: "Yokohama", region: "Kanagawa", country: "JP" },
+    ]);
+  } finally {
+    sandbox.restore();
+    restoreRegion();
+    MerinoTestUtils.server.reset();
+  }
+});
+
+add_task(async function test_merino_request_params_location_search() {
+  MerinoTestUtils.server.reset();
+  respondByRequestType();
+  let sandbox = sinon.createSandbox();
+  let restoreRegion = setTestHomeRegion();
+  try {
+    let feed = makeMerinoFeed(sandbox);
+
+    await feed.fetchLocationAutocomplete();
+
+    checkMerinoRequests("Location search", [
+      {
+        q: "Tor",
+        providers: "accuweather",
+        request_type: "location",
+        source: "newtab",
+        seq: "0",
+      },
+    ]);
+  } finally {
+    sandbox.restore();
+    restoreRegion();
+    MerinoTestUtils.server.reset();
+  }
+});
+
+add_task(async function test_merino_request_params_detect_location() {
+  MerinoTestUtils.server.reset();
+  respondByRequestType();
+  let sandbox = sinon.createSandbox();
+  let restoreRegion = setTestHomeRegion();
+  try {
+    let feed = makeMerinoFeed(sandbox);
+
+    await feed._fetchNormalizedLocation();
+
+    checkMerinoRequests("Detect my location", [
+      { q: "", providers: "geolocation" },
+      {
+        q: "Yokohama",
+        providers: "accuweather",
+        request_type: "location",
+        source: "newtab",
+        seq: "0",
+      },
+    ]);
+  } finally {
+    sandbox.restore();
+    restoreRegion();
+    MerinoTestUtils.server.reset();
   }
 });

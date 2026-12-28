@@ -5,22 +5,6 @@
     <ID>BracesOnIfStatements:FullDisplayToolbar.kt$else</ID>
     <ID>BracesOnIfStatements:FullDisplayToolbar.kt$if</ID>
     <ID>BracesOnIfStatements:ParentBrowserMenuItem.kt$ParentBrowserMenuItem$if</ID>
-    <ID>ClassAcronymCasing:AMOAddonsProvider.kt$AMOAddonsProvider : AddonsProvider</ID>
-    <ID>ClassAcronymCasing:BrowserToolbarAction.kt$BrowserDisplayToolbarAction$ToolbarCFRDismissed : BrowserDisplayToolbarAction</ID>
-    <ID>ClassAcronymCasing:BrowserToolbarAction.kt$BrowserDisplayToolbarAction$ToolbarCFRShown : BrowserDisplayToolbarAction</ID>
-    <ID>ClassAcronymCasing:BrowserToolbarCFR.kt$BrowserToolbarCFR</ID>
-    <ID>ClassAcronymCasing:CFRPopup.kt$CFRPopup</ID>
-    <ID>ClassAcronymCasing:CFRPopup.kt$CFRPopupBackground</ID>
-    <ID>ClassAcronymCasing:CFRPopup.kt$CFRPopupProperties</ID>
-    <ID>ClassAcronymCasing:CFRPopupFullscreenLayout.kt$CFRPopupFullscreenLayout : AbstractComposeViewViewRootForInspector</ID>
-    <ID>ClassAcronymCasing:CFRPopupShape.kt$CFRPopupShape : Shape</ID>
-    <ID>ClassAcronymCasing:CFRTooltip.kt$CFRBackground</ID>
-    <ID>ClassAcronymCasing:CFRTooltip.kt$CFRColors</ID>
-    <ID>ClassAcronymCasing:CFRTooltip.kt$CFRDefaults</ID>
-    <ID>ClassAcronymCasing:CFRTooltip.kt$CFRPositionProvider : PopupPositionProvider</ID>
-    <ID>ClassAcronymCasing:CFRTooltip.kt$CFRPositionProviderImpl : CFRPositionProvider</ID>
-    <ID>ClassAcronymCasing:CFRTooltip.kt$CFRShape : Shape</ID>
-    <ID>ClassAcronymCasing:CreditCardUtils.kt$CreditCardIIN</ID>
     <ID>ClassAcronymCasing:HitResult.kt$HitResult$AUDIO : HitResult</ID>
     <ID>ClassAcronymCasing:HitResult.kt$HitResult$EMAIL : HitResult</ID>
     <ID>ClassAcronymCasing:HitResult.kt$HitResult$GEO : HitResult</ID>
@@ -28,20 +12,10 @@
     <ID>ClassAcronymCasing:HitResult.kt$HitResult$PHONE : HitResult</ID>
     <ID>ClassAcronymCasing:HitResult.kt$HitResult$UNKNOWN : HitResult</ID>
     <ID>ClassAcronymCasing:HitResult.kt$HitResult$VIDEO : HitResult</ID>
-    <ID>ClassAcronymCasing:HttpURLConnectionClient.kt$HttpURLConnectionClient : Client</ID>
-    <ID>ClassAcronymCasing:ICOIconDecoder.kt$ICOIconDecoder : ImageDecoder</ID>
-    <ID>ClassAcronymCasing:URLRenderer.kt$URLRenderer</ID>
-    <ID>ClassAcronymCasing:URLStringUtils.kt$URLStringUtils</ID>
-    <ID>ClassAcronymCasing:WebURLFinder.kt$WebURLFinder</ID>
-    <ID>DisplayedTextCasing:IconsScreen.kt$uppercase()</ID>
-    <ID>DisplayedTextCasing:StatusBadge.kt$uppercase()</ID>
-    <ID>ForbiddenSuppress:AMOAddonsProvider.kt$AMOAddonsProvider$@Suppress("CognitiveComplexMethod")</ID>
-    <ID>ForbiddenSuppress:AMOAddonsProvider.kt$AMOAddonsProvider$@Suppress("NestedBlockDepth", "CognitiveComplexMethod")</ID>
     <ID>ForbiddenSuppress:AbstractFetchDownloadService.kt$AbstractFetchDownloadService.&lt;no name provided&gt;$@Suppress("LongMethod")</ID>
     <ID>ForbiddenSuppress:AcornColorGrid.kt$@Suppress("LongMethod", "MagicNumber")</ID>
     <ID>ForbiddenSuppress:AcornColorGrid.kt$@Suppress("LongParameterList", "LongMethod", "MagicNumber")</ID>
     <ID>ForbiddenSuppress:AcornColors.kt$@file:Suppress("MagicNumber")</ID>
-    <ID>ForbiddenSuppress:AcornTheme.kt$@file:Suppress("MagicNumber")</ID>
     <ID>ForbiddenSuppress:ActionButton.kt$@Suppress("LongMethod", "CyclomaticComplexMethod", "CognitiveComplexMethod")</ID>
     <ID>ForbiddenSuppress:Addon.kt$Addon.Companion$@Suppress("MagicNumber", "CognitiveComplexMethod", "CyclomaticComplexMethod")</ID>
     <ID>ForbiddenSuppress:AndroidAssetFinder.kt$AndroidAssetFinder$@Suppress("MagicNumber")</ID>
@@ -59,10 +33,8 @@
     <ID>ForbiddenSuppress:BrowserStateReader.kt$@Suppress("LongMethod", "CyclomaticComplexMethod")</ID>
     <ID>ForbiddenSuppress:BrowserToolbarStore.kt$@Suppress("LongMethod")</ID>
     <ID>ForbiddenSuppress:Bundle.kt$@Suppress("CyclomaticComplexMethod")</ID>
-    <ID>ForbiddenSuppress:ByteArray.kt$@Suppress("MagicNumber")</ID>
     <ID>ForbiddenSuppress:ByteArray.kt$@Suppress("NestedBlockDepth", "CognitiveComplexMethod")</ID>
     <ID>ForbiddenSuppress:CFRPopupContent.kt$@Suppress("LongMethod", "CognitiveComplexMethod")</ID>
-    <ID>ForbiddenSuppress:CFRPopupShape.kt$CFRPopupShape$@Suppress("LongMethod")</ID>
     <ID>ForbiddenSuppress:ClipboardHandler.kt$ClipboardHandler$@Suppress("MagicNumber")</ID>
     <ID>ForbiddenSuppress:ColorUtils.kt$ColorUtils$@SuppressWarnings("MagicNumber")</ID>
     <ID>ForbiddenSuppress:Constants.kt$@Suppress("MagicNumber", "TopLevelPropertyNaming")</ID>
@@ -75,15 +47,12 @@
     <ID>ForbiddenSuppress:CustomizeMenuScreen.kt$@Suppress("LongMethod")</ID>
     <ID>ForbiddenSuppress:Dispatchers.kt$Dispatchers$@Suppress("MagicNumber")</ID>
     <ID>ForbiddenSuppress:DownloadsDatabase.kt$Migrations$@Suppress("MaxLineLength", "MagicNumber")</ID>
-    <ID>ForbiddenSuppress:Dropdown.kt$@Suppress("LongMethod")</ID>
-    <ID>ForbiddenSuppress:Dropdown.kt$@Suppress("MagicNumber")</ID>
     <ID>ForbiddenSuppress:DropdownMenu.kt$@Suppress("LongMethod")</ID>
     <ID>ForbiddenSuppress:EngineSession.kt$EngineSession.SessionPriority$@Suppress("MagicNumber")</ID>
     <ID>ForbiddenSuppress:EngineSession.kt$EngineSession.TrackingProtectionPolicy.CookiePolicy$@Suppress("MagicNumber")</ID>
     <ID>ForbiddenSuppress:EngineVersion.kt$EngineVersion.Companion$@Suppress("MagicNumber", "ReturnCount")</ID>
     <ID>ForbiddenSuppress:ExpandableLayout.kt$ExpandableLayout$@Suppress("ReturnCount", "CognitiveComplexMethod")</ID>
     <ID>ForbiddenSuppress:FullDisplayToolbar.kt$@Suppress("LongMethod", "LongParameterList", "CyclomaticComplexMethod", "CognitiveComplexMethod")</ID>
-    <ID>ForbiddenSuppress:FxaDeviceConstellation.kt$FxaDeviceConstellation$@Suppress("CognitiveComplexMethod")</ID>
     <ID>ForbiddenSuppress:GeckoEngineSession.kt$GeckoEngineSession$@Suppress("CognitiveComplexMethod")</ID>
     <ID>ForbiddenSuppress:GeckoEngineSession.kt$GeckoEngineSession$@Suppress("NestedBlockDepth", "CognitiveComplexMethod")</ID>
     <ID>ForbiddenSuppress:GeckoSitePermissionsStorage.kt$GeckoSitePermissionsStorage$@Suppress("CognitiveComplexMethod", "CyclomaticComplexMethod")</ID>
@@ -126,13 +95,12 @@
     <ID>ForbiddenSuppress:Safelist.kt$Safelist.Companion$@Suppress("NestedBlockDepth", "CognitiveComplexMethod")</ID>
     <ID>ForbiddenSuppress:SampleApplication.kt$GleanBuildInfo$@Suppress("MagicNumber")</ID>
     <ID>ForbiddenSuppress:SaveLoginDialogFragment.kt$SaveLoginDialogFragment$@Suppress("CognitiveComplexMethod")</ID>
-    <ID>ForbiddenSuppress:SearchMiddleware.kt$SearchMiddleware$@SuppressWarnings("LongMethod")</ID>
     <ID>ForbiddenSuppress:SessionState.kt$SessionState.Source$@Suppress("MagicNumber")</ID>
     <ID>ForbiddenSuppress:SitePermissionsDatabase.kt$Migrations$@Suppress("MagicNumber")</ID>
     <ID>ForbiddenSuppress:SitePermissionsFeature.kt$SitePermissionsFeature$@Suppress("CyclomaticComplexMethod")</ID>
     <ID>ForbiddenSuppress:SitePermissionsFeature.kt$SitePermissionsFeature$@Suppress("LongMethod")</ID>
-    <ID>ForbiddenSuppress:State.kt$@Suppress("CognitiveComplexMethod")</ID>
     <ID>ForbiddenSuppress:String.kt$@Suppress("MagicNumber")</ID>
+    <ID>ForbiddenSuppress:State.kt$@Suppress("CognitiveComplexMethod")</ID>
     <ID>ForbiddenSuppress:Suggestion.kt$@Suppress("MagicNumber")</ID>
     <ID>ForbiddenSuppress:SuggestionFetcher.kt$@Suppress("MagicNumber")</ID>
     <ID>ForbiddenSuppress:SystemEngineView.kt$SystemEngineView$@Suppress("NestedBlockDepth", "CognitiveComplexMethod")</ID>
@@ -151,108 +119,89 @@
     <ID>ForbiddenSuppress:WebExtensionReducer.kt$WebExtensionReducer$@Suppress("LongMethod")</ID>
     <ID>ForbiddenSuppress:WebExtensionSupport.kt$WebExtensionSupport$@Suppress("CognitiveComplexMethod")</ID>
     <ID>ForbiddenSuppress:WebPush.kt$WebPushSubscription$@Suppress("MagicNumber")</ID>
-    <ID>ForbiddenSuppress:WebURLFinder.kt$WebURLFinder.Companion$@Suppress("MagicNumber")</ID>
     <ID>ForbiddenSuppress:WorkManagerSyncManager.kt$WorkManagerSyncWorker$@Suppress("LongMethod", "CyclomaticComplexMethod")</ID>
     <ID>HardcodedPaddingUsage:AcornColorGrid.kt$(all = 12.dp)</ID>
-    <ID>HardcodedPaddingUsage:AcornColorGrid.kt$(all = 8.dp)</ID>
-    <ID>HardcodedPaddingUsage:AcornElevation.kt$(all = 12.dp)</ID>
-    <ID>HardcodedPaddingUsage:AcornElevation.kt$(horizontal = 16.dp, vertical = 4.dp)</ID>
-    <ID>HardcodedPaddingUsage:AcornShapes.kt$(16.dp)</ID>
-    <ID>HardcodedPaddingUsage:AcornShapes.kt$(vertical = 8.dp)</ID>
-    <ID>HardcodedPaddingUsage:AcornTypography.kt$(all = 8.dp)</ID>
-    <ID>HardcodedPaddingUsage:AcornTypography.kt$(bottom = 8.dp)</ID>
-    <ID>HardcodedPaddingUsage:AnimatedPillButton.kt$(horizontal = 4.dp)</ID>
-    <ID>HardcodedPaddingUsage:AnimatedPillButton.kt$(horizontal = 8.dp)</ID>
-    <ID>HardcodedPaddingUsage:AnimationLayer.kt$(16.dp)</ID>
-    <ID>HardcodedPaddingUsage:BadgedIcon.kt$(16.dp)</ID>
-    <ID>HardcodedPaddingUsage:BannerScreen.kt$(horizontal = 16.dp)</ID>
-    <ID>HardcodedPaddingUsage:BannerScreen.kt$(vertical = 16.dp)</ID>
-    <ID>HardcodedPaddingUsage:BrowserEditToolbar.kt$(all = 8.dp)</ID>
-    <ID>HardcodedPaddingUsage:Button.kt$(16.dp)</ID>
-    <ID>HardcodedPaddingUsage:ButtonsScreen.kt$(horizontal = 16.dp)</ID>
-    <ID>HardcodedPaddingUsage:ButtonsScreen.kt$(vertical = 16.dp)</ID>
-    <ID>HardcodedPaddingUsage:CFRPopupContent.kt$( end = if (showDismissButton) 24.dp else 16.dp // 8.dp extra padding to the "X" icon )</ID>
-    <ID>HardcodedPaddingUsage:CFRPopupContent.kt$( start = 16.dp, top = 16.dp + if (indicatorDirection == CFRPopup.IndicatorDirection.UP) { CFRPopup.DEFAULT_INDICATOR_HEIGHT.dp } else { 0.dp }, end = 16.dp, bottom = 16.dp + if (indicatorDirection == CFRPopup.IndicatorDirection.DOWN) { CFRPopup.DEFAULT_INDICATOR_HEIGHT.dp } else { 0.dp }, )</ID>
     <ID>HardcodedPaddingUsage:CFRPopupContent.kt$(end = 6.dp)</ID>
-    <ID>HardcodedPaddingUsage:CFRPopupContent.kt$(top = if (indicatorDirection == CFRPopup.IndicatorDirection.UP) 9.dp else 0.dp)</ID>
-    <ID>HardcodedPaddingUsage:CheckmarkBadge.kt$(8.dp)</ID>
-    <ID>HardcodedPaddingUsage:ColorsScreen.kt$(16.dp)</ID>
-    <ID>HardcodedPaddingUsage:ColorsScreen.kt$(horizontal = 16.dp)</ID>
-    <ID>HardcodedPaddingUsage:ColorsScreen.kt$(vertical = 16.dp)</ID>
-    <ID>HardcodedPaddingUsage:ComponentListScreen.kt$(all = 16.dp)</ID>
-    <ID>HardcodedPaddingUsage:ContentTooLongError.kt$(end = 8.dp)</ID>
-    <ID>HardcodedPaddingUsage:DownloadError.kt$(end = 8.dp)</ID>
-    <ID>HardcodedPaddingUsage:DownloadProgress.kt$(8.dp)</ID>
-    <ID>HardcodedPaddingUsage:EmailMaskPrompt.kt$(horizontal = 12.dp)</ID>
-    <ID>HardcodedPaddingUsage:EmailMaskPrompt.kt$(horizontal = 12.dp, vertical = 8.dp)</ID>
-    <ID>HardcodedPaddingUsage:EmailMaskPrompt.kt$(horizontal = 16.dp)</ID>
-    <ID>HardcodedPaddingUsage:FlightSuggestion.kt$( bottom = 4.dp, top = if (airlineName == null) 8.dp else 4.dp, )</ID>
-    <ID>HardcodedPaddingUsage:FlightSuggestion.kt$(end = 16.dp)</ID>
-    <ID>HardcodedPaddingUsage:FlightSuggestion.kt$(horizontal = 8.dp)</ID>
-    <ID>HardcodedPaddingUsage:FloatingActionButton.kt$(16.dp)</ID>
-    <ID>HardcodedPaddingUsage:FontSizeSlider.kt$(16.dp)</ID>
     <ID>HardcodedPaddingUsage:FontSizeSlider.kt$(6.dp)</ID>
-    <ID>HardcodedPaddingUsage:FontSizeSlider.kt$(start = 8.dp)</ID>
     <ID>HardcodedPaddingUsage:FontSizeSlider.kt$(vertical = 6.dp)</ID>
-    <ID>HardcodedPaddingUsage:FullDisplayToolbar.kt$( start = when (browserActionsStart.isEmpty()) { true -&gt; TOOLBAR_PADDING_DP.dp false -&gt; NO_TOOLBAR_PADDING_DP.dp }, top = TOOLBAR_PADDING_DP.dp, end = when (browserActionsEnd.isEmpty()) { true -&gt; TOOLBAR_PADDING_DP.dp false -&gt; NO_TOOLBAR_PADDING_DP.dp }, bottom = when (gravity) { Top -&gt; TOOLBAR_PADDING_DP Bottom -&gt; if (browserActionsEnd.isEmpty()) NO_TOOLBAR_PADDING_DP else TOOLBAR_PADDING_DP }.dp, )</ID>
-    <ID>HardcodedPaddingUsage:FullDisplayToolbar.kt$( start = when (pageActionsStart.isEmpty()) { true -&gt; TOOLBAR_PADDING_DP.dp false -&gt; NO_TOOLBAR_PADDING_DP.dp }, top = NO_TOOLBAR_PADDING_DP.dp, end = when (pageActionsEnd.isEmpty()) { true -&gt; TOOLBAR_PADDING_DP.dp false -&gt; NO_TOOLBAR_PADDING_DP.dp }, bottom = NO_TOOLBAR_PADDING_DP.dp, )</ID>
-    <ID>HardcodedPaddingUsage:IconButton.kt$(all = 16.dp)</ID>
-    <ID>HardcodedPaddingUsage:IconsScreen.kt$(horizontal = 12.dp)</ID>
-    <ID>HardcodedPaddingUsage:IconsScreen.kt$(horizontal = 16.dp, vertical = 12.dp)</ID>
-    <ID>HardcodedPaddingUsage:IconsScreen.kt$(horizontal = 16.dp, vertical = 8.dp)</ID>
-    <ID>HardcodedPaddingUsage:IconsScreen.kt$(vertical = 8.dp)</ID>
-    <ID>HardcodedPaddingUsage:IdentityCredentialItem.kt$(horizontal = 16.dp, vertical = 6.dp)</ID>
-    <ID>HardcodedPaddingUsage:InfoCard.kt$(all = 16.dp)</ID>
-    <ID>HardcodedPaddingUsage:InfoCardContainer.kt$(16.dp)</ID>
-    <ID>HardcodedPaddingUsage:InfoError.kt$(end = 8.dp)</ID>
-    <ID>HardcodedPaddingUsage:LinkText.kt$(16.dp)</ID>
-    <ID>HardcodedPaddingUsage:LoginPickerView.kt$(horizontal = 16.dp)</ID>
-    <ID>HardcodedPaddingUsage:LoginPickerView.kt$(start = 64.dp, top = 8.dp, end = 8.dp, bottom = 8.dp)</ID>
-    <ID>HardcodedPaddingUsage:LoginPickerView.kt$(vertical = 48.dp)</ID>
-    <ID>HardcodedPaddingUsage:NavigationBar.kt$(horizontal = 12.dp)</ID>
+    <ID>HardcodedPaddingUsage:IdentityCredentialItem.kt$(horizontal = AcornTheme.layout.space.static200, vertical = 6.dp)</ID>
+    <ID>HardcodedPaddingUsage:LoginPickerView.kt$( start = 64.dp, top = AcornTheme.layout.space.static100, end = AcornTheme.layout.space.static100, bottom = AcornTheme.layout.space.static100, )</ID>
     <ID>HardcodedPaddingUsage:NovaColorsPreview.kt$(16.dp)</ID>
     <ID>HardcodedPaddingUsage:NovaColorsPreview.kt$(24.dp)</ID>
     <ID>HardcodedPaddingUsage:NovaColorsPreview.kt$(bottom = 12.dp)</ID>
-    <ID>HardcodedPaddingUsage:PagerIndicator.kt$(32.dp)</ID>
-    <ID>HardcodedPaddingUsage:PasswordGeneratorDialogBottomSheet.kt$(16.dp)</ID>
-    <ID>HardcodedPaddingUsage:PasswordGeneratorDialogBottomSheet.kt$(4.dp)</ID>
-    <ID>HardcodedPaddingUsage:PasswordGeneratorDialogBottomSheet.kt$(8.dp)</ID>
-    <ID>HardcodedPaddingUsage:PasswordGeneratorDialogBottomSheet.kt$(all = 8.dp)</ID>
-    <ID>HardcodedPaddingUsage:PasswordGeneratorDialogBottomSheet.kt$(horizontal = 12.dp, vertical = 16.dp)</ID>
-    <ID>HardcodedPaddingUsage:PasswordGeneratorDialogBottomSheet.kt$(start = 40.dp, top = 0.dp, end = 12.dp, bottom = 16.dp)</ID>
-    <ID>HardcodedPaddingUsage:PasswordGeneratorDialogBottomSheet.kt$(start = 40.dp, top = 8.dp, end = 12.dp, bottom = 8.dp)</ID>
-    <ID>HardcodedPaddingUsage:PasswordGeneratorPrompt.kt$(horizontal = 16.dp)</ID>
-    <ID>HardcodedPaddingUsage:PopupToMenuItemsMapper.kt$(horizontal = 16.dp)</ID>
-    <ID>HardcodedPaddingUsage:RadioButton.kt$(16.dp)</ID>
-    <ID>HardcodedPaddingUsage:RadioButton.kt$(horizontal = 16.dp)</ID>
-    <ID>HardcodedPaddingUsage:RichText.kt$(horizontal = 16.dp)</ID>
-    <ID>HardcodedPaddingUsage:SearchBar.kt$(horizontal = 16.dp, vertical = 8.dp)</ID>
-    <ID>HardcodedPaddingUsage:SearchSelector.kt$(horizontal = 4.dp)</ID>
-    <ID>HardcodedPaddingUsage:SelectAccountDialog.kt$(16.dp)</ID>
-    <ID>HardcodedPaddingUsage:SelectAccountDialog.kt$(horizontal = 16.dp)</ID>
-    <ID>HardcodedPaddingUsage:SelectProviderDialog.kt$(16.dp)</ID>
-    <ID>HardcodedPaddingUsage:SelectProviderDialog.kt$(horizontal = 16.dp)</ID>
-    <ID>HardcodedPaddingUsage:SnackbarScreen.kt$(16.dp)</ID>
-    <ID>HardcodedPaddingUsage:SportSuggestion.kt$(horizontal = 8.dp)</ID>
-    <ID>HardcodedPaddingUsage:StockSuggestion.kt$(end = 16.dp)</ID>
-    <ID>HardcodedPaddingUsage:StockSuggestion.kt$(start = 8.dp)</ID>
-    <ID>HardcodedPaddingUsage:Suggestion.kt$(12.dp)</ID>
     <ID>HardcodedPaddingUsage:Suggestion.kt$(end = 10.dp)</ID>
-    <ID>HardcodedPaddingUsage:Suggestion.kt$(start = 2.dp, end = 8.dp)</ID>
     <ID>HardcodedPaddingUsage:Suggestion.kt$(top = 22.dp, start = 14.dp)</ID>
-    <ID>HardcodedPaddingUsage:Suggestion.kt$(top = 8.dp)</ID>
     <ID>HardcodedPaddingUsage:SummarizingContent.kt$(top = 80.dp)</ID>
-    <ID>HardcodedPaddingUsage:Tab.kt$(8.dp)</ID>
-    <ID>HardcodedPaddingUsage:TabCounterButton.kt$(16.dp)</ID>
-    <ID>HardcodedPaddingUsage:TextField.kt$(8.dp)</ID>
-    <ID>HardcodedPaddingUsage:TrailingIconScope.kt$(8.dp)</ID>
+    <ID>HardcodedSizeUsage:AccessibilitySettingsTest.kt$AccessibilitySettingsTest$height(SHORT_SCREEN_HEIGHT.dp)</ID>
+    <ID>HardcodedSizeUsage:AcornColorGrid.kt$height(50.dp)</ID>
+    <ID>HardcodedSizeUsage:AcornColorGrid.kt$height(70.dp)</ID>
+    <ID>HardcodedSizeUsage:AcornColorGrid.kt$width(CONTAINER_STACK_WIDTH.dp)</ID>
+    <ID>HardcodedSizeUsage:AcornTypography.kt$width(200.dp)</ID>
+    <ID>HardcodedSizeUsage:AnimatedIllustrationTest.kt$AnimatedIllustrationTest$size(100.dp)</ID>
+    <ID>HardcodedSizeUsage:AnimatedPillButton.kt$height(40.dp)</ID>
+    <ID>HardcodedSizeUsage:AnimatedPillButton.kt$size(11.dp)</ID>
+    <ID>HardcodedSizeUsage:AnimationLayer.kt$height(400.dp)</ID>
+    <ID>HardcodedSizeUsage:BadgedIcon.kt$sizeIn(minWidth = MINIMUM_ICON_SIZE.dp, minHeight = MINIMUM_ICON_SIZE.dp)</ID>
+    <ID>HardcodedSizeUsage:Banner.kt$size(44.dp)</ID>
+    <ID>HardcodedSizeUsage:CFRPopupContent.kt$width(popupWidth + CfrPopup.DEFAULT_EXTRA_HORIZONTAL_PADDING.dp)</ID>
+    <ID>HardcodedSizeUsage:CfrPopupShape.kt$height(100.dp)</ID>
+    <ID>HardcodedSizeUsage:CfrPopupShape.kt$width(200.dp)</ID>
+    <ID>HardcodedSizeUsage:ColorsScreen.kt$width(120.dp)</ID>
+    <ID>HardcodedSizeUsage:CurrentTabDetails.kt$defaultMinSize(minHeight = 56.dp)</ID>
+    <ID>HardcodedSizeUsage:CustomPlacementPopupVerticalContent.kt$requiredWidthIn(min = 250.dp)</ID>
+    <ID>HardcodedSizeUsage:CustomizeMenuListParts.kt$defaultMinSize(minHeight = 72.dp)</ID>
+    <ID>HardcodedSizeUsage:DragGestureDetectorsTest.kt$DragGestureDetectorsTest$height(48.dp)</ID>
+    <ID>HardcodedSizeUsage:DragGestureDetectorsTest.kt$DragGestureDetectorsTest$size(200.dp)</ID>
+    <ID>HardcodedSizeUsage:DragSlopParityTest.kt$DragSlopParityTest$size(100.dp)</ID>
+    <ID>HardcodedSizeUsage:FadedText.kt$width(TEXT_LENGTH.dp)</ID>
+    <ID>HardcodedSizeUsage:FoundationDragDetectorsCanaryTest.kt$FoundationDragDetectorsCanaryTest$height(48.dp)</ID>
+    <ID>HardcodedSizeUsage:FoundationDragDetectorsCanaryTest.kt$FoundationDragDetectorsCanaryTest$size(200.dp)</ID>
+    <ID>HardcodedSizeUsage:FullDisplayToolbar.kt$height(56.dp)</ID>
+    <ID>HardcodedSizeUsage:HighlightedDomainUrl.kt$width(200.dp)</ID>
+    <ID>HardcodedSizeUsage:IconsScreen.kt$width(CATEGORY_LABEL_WIDTH.dp)</ID>
+    <ID>HardcodedSizeUsage:ImporterDialog.kt$size(24.dp)</ID>
+    <ID>HardcodedSizeUsage:ImpressionsTest.kt$ImpressionsTest$size(100.dp)</ID>
+    <ID>HardcodedSizeUsage:InteractableDragItemContainerTest.kt$InteractableDragItemContainerTest$size(24.dp)</ID>
+    <ID>HardcodedSizeUsage:InteractableDragItemContainerTest.kt$InteractableDragItemContainerTest$size(48.dp)</ID>
+    <ID>HardcodedSizeUsage:InteractableGridGestureTest.kt$InteractableGridGestureTest$height(48.dp)</ID>
+    <ID>HardcodedSizeUsage:InteractableGridGestureTest.kt$InteractableGridGestureTest$size(200.dp)</ID>
+    <ID>HardcodedSizeUsage:InteractableListGestureTest.kt$InteractableListGestureTest$height(48.dp)</ID>
+    <ID>HardcodedSizeUsage:InteractableListGestureTest.kt$InteractableListGestureTest$size(200.dp)</ID>
+    <ID>HardcodedSizeUsage:InteractionStateUpdateTest.kt$InteractionStateUpdateTest$size(48.dp)</ID>
+    <ID>HardcodedSizeUsage:ListItem.kt$size(18.dp)</ID>
+    <ID>HardcodedSizeUsage:MenuBannerTest.kt$MenuBannerTest$width(200.dp)</ID>
+    <ID>HardcodedSizeUsage:MenuBannerTest.kt$MenuBannerTest$width(300.dp)</ID>
+    <ID>HardcodedSizeUsage:MenuBannerTest.kt$MenuBannerTest$width(60.dp)</ID>
+    <ID>HardcodedSizeUsage:MenuTest.kt$MenuTest$heightIn(max = 300.dp)</ID>
+    <ID>HardcodedSizeUsage:MenuTest.kt$MenuTest$width(320.dp)</ID>
+    <ID>HardcodedSizeUsage:NavigationBar.kt$height(if (toolbarGravity == Top) 60.dp else 48.dp)</ID>
+    <ID>HardcodedSizeUsage:NovaColorsPreview.kt$width(120.dp)</ID>
+    <ID>HardcodedSizeUsage:PagerIndicator.kt$size(6.dp)</ID>
+    <ID>HardcodedSizeUsage:RightClickable.kt$size(size = 200.dp)</ID>
+    <ID>HardcodedSizeUsage:SearchSelector.kt$height(40.dp)</ID>
+    <ID>HardcodedSizeUsage:SearchSelector.kt$width(52.dp)</ID>
+    <ID>HardcodedSizeUsage:Slider.kt$width(300.dp)</ID>
+    <ID>HardcodedSizeUsage:Suggestion.kt$height(38.dp)</ID>
+    <ID>HardcodedSizeUsage:Suggestion.kt$width(30.dp)</ID>
+    <ID>HardcodedSizeUsage:SummarizationScreen.kt$height(252.dp)</ID>
+    <ID>HardcodedSizeUsage:SummarizationScreen.kt$requiredHeight(36.dp)</ID>
+    <ID>HardcodedSizeUsage:SummarizingContent.kt$height(336.dp)</ID>
+    <ID>HardcodedSizeUsage:SummarizingContent.kt$requiredHeight(36.dp)</ID>
+    <ID>HardcodedSizeUsage:Tab.kt$size(width = Dp.Unspecified, height = 72.dp)</ID>
+    <ID>HardcodedSizeUsage:TextButton.kt$width(200.dp)</ID>
+    <ID>HardcodedSizeUsage:TrackerProtectionDashboard.kt$size(40.dp)</ID>
+    <ID>HardcodedSizeUsage:TrackerProtectionDashboard.kt$size(55.dp)</ID>
+    <ID>HardcodedSpacingUsage:AcornColorGrid.kt$spacedBy(CONTAINER_GUTTER.dp)</ID>
+    <ID>HardcodedSpacingUsage:AddressSaveDialogContent.kt$height(20.dp)</ID>
+    <ID>HardcodedSpacingUsage:PopupToMenuItemsMapper.kt$width(20.dp)</ID>
+    <ID>HardcodedSpacingUsage:RightClickable.kt$size(20.dp)</ID>
+    <ID>HardcodedSpacingUsage:SummarizingContent.kt$spacedBy(10.dp)</ID>
     <ID>LongMethod:DefaultErrorStringsProvider.kt$DefaultErrorStringsProvider$override fun errorStringsFor(context: Context, errorType: ErrorType, uri: String?): ErrorStrings</ID>
     <ID>LongMethod:ExternalAppBrowserFragment.kt$ExternalAppBrowserFragment$override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View</ID>
     <ID>LongMethod:SitePermissionsDialogFragment.kt$SitePermissionsDialogFragment$@SuppressLint("InflateParams") private fun createContainer(): View</ID>
     <ID>LongMethod:SystemEngineSession.kt$SystemEngineSession$private fun initSettings(webView: WebView, s: WebSettings)</ID>
     <ID>LongMethod:TabCounterView.kt$TabCounterView$private fun createBoxAnimatorSet(animatorSet: AnimatorSet)</ID>
     <ID>MaterialTextButtonUsage:ImporterDialog.kt$import androidx.compose.material3.TextButton</ID>
-    <ID>MaterialTextButtonUsage:PasswordsImporterDialog.kt$import androidx.compose.material3.TextButton</ID>
     <ID>MaterialTypographyUsage:AcornColorGrid.kt$MaterialTheme.typography</ID>
     <ID>MaterialTypographyUsage:AnimatedPillButton.kt$MaterialTheme.typography</ID>
     <ID>MaterialTypographyUsage:AnimationLayer.kt$MaterialTheme.typography</ID>
@@ -263,7 +212,6 @@
     <ID>MaterialTypographyUsage:LoginPickerView.kt$MaterialTheme.typography</ID>
     <ID>MaterialTypographyUsage:PasswordGeneratorPrompt.kt$MaterialTheme.typography</ID>
     <ID>MaterialTypographyUsage:Tab.kt$MaterialTheme.typography</ID>
-    <ID>MaxLineLength:AMOAddonsProvider.kt$AMOAddonsProvider$"$serverURL/$API_VERSION/accounts/account/$collectionUser/collections/$collectionName/addons/"</ID>
     <ID>MaxLineLength:AddonUpdater.kt$AddonUpdaterWorker$"Error while trying to update extension $extensionId - status=${status.message}"</ID>
     <ID>MaxLineLength:BrowserStore.kt$BrowserStore$"Use a real instance instead. To verify behavior, use CaptureActionsMiddleware to assert dispatched actions, "</ID>
     <ID>MaxLineLength:ContextCompatDetector.kt$ContextCompatDetector.Companion$"Using this method can lead to crashes in older Android versions as newer features might not be available"</ID>
@@ -271,7 +219,6 @@
     <ID>MaxLineLength:VisibleForTestingDetector.kt$VisibleForTestingDetector.Companion$"Other packages such as org.jetbrains.annotations or com.google.common.annotations are not allowed."</ID>
     <ID>TooManyFunctions:Engine.kt$Engine : WebExtensionRuntimeTranslationsRuntimeBrowserPreferencesRuntimeAddressStructureRuntimeDataCleanable</ID>
     <ID>UndocumentedPublicClass:AutoSave.kt$AutoSave$Storage</ID>
-    <ID>UndocumentedPublicClass:Base64.kt$Base64</ID>
     <ID>UndocumentedPublicClass:BrowserMenu.kt$BrowserMenu$Orientation</ID>
     <ID>UndocumentedPublicClass:BrowserMenuAdapter.kt$BrowserMenuItemViewHolder : ViewHolder</ID>
     <ID>UndocumentedPublicClass:Choice.kt$Choice$CREATOR : Creator</ID>
@@ -392,18 +339,13 @@
     <ID>UndocumentedPublicClass:TabsUseCases.kt$TabsUseCases$RemoveAllTabsUseCase</ID>
     <ID>UndocumentedPublicClass:ThreadUtils.kt$ThreadUtils</ID>
     <ID>UndocumentedPublicClass:Token.kt$Token$Type</ID>
-    <ID>UndocumentedPublicClass:URLStringUtils.kt$URLStringUtils</ID>
     <ID>UndocumentedPublicClass:WebAppManifest.kt$WebAppManifest.Icon$Purpose</ID>
     <ID>UndocumentedPublicFunction:AppLinksUseCases.kt$AppLinksUseCases.GetAppLinkRedirect$@Suppress("CyclomaticComplexMethod") operator fun invoke(url: String): AppLinkRedirect</ID>
-    <ID>UndocumentedPublicFunction:Base64.kt$Base64$fun encodeToUriString(data: String)</ID>
     <ID>UndocumentedPublicFunction:BrowserFragment.kt$BrowserFragment.Companion$fun create(sessionId: String? = null)</ID>
     <ID>UndocumentedPublicFunction:BrowserMenu.kt$BrowserMenu$fun dismiss()</ID>
     <ID>UndocumentedPublicFunction:BrowserMenu.kt$BrowserMenu$fun invalidate()</ID>
-    <ID>UndocumentedPublicFunction:ByteArray.kt$@Suppress("MagicNumber") fun ByteArray.toHexString(hexLength: Int): String</ID>
     <ID>UndocumentedPublicFunction:ByteArray.kt$fun ByteArray.toBitmap( offset: Int, length: Int, opts: BitmapFactory.Options? = null, ): Bitmap?</ID>
     <ID>UndocumentedPublicFunction:ByteArray.kt$fun ByteArray.toBitmap(opts: BitmapFactory.Options? = null): Bitmap?</ID>
-    <ID>UndocumentedPublicFunction:ByteArray.kt$fun ByteArray.toHexString(): String</ID>
-    <ID>UndocumentedPublicFunction:ByteArray.kt$fun ByteArray.toSha256Digest(): ByteArray</ID>
     <ID>UndocumentedPublicFunction:Clock.kt$Clock$@VisibleForTesting fun reset()</ID>
     <ID>UndocumentedPublicFunction:Context.kt$fun Context.isPermissionGranted(vararg permission: String): Boolean</ID>
     <ID>UndocumentedPublicFunction:Crash.kt$Crash.Companion$fun fromIntent(intent: Intent): Crash</ID>
@@ -453,7 +395,6 @@
     <ID>UndocumentedPublicFunction:EngineSession.kt$EngineSession.TrackingProtectionPolicy$fun contains(category: TrackingCategory)</ID>
     <ID>UndocumentedPublicFunction:EngineSession.kt$EngineSession.TrackingProtectionPolicy.Companion$fun none()</ID>
     <ID>UndocumentedPublicFunction:EngineVersion.kt$EngineVersion$operator fun compareTo(other: EngineVersion): Int</ID>
-    <ID>UndocumentedPublicFunction:Extensions.kt$fun String.toLocale(): Locale</ID>
     <ID>UndocumentedPublicFunction:ExternalAppBrowserFragment.kt$ExternalAppBrowserFragment.Companion$fun create( sessionId: String, manifest: WebAppManifest?, )</ID>
     <ID>UndocumentedPublicFunction:Facts.kt$Facts$@VisibleForTesting(otherwise = VisibleForTesting.PRIVATE) fun clearProcessors()</ID>
     <ID>UndocumentedPublicFunction:FindInPageView.kt$FindInPageView.Listener$fun onClearMatches()</ID>
@@ -464,7 +405,6 @@
     <ID>UndocumentedPublicFunction:GeckoEngineSessionState.kt$GeckoEngineSessionState.Companion$fun fromJSON(json: JSONObject): GeckoEngineSessionState</ID>
     <ID>UndocumentedPublicFunction:GeckoPermissionRequest.kt$GeckoPermissionRequest.Media.Companion$fun mapPermission(mediaSource: MediaSource): Permission</ID>
     <ID>UndocumentedPublicFunction:Headers.kt$fun List&lt;Header&gt;.toMutableHeaders()</ID>
-    <ID>UndocumentedPublicFunction:HttpURLConnectionClient.kt$HttpURLConnectionClient.Companion$fun getOrCreateCookieManager(): CookieManager</ID>
     <ID>UndocumentedPublicFunction:IconGenerator.kt$IconGenerator$fun generate(context: Context, request: IconRequest): Icon</ID>
     <ID>UndocumentedPublicFunction:IconPreprarer.kt$IconPreprarer$fun prepare(context: Context, request: IconRequest): IconRequest</ID>
     <ID>UndocumentedPublicFunction:IconProcessor.kt$IconProcessor$fun process( context: Context, request: IconRequest, resource: IconRequest.Resource?, icon: Icon, desiredSize: DesiredSize, ): Icon?</ID>

@@ -2251,11 +2251,11 @@ LocaleData.prototype = {
   },
 
   get acceptLanguages() {
-    return Services.locale.acceptLanguages.split(/\s*,\s*/g);
+    return Services.locale.acceptLanguages;
   },
 
   get uiLocale() {
-    return Services.locale.appLocaleAsBCP47;
+    return Services.locale.appLocale;
   },
 
   get availableLocales() {

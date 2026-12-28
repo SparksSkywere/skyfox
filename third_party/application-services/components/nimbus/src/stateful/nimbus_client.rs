@@ -21,7 +21,7 @@ use crate::enrollment::{
 use crate::error::{BehaviorError, info, warn};
 use crate::evaluator::{
     CalculatedAttributes, ExperimentAvailable, TargetingAttributes, get_calculated_attributes,
-    is_experiment_available,
+    is_experiment_available, split_locale,
 };
 use crate::json::{JsonObject, PrefValue};
 use crate::metrics::{
@@ -232,6 +232,7 @@ impl NimbusClient {
             &coenrolling_ids,
             self.gecko_prefs.clone(),
             true,
+            state.targeting_attributes.language.as_deref(),
         )?;
         Ok(())
     }
@@ -361,9 +362,16 @@ impl NimbusClient {
         experiment_slug: String,
         branch: String,
     ) -> Result<Vec<EnrollmentChangeEvent>> {
+        let language = self.get_targeting_attributes().language;
         let db = self.db()?;
         let mut writer = db.write()?;
-        let result = opt_in_with_branch(db, &mut writer, &experiment_slug, &branch)?;
+        let result = opt_in_with_branch(
+            db,
+            &mut writer,
+            &experiment_slug,
+            &branch,
+            language.as_deref(),
+        )?;
         let mut state = self.mutable_state.lock().unwrap();
         self.end_initialize(db, writer, &mut state)?;
         Ok(result)
@@ -685,6 +693,20 @@ impl NimbusClient {
         Ok(())
     }
 
+    /// Update the locale, language and region at runtime and refresh cached
+    /// feature values using the new language.
+    /// Consumers should re-request feature values after this returns.
+    pub fn set_locale(&self, locale: String) -> Result<()> {
+        let db = self.db()?;
+        let writer = db.write()?;
+        let mut state = self.mutable_state.lock().unwrap();
+        let (language, region) = split_locale(locale.clone());
+        state.targeting_attributes.app_context.locale = Some(locale);
+        state.targeting_attributes.language = language;
+        state.targeting_attributes.region = region;
+        self.end_initialize(db, writer, &mut state)
+    }
+
     pub(crate) fn db(&self) -> Result<&Database> {
         self.db
             .get_or_try_init(|| Database::new(&self.db_path, self.metrics_handler.clone()))
@@ -874,6 +896,7 @@ impl NimbusClient {
             .iter()
             .map(|s| s.as_str())
             .collect();
+        let language = self.get_targeting_attributes().language;
 
         // Registering the Gecko original values does not require a Gecko update,
         // but the cache does need to be refreshed.
@@ -883,6 +906,7 @@ impl NimbusClient {
             &coenrolling_ids,
             self.gecko_prefs.clone(),
             false,
+            language.as_deref(),
         )?;
 
         Ok(())
@@ -1043,9 +1067,11 @@ impl NimbusClient {
             .database_cache
             .check_for_feature_conflict(slug, &self.coenrolling_feature_ids)?;
 
+        let language = self.get_targeting_attributes().language;
         let db = self.db()?;
         let mut writer = db.write()?;
-        let result = enroll_in_firefox_lab(db, &mut writer, slug, feature_conflict);
+        let result =
+            enroll_in_firefox_lab(db, &mut writer, slug, feature_conflict, language.as_deref());
         let mut state = self.mutable_state.lock().unwrap();
         self.end_initialize(db, writer, &mut state)?;
         result

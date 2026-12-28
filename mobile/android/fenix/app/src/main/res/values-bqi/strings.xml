@@ -143,6 +143,8 @@
   <string name="home_screen_shortcut_open_new_private_tab_2">بلگه سیخومی نۊ</string>
   <!-- Shortcut action to open Passwords screen -->
   <string name="home_screen_shortcut_passwords">رزما</string>
+  <!-- Shortcut action to open the app icon selection screen -->
+  <string name="home_screen_shortcut_app_icon">آیکون برنومه</string>
   <!-- Shortcut action to open uninstall survey -->
   <string name="home_screen_shortcut_uninstall_survey">لقو پۊرنیڌن، سیچه؟</string>
   <!--
@@ -192,6 +194,8 @@
   <string name="edit_menu_items_extensions_cannot_be_moved_into_more">وردنی یل ن نؽبۊ و «قلوه» جاگورو کرد</string>
   <!-- Alert message shown in the "Edit menu items" screen when the user tries to hide the last item shown in a menu section, which would leave the section empty. -->
   <string name="edit_menu_items_section_cannot_be_empty">بشن نؽبۊوه ک پتی بۊ</string>
+  <!-- Alert message shown in the "Edit menu items" screen when the user tries to hide an item of the browser menu which cannot be hidden. -->
+  <string name="edit_menu_items_item_cannot_be_hidden">نتره ای دویمه ز نومگه ن بؽڌار کونه</string>
   <!-- Customize menu screen - Accessibility description - name of the menu section that groups the Back, Forward, Share and Refresh buttons. Read aloud after "Section", followed by the button names ("Section “Page controls”: Back, Forward, Share, Refresh"). -->
   <string name="browser_menu_section_page_controls">کونتورولا بلگه</string>
   <!-- Customize menu screen - Accessibility description - name of the menu section that groups the page tools (Bookmark page, Find in page, Desktop site, Extensions, etc.). Read aloud after "Section", followed by the tool names ("Section “Tools”: Bookmark page, Find in page…"). -->
@@ -293,6 +297,10 @@
   <string name="browser_menu_syncing_paused_caption">هوم گوم کردن واستاڌه</string>
   <!-- Browser menu caption label for an authenticated user -->
   <string name="browser_menu_signed_in_caption">دؽوۉداری اۊ چیه ک لادراری اگیری وو هوم گوم اکۊنی</string>
+  <!-- Browser menu: status label for an authenticated user who has turned on sync on this device -->
+  <string name="browser_menu_sync_on_caption">هوم گوم کردن رۊشن هڌ</string>
+  <!-- Browser menu: status label for an authenticated user who has turned off sync on this device -->
+  <string name="browser_menu_sync_off_caption">هوم گوم کردن کۊر هڌ</string>
   <!-- Browser menu label that navigates to the Password screen -->
   <string name="browser_menu_passwords">رزما</string>
   <!-- Content description (not visible, for screen readers etc.) for the handle used to drag the main menu at the bottom of the screen. -->
@@ -948,7 +956,7 @@
   <!-- Preference category for deleting or removing downloads -->
   <string name="preferences_category_delete_or_remove_downloads">پاک کردن یا وورداشتن دانلودا</string>
   <string name="preferences_downloads_delete_from_device">پاک کردن ز دسگا</string>
-  <string name="preferences_downloads_delete_from_device_description">فایل ز دسگا ایسا پاک وابیڌه وو ز ویرگار دانلودا هم وورداشته وابیڌه</string>
+  <string name="preferences_downloads_delete_from_device_description">فایل ز دسگا ایسا پاک ابۊ وو ز ویرگار دانلود هم وورداشته ابۊ</string>
   <string name="preferences_downloads_remove_from_download_history">وورداشتن ز ویرگار دانلود</string>
   <string name="preferences_downloads_remove_from_download_history_description">فایل ز ویرگار دانلود ایسا پاک ابۊ، ٱما هنی من دسگا ایسا زفت ابۊ</string>
   <string name="preferences_downloads_ask_when_to_delete_files">مجال پاک کردن فایلا ز مو پۊرسیڌه بۊ</string>
@@ -1201,12 +1209,20 @@
   <string name="preferences_sync_category">پسند چیایی ک اخۊین هوم گوم بۊن</string>
   <!-- Preference category for sync controls -->
   <string name="preferences_category_sync">داده یل هوم گوم وابیڌه</string>
+  <!-- Link in the sync update banner that opens a support page about how Sync choices work across devices. -->
+  <string name="per_device_sync_notice_learn_more">قلوه دووسته بۊین</string>
   <!-- Preference title for the toggle that allows user to turn sync on or off for the device they are on -->
   <string name="preferences_enable_sync_title">هوم گوم کردن ای دسگا</string>
   <!-- Preference summary for the toggle that turns sync on or off for the device, shown when sync is on. -->
   <string name="preferences_enable_sync_summary_sync_enabled">داده یل ایسا لادراری گرؽڌه وابین وو من دسگایل هوم گوم وابیڌه من دسرس هڌ.</string>
   <!-- Preference summary for the toggle that turns sync on or off for the device, shown when sync is off. It explains where synced data comes from. -->
   <string name="preferences_enable_sync_summary_sync_disabled_2">هونی داده یل زفت وابیڌه من هساو ایسا ن و کار اگره.</string>
+  <!-- Title of the confirmation dialog for turning sync off on the current device. -->
+  <string name="preferences_turn_off_sync_dialog_title">هوم گوم کردن من ای دسگا قیر فعال بۊ؟</string>
+  <!-- Message shown before turning sync off on the current device. -->
+  <string name="preferences_turn_off_sync_dialog_message">داده یل ای دسگا وا هساو ایسا هوم گوم نؽبۊوه. هیچ داده‌ای پاک نؽبۊوه.</string>
+  <!-- Button that confirms turning sync off on the current device. -->
+  <string name="preferences_turn_off_sync_dialog_confirm">کۊر کردن هوم گوم کردن</string>
   <!-- Summary for the sync preference category. -->
   <string name="preferences_sync_category_summary">دؽوۉداری هوم گوم کردنا من پوی دسگایل منپیز وابیڌه ایسا</string>
   <!-- Summary for the sync preference category, when user has disabled all synchronisation items. -->
@@ -1622,6 +1638,8 @@
   <string name="create_tab_group_content_description">وورکل بونکۊ بلگه</string>
   <!-- Text for the tab search bar placeholder -->
   <string name="tab_manager_search_bar_placeholder">بلگه یل خوتووݩ ن بپیتینین</string>
+  <!-- Text for the tab search bar placeholder when searching open private tabs -->
+  <string name="tab_manager_search_bar_placeholder_private">بلگه یل سیخومی خوتووݩ ن بپیتینین</string>
   <!-- Text shown in the menu to view recently closed tabs -->
   <string name="tab_tray_menu_recently_closed">بلگه یلی ک سکو بسته وابین</string>
   <!-- Text shown in the menu to select all tabs. -->
@@ -1716,6 +1734,8 @@
   <string name="create_tab_group_form_default_name">بونکۊ %d</string>
   <!-- Label for the tab group name field in the bottom sheet to create or edit a tab group. -->
   <string name="create_tab_group_name_label">نوم</string>
+  <!-- Create or edit tab group: Accessibility label for the set of color options that the user can pick from to assign to the tab group. -->
+  <string name="create_tab_group_color_label">رنگ</string>
   <!-- Title for adding more tabs to a tab group. -->
   <string name="add_to_tab_group_title">ٱووردن و</string>
   <!-- Content Description for closing the "Add to Tab Group" panel. -->
@@ -1783,6 +1803,8 @@
     when tapped, tabs are displayed in an expanded grid or list view, taking up the full screen.
   -->
   <string name="tab_groups_strip_expand_group_content_description">سی نشووݩ داڌن بلگه یل من هالت پوی بلگه ای، هونووݩ ن بۊگۊشین</string>
+  <!-- Content description (not visible, for screen readers etc.) for a tab's icon in the tab bar (which lists all the open tabs in the group). Tapping it switches to the corresponding tab. %1$s is the page title, or its URL when the page has no title (e.g. for the homepage, it would read "Homepage tab"). -->
+  <string name="tab_groups_strip_tab_content_description">%1$s بلگه</string>
   <!-- Text shown on the edit button for a tab group on the three dot menu -->
   <string name="tab_group_three_dot_menu_edit">آلشت</string>
   <!-- Text shown on the ungroup button for a tab group on the three dot menu -->
@@ -2147,20 +2169,20 @@
   <!-- Unsubmitted crash dialog negative button to never be asked for the submission -->
   <string name="unsubmitted_crash_requested_by_devs_dialog_never_button">دی هرگشت نشووݩ داڌه نبۊ</string>
   <!-- Unsubmitted crash dialog negative button to never be asked for the submission, displayed in all capital letters. -->
-  <string name="unsubmitted_crash_requested_by_devs_dialog_never_button_2" tools:ignore="UnusedResources">دی هرگشت نشووݩ مڌه</string>
+  <string name="unsubmitted_crash_requested_by_devs_dialog_never_button_2">دی هرگشت نشووݩ مڌه</string>
   <!-- Unsubmitted crash dialog positive button to submit crash report -->
   <string name="unsubmitted_crash_dialog_positive_button_2">فشناڌن</string>
   <!-- Unsubmitted crash dialog positive button to submit crash report -->
   <string name="unsubmitted_crash_dialog_positive_button">فشناڌن گوزارش خراوی</string>
   <!-- Unsubmitted crash dialog positive button to submit crash report, displayed in all capital letters. -->
-  <string name="unsubmitted_crash_dialog_positive_button_3" tools:ignore="UnusedResources">فشناڌن گوزارش خراوی</string>
+  <string name="unsubmitted_crash_dialog_positive_button_3">فشناڌن گوزارش خراوی</string>
   <!-- Body text for crash report dialog. %s is the link text in the annotated string (ie. "Learn More") -->
   <string name="unsubmitted_crash_dialog_body">گوزارشا خراوی و ایما هیاری اده تا موشکلا گشت گر ن تشخیس دیم وو رفع کۊنیم. گوزارشا گاشڌ داده یل سیخومی یا هساس ایسا ن منسووݩ داشته بۊن. %s</string>
   <string name="unsubmitted_crash_dialog_learn_more">قلوه دووسته بۊین</string>
   <!-- Unsubmitted crash dialog button to open a web page with more details on the feature and privacy policy -->
   <string name="unsubmitted_crash_requested_by_devs_learn_more">قلوه دووسته بۊین</string>
   <!-- Unsubmitted crash dialog button to open a web page with more details on the feature and privacy policy, displayed in all capital letters. -->
-  <string name="unsubmitted_crash_requested_by_devs_learn_more_2" tools:ignore="UnusedResources">قلوه دووسته بۊین</string>
+  <string name="unsubmitted_crash_requested_by_devs_learn_more_2">قلوه دووسته بۊین</string>
   <!--
     Bookmarks
 
@@ -2751,6 +2773,8 @@
   </plurals>
   <!-- Text shown on the trackers blocked card when no trackers have been blocked yet -->
   <string name="trackers_blocked_empty">ایسا زفت وابیڌینه</string>
+  <!-- Blocked trackers badge: Option displayed if the user long-presses the badge. Tapping it removes the badge (hides it from view). Screen readers also use it to describe the long press, as in “Double tap and hold to Remove”. -->
+  <string name="trackers_blocked_menu_item_remove">پاک کردن</string>
   <!-- Text shown below the trackers blocked card with typing animation -->
   <string name="help_catch_trackers">من گرؽڌن رڌجۊرا هیاری بڌین</string>
   <!-- Preference for enhanced tracking protection for the standard protection settings -->
@@ -3088,6 +3112,8 @@
   <string name="saved_login_hide_password">بؽڌار کردن رزم</string>
   <!-- Message displayed in biometric prompt displayed for authentication before allowing users to view their passwords -->
   <string name="logins_biometric_prompt_message_2">گۊشیڌن چفت سی نیشتن رزما زفت وابیڌه</string>
+  <!-- Message displayed in the authentication prompt shown, asking the user to unlock the device in order to use autofill with saved passwords. -->
+  <string name="logins_biometric_prompt_autofill_message">گۊشیڌن چفت سی و کار گرؽڌن رزما زفت وابیڌه</string>
   <!-- Button for unlocking logins on the biometric lock screen -->
   <string name="logins_biometric_unlock_button">گۊشیڌن چفت</string>
   <!-- Button for leaving logins on the biometric lock screen -->
@@ -3286,7 +3312,7 @@
   <!-- Description for an unavailable VPN location in the location list. -->
   <string name="ip_protection_location_unavailable_description">مووجۊد نؽ</string>
   <!-- Error message shown when the selected browser VPN location is unavailable. -->
-  <string name="ip_protection_location_unavailable" tools:ignore="UnusedResources">جاگه من دسرس نؽ. جاگه دیری ن پسند کۊنین.</string>
+  <string name="ip_protection_location_unavailable">جاگه من دسرس نؽ. جاگه دیری ن پسند کۊنین.</string>
   <!-- Snackbar (in-app pop-up notification) text shown when the previously selected browser VPN location is unavailable and the recommended location was used instead. -->
   <string name="ip_protection_location_unavailable_recommended_snackbar" tools:ignore="UnusedResources">VPN پسند وابیڌه من دسرس نؽ. و جاگه پؽشنهاڌی منپیز وابیم.</string>
   <!-- Title for the card shown to the user when we are unable to fetch server locations -->
@@ -3397,6 +3423,8 @@
   <string name="automotive_authentication_setup_dialog_set_up_now">هیم سکو ره ونین</string>
   <!-- Secondary button of the dialog shown on Android Automotive OS (in cars). Tapping closes the dialogue and cancels the action that triggered the dialogue. -->
   <string name="automotive_authentication_setup_dialog_cancel">لقو</string>
+  <!-- Title of the authentication prompt shown on Android Automotive OS (in cars) before allowing users to sign in to their account, which syncs their saved passwords and payment methods to the car -->
+  <string name="automotive_authentication_sign_in_prompt_title">سی و من ٱووڌن چفت ن بۊگۊشین</string>
   <!-- Title of PIN verification dialog to direct users to re-enter their device credentials to access their credit cards -->
   <string name="credit_cards_biometric_prompt_message_pin">گۊشیڌن رزم دسگا</string>
   <!-- Message displayed in biometric prompt for authentication, before allowing users to use their stored payment method information -->
@@ -4124,6 +4152,8 @@
   <string name="connection_security_panel_verified_by">تاییڌ وابیڌه و دست %s</string>
   <!-- Content description (not visible, for screen readers etc.) for the handle used to drag the protections dashboard to the bottom of the screen and close it. -->
   <string name="tracker_protections_dashboard_close_handlebar_content_description">بستن داشبورد</string>
+  <!-- Button in the protections dashboard. Tapping it opens a screen where the user can confirm they want to delete all past cookies and site data. -->
+  <string name="tracker_protections_dashboard_clear_cookies_and_site_data">روفتن کۊکیا وو داده یل وبگه</string>
   <!--
     Text for the connection security panel when the site uses a QWAC.
     %s is a placeholder for the organization for which the certificate was issued.
@@ -4617,6 +4647,29 @@
     Name of the football club shown in the Wrexham widget header, the Wrexham wallpapers section title and the title of shared match pages. Wrexham AFC is a football club from Wrexham, Wales. “Wrexham AFC” is the club’s name. Use the name the club is known by in your language, if it has one: in Welsh, “CPD Wrecsam”.
   -->
   <string name="wrexham_afc_team_name">باشگا فۊتبال رکسهام</string>
+  <!--
+    Title of the sports widget, displayed when the user is being onboarded to the wrexham widget.
+    %1$s is the team name (for example, "Wrexham AFC")..
+  -->
+  <string name="wrex_widget_onboarding_title">ویرداری بلگه من %1$s</string>
+  <!--
+    Body of the sports widget, displayed when the user is being onboarded to the Wrexham widget.
+    Includes results, live scores for the Wrexham AFC club.
+  -->
+  <string name="wrex_widget_onboarding_description">ورۊ رسۊویا زنده موسابقات وو مووردا قلوه ن بگیرین.</string>
+  <!-- Label for the button in the Wrexham sports widget. -->
+  <string name="wrex_widget_get_started">ناهاڌن پا کار</string>
+  <!--
+    Title of the sports widget, displayed when the current season is over and there are no upcoming matches. Similar to the expression
+    "until next time" used at the end of a show, it uses playful language and the match "kick-off" reference to convey that the widget will be
+    back with matches and standings when the next season starts.
+  -->
+  <string name="wrex_widget_offboarding_title">تا ناهاڌن پا موسابقه بعڌی</string>
+  <!--
+    Body of the sports widget, displayed when the current season is over and there are no upcoming matches. Conveys the user should come back
+    later for match information (when the next season starts).
+  -->
+  <string name="wrex_widget_offboarding_description">سی موسابقه بعڌی دووارته واجۊری کۊنین</string>
   <!-- Label shown on the sports widget scoreboard when a match is currently being played live. -->
   <string name="wrex_widget_match_live">زنده</string>
   <!-- Label shown on the sports widget match status badge when the start of a match has been delayed. -->
@@ -4639,6 +4692,8 @@
   <string name="wrex_widget_wallpapers">کاقز دیواری یل</string>
   <!-- Sports widget menu item to remove the widget from the homepage. -->
   <string name="wrex_widget_remove_widget">وورداشتن ٱوزارک</string>
+  <!-- Label shown on sports widget button to open the full calendar on the league webpage. -->
+  <string name="wrex_widget_full_calendar">تقویم کامل</string>
   <!-- Title used when sharing the team's matches page from the sports widget. %1$s is the app name (for example, "Firefox") and %2$s is the team name (for example, "Wrexham AFC"). -->
   <string name="wrex_widget_share_title">%1$s - %2$s</string>
   <!-- Sports widget match status label shown at full-time (abbreviated) - indicates the match has ended, after regulation and extra time have been played -->

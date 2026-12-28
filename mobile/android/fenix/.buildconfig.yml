@@ -28,6 +28,7 @@ projects:
     - components:concept-fetch
     - components:concept-file-importer
     - components:concept-file-parser
+    - components:concept-firefox-accounts
     - components:concept-integrity
     - components:concept-llm
     - components:concept-menu
@@ -52,6 +53,7 @@ projects:
     - components:feature-importer
     - components:feature-intent
     - components:feature-ipprotection
+    - components:feature-keyboardshortcut
     - components:feature-listentopage
     - components:feature-logins
     - components:feature-media

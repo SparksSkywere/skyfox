@@ -8,16 +8,12 @@ import android.content.pm.ActivityInfo
 import androidx.compose.ui.test.junit4.v2.AndroidComposeTestRule as AndroidComposeTestRuleV2
 import org.junit.Rule
 import org.junit.Test
-import org.mozilla.fenix.customannotations.Converted
-import org.mozilla.fenix.customannotations.Critical
-import org.mozilla.fenix.customannotations.SmokeTest
 import org.mozilla.fenix.helpers.AppAndSystemHelper.enableOrDisableBackGestureNavigationOnDevice
 import org.mozilla.fenix.helpers.AppAndSystemHelper.setScreenOrientation
 import org.mozilla.fenix.helpers.FenixTestRule
 import org.mozilla.fenix.helpers.HomeActivityIntentTestRule
 import org.mozilla.fenix.helpers.TestAssetHelper.getGenericAsset
 import org.mozilla.fenix.helpers.TestAssetHelper.refreshAsset
-import org.mozilla.fenix.helpers.TestHelper.exitMenu
 import org.mozilla.fenix.helpers.TestHelper.verifySnackBarText
 import org.mozilla.fenix.helpers.perf.DetectMemoryLeaksRule
 import org.mozilla.fenix.ui.robots.browserScreen
@@ -192,36 +188,6 @@ class NavigationToolbarExpandedTest {
         setScreenOrientation(composeTestRule, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
     }
 
-    // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/3333195
-    @Converted(
-        replacedBy =
-            [
-                "org.mozilla.fenix.ui.efficiency.tests.NavigationToolbarExpandedTest#verifyTabsTrayWithTabStripEnabledTest"
-            ],
-        bug = 2060482,
-        since = "2026-08",
-    )
-    @SmokeTest
-    @Test
-    fun verifyTabsTrayWithTabStripEnabledTest() {
-        val defaultWebPage = mockWebServer.getGenericAsset(1)
-
-        homeScreen(composeTestRule) {}
-            .openThreeDotMenu {}
-            .clickSettingsButton {}
-            .openCustomizeSubMenu {
-                clickShowTabBarToggle()
-            }
-            .goBack {}
-            .goBack(composeTestRule) {
-                navigationToolbar(composeTestRule) {}
-                    .enterURLAndEnterToBrowser(defaultWebPage.url) {}
-                    .openTabDrawer(composeTestRule) {
-                        verifyExistingOpenTabs(defaultWebPage.title)
-                    }
-            }
-    }
-
     // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/3333173
     @Test
     fun verifyHomepageItemsWithTabStripLandscapeTest() {
@@ -284,48 +250,5 @@ class NavigationToolbarExpandedTest {
             verifyTheMainMenuButton()
         }
         setScreenOrientation(composeTestRule, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)
-    }
-
-    // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/3911787
-    @Converted(
-        replacedBy =
-            [
-                "org.mozilla.fenix.ui.efficiency.tests.SettingsCustomizeExpandedToolbarTest#verifyTheExpandedToolbarHomepageItemsTest"
-            ],
-        bug = 2084095,
-        since = "2026-10",
-    )
-    @Critical
-    @Test
-    fun verifyTheExpandedToolbarHomepageItemsTest() {
-        homeScreen(composeTestRule) {
-            verifyGradientWallpaperApplied(composeTestRule)
-            verifyHomeWordmark()
-            verifyToolbarPosition(bottomPosition = false)
-        }
-        navigationToolbar(composeTestRule) {
-            verifyNavBarPositionForEdgeToEdge()
-            verifyTheNavigationBarAddBookmarkButton()
-            verifyTheNavigationBarShareButton()
-            verifyTheNewTabButton()
-            verifyTheTabCounter("0")
-            verifyTheMainMenuButton()
-        }
-        homeScreen(composeTestRule) {}
-            .openThreeDotMenu {}
-            .clickSettingsButton {}
-            .openCustomizeSubMenu {
-                clickBottomToolbarToggle()
-                verifyAddressBarPositionPreference("Bottom")
-                exitMenu()
-            }
-        navigationToolbar(composeTestRule) {
-            verifyNavBarPositionForEdgeToEdge()
-            verifyTheNavigationBarAddBookmarkButton()
-            verifyTheNavigationBarShareButton()
-            verifyTheNewTabButton()
-            verifyTheTabCounter("0")
-            verifyTheMainMenuButton()
-        }
     }
 }

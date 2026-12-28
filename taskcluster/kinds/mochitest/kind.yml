@@ -428,6 +428,7 @@ tasks:
                         linux.*64-tsan/opt: built-projects
                         linux.*64/opt: built-projects
                         linux.*64-devedition/opt: built-projects
+                        linux.*64-enterprise/opt: built-projects
                         linux.*64-shippable/opt: ['release']
                         .*-wayland.*: []  # will change to built-projects when greened up
                         default: []
@@ -762,7 +763,7 @@ tasks:
         max-run-time:
             by-test-platform:
                 .*-asan.*: 2400
-                .*-tsan.*: 2400
+                .*-tsan.*: 3600
                 .*-ccov.*: 2400
                 .*/debug: 2400
                 default: 1800
@@ -1253,7 +1254,6 @@ tasks:
                     by-test-platform:
                         .*hw-ref.*: []
                         android-hw.*/opt: []
-                        android-em-14.*/debug: []  # Bug 1984064
                         android.*: built-projects
                         linux.*-asan/opt: []
                         linux.*-ccov/opt: []

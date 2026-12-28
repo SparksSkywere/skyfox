@@ -93,8 +93,13 @@ internal fun FlightSuggestion(
             Box(
                 modifier =
                     Modifier.padding(
-                        bottom = 4.dp,
-                        top = if (airlineName == null) 8.dp else 4.dp,
+                        bottom = AcornTheme.layout.space.static50,
+                        top =
+                            if (airlineName == null) {
+                                AcornTheme.layout.space.static100
+                            } else {
+                                AcornTheme.layout.space.static50
+                            },
                     )
             ) {
                 if (flightStatus == FlightSuggestionStatus.CANCELLED) {
@@ -123,7 +128,7 @@ private fun FlightSuggestionHeader(
     flightStatus: FlightSuggestionStatus,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+        Column(modifier = Modifier.weight(1f).padding(end = AcornTheme.layout.space.static200)) {
             Text(
                 text = flightNumber,
                 overflow = TextOverflow.Ellipsis,
@@ -198,13 +203,17 @@ private fun FlightPath(progress: Float, modifier: Modifier = Modifier) {
 
     Canvas(
         modifier =
-            modifier.fillMaxWidth().height(20.dp).scale(scaleX = if (isRtl) -1f else 1f, scaleY = 1f).thenConditional(
-                Modifier.clearAndSetSemantics {
-                    contentDescription = flightPathContentDescription
+            modifier
+                .fillMaxWidth()
+                .height(AcornTheme.layout.size.static250)
+                .scale(scaleX = if (isRtl) -1f else 1f, scaleY = 1f)
+                .thenConditional(
+                    Modifier.clearAndSetSemantics {
+                        contentDescription = flightPathContentDescription
+                    }
+                ) {
+                    isFlightEnRoute
                 }
-            ) {
-                isFlightEnRoute
-            }
     ) {
         val iconIntrinsicSize = airplaneIconPainter.intrinsicSize
         val iconStartPosition =
@@ -348,7 +357,7 @@ private fun FlightStatusBadge(flightStatus: FlightSuggestionStatus, modifier: Mo
                     shape = MaterialTheme.shapes.small,
                 )
                 .clip(MaterialTheme.shapes.small)
-                .padding(horizontal = 8.dp)
+                .padding(horizontal = AcornTheme.layout.space.static100)
     ) {
         Text(
             text = text,

@@ -3,36 +3,23 @@
 
 "use strict";
 
-let sharedWindow;
-
-add_setup(async function () {
-  sharedWindow = await withMockedEngines(openSharedAIWindow);
-});
-
 describe("First-turn outcome telemetry", () => {
-  let engineManager = null;
+  const page = useSharedAIWindow({ engine: true });
+  useTelemetry();
   let aiWindow;
   let browser;
 
-  beforeEach(async () => {
-    engineManager = new MockEngineManager();
-    aiWindow = await openOnlyAIWindowTab(sharedWindow);
-    browser = sharedWindow.gBrowser.selectedBrowser;
-    Services.fog.testResetFOG();
-  });
-
-  afterEach(async () => {
-    await engineManager?.cleanupMocks();
-    engineManager = null;
-    Services.fog.testResetFOG();
+  beforeEach(() => {
+    browser = page.browser;
+    aiWindow = browser.contentDocument.querySelector("ai-window");
   });
 
   it("does not record a failed first turn even when its retry succeeds", async () => {
     await typeInSmartbar(browser, "fail this request");
     await submitSmartbar(browser);
-    await engineManager.captureRequest({ purpose: "chat" });
+    await page.engine.captureRequest({ purpose: "chat" });
 
-    engineManager.engines.get("chat").rejectAllRequests();
+    page.engine.engines.get("chat").rejectAllRequests();
 
     await TestUtils.waitForCondition(
       () => Glean.smartWindow.modelResponse.testGetValue()?.length === 1,
@@ -43,9 +30,14 @@ describe("First-turn outcome telemetry", () => {
       undefined,
       "Failure does not count as successful completion"
     );
+    Assert.equal(
+      Glean.smartWindow.accumulatedTimeToFirstChunk.testGetValue(),
+      undefined,
+      "A failed turn does not record accumulated timing"
+    );
 
     aiWindow.handleFooterAction({ action: "retry-after-error" });
-    await engineManager.respondTo({ purpose: "chat", response: "Recovered." });
+    await page.engine.respondTo({ purpose: "chat", response: "Recovered." });
 
     await TestUtils.waitForCondition(
       () => Glean.smartWindow.modelResponse.testGetValue()?.length === 2,
@@ -61,12 +53,17 @@ describe("First-turn outcome telemetry", () => {
       undefined,
       "A successful retry does not turn a failed first attempt into a sample"
     );
+    Assert.equal(
+      Glean.smartWindow.accumulatedTimeToFirstChunk.testGetValue(),
+      undefined,
+      "A successful retry after failure does not record accumulated timing"
+    );
   });
 
   it("does not record a stopped first turn when its model request resolves later", async () => {
     await typeInSmartbar(browser, "stop this request");
     await submitSmartbar(browser);
-    const pending = await engineManager.captureRequest({ purpose: "chat" });
+    const pending = await page.engine.captureRequest({ purpose: "chat" });
     const doc = aiWindow.ownerDocument;
 
     doc.dispatchEvent(
@@ -85,6 +82,11 @@ describe("First-turn outcome telemetry", () => {
       Glean.smartWindow.timeToTurnComplete.testGetValue(),
       undefined,
       "A cancelled turn never records successful completion"
+    );
+    Assert.equal(
+      Glean.smartWindow.accumulatedTimeToFirstChunk.testGetValue(),
+      undefined,
+      "A late reply after cancellation does not record accumulated timing"
     );
   });
 });

@@ -7,6 +7,7 @@ package mozilla.components.browser.state.action
 import android.content.ComponentCallbacks2
 import android.graphics.Bitmap
 import android.os.SystemClock
+import android.view.KeyEvent
 import java.util.Locale
 import mozilla.components.browser.state.search.RegionState
 import mozilla.components.browser.state.search.SearchEngine
@@ -458,7 +459,10 @@ sealed class ContentAction : BrowserAction() {
     /** Removes the [HitResult] of the [ContentState] with the given [sessionId]. */
     data class ConsumeHitResultAction(val sessionId: String) : ContentAction()
 
-    /** Updates the [PromptRequest] of the [ContentState] with the given [sessionId]. */
+    /**
+     * Adds the [PromptRequest] to the [ContentState] with the given [sessionId], or updates the existing one with the
+     * same [PromptRequest.uid].
+     */
     data class UpdatePromptRequestAction(val sessionId: String, val promptRequest: PromptRequest) : ContentAction()
 
     /** Removes the [PromptRequest] of the [ContentState] with the given [sessionId]. */
@@ -610,6 +614,15 @@ sealed class ContentAction : BrowserAction() {
 
     /** Inform that the tab with [tabId] stopped rendering a pdf. */
     data class ExitedPdfViewer(val tabId: String) : ContentAction()
+
+    /** Inform that a key event was unhandled by the content in the tab with [tabId]. */
+    data class UnhandledKeyEventAction(
+        val tabId: String,
+        val keyEvent: KeyEvent,
+    ) : ContentAction()
+
+    /** Removes the unhandled key event of the tab with [tabId]. */
+    data class ConsumeUnhandledKeyEventAction(val tabId: String) : ContentAction()
 }
 
 /** [BrowserAction] implementations related to translating a web content page. */

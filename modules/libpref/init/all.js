@@ -254,14 +254,14 @@ pref("media.videocontrols.keyboard-tab-to-all-controls", true);
   pref("media.peerconnection.sdp.quirk.duplicate_fingerprint.allowlist", "");
   pref("media.navigator.video.offer_rtcp_rsize", true);
 
+  pref("media.peerconnection.sdp.parser", "webrtc-sdp");
+  pref("media.peerconnection.sdp.strict_success", false);
   #ifdef NIGHTLY_BUILD
-    pref("media.peerconnection.sdp.parser", "webrtc-sdp");
+    // Use only the webrtc-sdp parser on nightly builds
     pref("media.peerconnection.sdp.alternate_parse_mode", "never");
-    pref("media.peerconnection.sdp.strict_success", false);
   #else
-    pref("media.peerconnection.sdp.parser", "sipcc");
-    pref("media.peerconnection.sdp.alternate_parse_mode", "never");
-    pref("media.peerconnection.sdp.strict_success", false);
+    // Allow fallback to the sipcc parser on non-nightly builds
+    pref("media.peerconnection.sdp.alternate_parse_mode", "failover");
   #endif
 
   pref("media.peerconnection.sdp.disable_stereo_fmtp", false);
@@ -341,8 +341,6 @@ pref("media.videocontrols.keyboard-tab-to-all-controls", true);
   pref("media.getusermedia.screensharing.enabled", true);
 #endif
 
-pref("media.getusermedia.audio.capture.enabled", false);
-
 // WebVTT debug logging.
 pref("media.webvtt.debug.logging", false);
 
@@ -390,7 +388,6 @@ pref("gfx.content.azure.backends", "skia");
 pref("gfx.webrender.debug.texture-cache", false);
 pref("gfx.webrender.debug.texture-cache.clear-evicted", true);
 pref("gfx.webrender.debug.render-targets", false);
-pref("gfx.webrender.debug.gpu-cache", false);
 pref("gfx.webrender.debug.profiler", false);
 pref("gfx.webrender.debug.gpu-time-queries", false);
 pref("gfx.webrender.debug.gpu-sample-queries", false);
@@ -401,9 +398,7 @@ pref("gfx.webrender.debug.show-overdraw", false);
 pref("gfx.webrender.debug.picture-caching", false);
 pref("gfx.webrender.debug.picture-borders", false);
 pref("gfx.webrender.debug.force-picture-invalidation", false);
-pref("gfx.webrender.debug.primitives", false);
 pref("gfx.webrender.debug.small-screen", false);
-pref("gfx.webrender.debug.obscure-images", false);
 pref("gfx.webrender.debug.glyph-flashing", false);
 pref("gfx.webrender.debug.capture-profiler", false);
 pref("gfx.webrender.debug.profiler-ui", "Default");
@@ -1033,12 +1028,6 @@ pref("browser.fixup.dns_first_for_single_words", false);
 // prevents necko connecting to ports 1-5 unless the protocol
 // overrides.
 
-// Transmit UDP busy-work to the LAN when anticipating low latency
-// network reads and on wifi to mitigate 802.11 Power Save Polling delays
-pref("network.tickle-wifi.enabled", false);
-pref("network.tickle-wifi.duration", 400);
-pref("network.tickle-wifi.delay", 16);
-
 // Default action for unlisted external protocol handlers
 pref("network.protocol-handler.external-default", true);      // OK to load
 pref("network.protocol-handler.warn-external-default", true); // warn before load
@@ -1468,7 +1457,7 @@ pref("intl.regional_prefs.use_os_locales",  false);
 pref("font.cjk_pref_fallback_order",        "zh-cn,zh-hk,zh-tw,ja,ko");
 
 // This pref controls pseudolocales for testing localization.
-// See https://firefox-source-docs.mozilla.org/l10n/fluent/tutorial.html#manually-testing-ui-with-pseudolocalization
+// See https://source.firefox.dev/docs/l10n/fluent/tutorial.html#manually-testing-ui-with-pseudolocalization
 pref("intl.l10n.pseudo", "");
 
 // use en-US hyphenation by default for content tagged with plain lang="en"
@@ -1766,9 +1755,6 @@ pref("extensions.install_origins.enabled", false);
 // TODO: bug 1830712: remove prefs related to browser_style deprecation.
 pref("extensions.browser_style_mv3.supported", false);
 pref("extensions.browser_style_mv3.same_as_mv2", false);
-
-// Experimental Inference API
-pref("extensions.ml.enabled", true);
 
 // Local model management page enabled
 pref("extensions.htmlaboutaddons.local_model_management", true);
@@ -3118,11 +3104,7 @@ pref("extensions.webextensions.restrictedDomains", "accounts-static.cdn.mozilla.
 pref("extensions.guards.fxa", "accounts.firefox.com");
 
 // Whether the add-on manager loads generated widgets.
-#ifdef NIGHTLY_BUILD
 pref("extensions.widgets.generated.enabled", false);
-#else
-pref("extensions.widgets.generated.enabled", false, locked);
-#endif
 
 // Extensions are prevented from accessing Quarantined Domains by default.
 pref("extensions.quarantinedDomains.enabled", true);
@@ -3685,6 +3667,13 @@ pref("browser.pageextractor.googledocs.enabled", true);
 // keeping the generic page extraction.
 pref("browser.pageextractor.googledocs.timeoutMs", 5000);
 
+// How long, in milliseconds, to wait for an idle callback before reading a page.
+pref("browser.pageextractor.idleCallbackTimeoutMs", 2000);
+
+// How long, in milliseconds, after a hidden document is considered settled
+// after loading.
+pref("browser.pageextractor.hiddenSettledMs", 2000);
+
 // When a user cancels this number of authentication dialogs coming from
 // a single web page in a row, all following authentication dialogs will
 // be blocked (automatically canceled) for that page. The counter resets
@@ -4211,9 +4200,9 @@ pref("extensions.formautofill.creditCards.cvv.supported", "off");
 // CVVs are only captured and stored when both prefs are true; see
 // FormAutofill.isAutofillCreditCardCVVEnabled.
 pref("extensions.formautofill.creditCards.cvv.enabled", true);
-// Whether users can give saved credit cards a nickname. Set through the Nimbus
-// feature creditcards-nickname.
-pref("extensions.formautofill.creditCards.nickname.enabled", false);
+// Whether users can give saved credit cards a label. Set through the Nimbus
+// feature creditcards-label.
+pref("extensions.formautofill.creditCards.label.enabled", false);
 
 // Leave a field whose autocomplete attribute is present but cannot be parsed
 // into a known field name, e.g. autocomplete="shopify checkout", out of

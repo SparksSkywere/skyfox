@@ -34,12 +34,7 @@ import {
 import { sanitizeUntrustedContent } from "moz-src:///browser/components/aiwindow/models/ChatUtils.sys.mjs";
 import { AuthProvider } from "moz-src:///browser/components/aiwindow/models/AuthProvider.sys.mjs";
 import { ExaSearchProvider } from "moz-src:///browser/components/aiwindow/models/search/SearchProviders.sys.mjs";
-import {
-  GetPageContent,
-  GET_PAGE_CONTENT,
-  SEARCH_THE_WEB_PATH,
-  selectSearchTheWebPath,
-} from "moz-src:///browser/components/aiwindow/models/Tools.sys.mjs";
+import { GetPageContent } from "moz-src:///browser/components/aiwindow/models/PageContent.sys.mjs";
 import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 
 const lazy = XPCOMUtils.declareLazy({
@@ -56,6 +51,35 @@ const lazy = XPCOMUtils.declareLazy({
   clearTimeout: "resource://gre/modules/Timer.sys.mjs",
   JsonSchema: "resource://gre/modules/JsonSchema.sys.mjs",
 });
+
+// When true, search_the_web returns Exa snippets straight to the main
+// assistant. When false, it runs the answer-generation flow with page reads.
+// The two paths return different shapes and so need different tool configs.
+export const SEARCH_THE_WEB_FAST_PREF = "browser.smartwindow.searchTheWebFast";
+
+/**
+ * The paths search_the_web can take. Each returns a different shape, so the
+ * tool config offered to the model has to match the one that will run.
+ *
+ * @enum {string}
+ */
+export const SEARCH_THE_WEB_PATH = Object.freeze({
+  FAST: "fast",
+  GROUNDED: "grounded",
+});
+
+/**
+ * Which path search_the_web takes for the current profile. The single source of
+ * truth for the selection: SearchWorkflow dispatches on it and SearchTheWebTool
+ * picks the matching definition from it, so the two cannot drift apart.
+ *
+ * @returns {SEARCH_THE_WEB_PATH}
+ */
+export function selectSearchTheWebPath() {
+  return Services.prefs.getBoolPref(SEARCH_THE_WEB_FAST_PREF, true)
+    ? SEARCH_THE_WEB_PATH.FAST
+    : SEARCH_THE_WEB_PATH.GROUNDED;
+}
 
 // How many times search_the_web may reach the search provider while the
 // assistant writes one response.
@@ -102,7 +126,7 @@ const MAX_RESULTS_RETURNED = 3;
 
 // Per-snippet character cap, mirroring how GetPageContent owns its own
 // MAX_CHARACTERS for extracted page text.
-const MAX_SNIPPET_LENGTH = 2000;
+export const MAX_SNIPPET_LENGTH = 2000;
 
 // Shorter than this and the snippet is a stub ("Sign in", "404") with nothing
 // for the assistant to answer from, so the result is dropped.
@@ -156,7 +180,7 @@ export const SEARCH_ANSWER_SCHEMA = {
 const GET_PAGE_CONTENT_TOOL = {
   type: "function",
   function: {
-    name: GET_PAGE_CONTENT,
+    name: "get_page_content",
     description:
       "Read the full text of one or more web pages from the provided search " +
       "results. Reference results by their id (for example result_1).",
@@ -260,7 +284,7 @@ function resultIdFor(index) {
  * @param {unknown} text
  * @returns {{text: string, droppedChars: number}}
  */
-function normalizeAndTruncateText(text) {
+export function normalizeAndTruncateText(text) {
   if (typeof text !== "string" || !text) {
     return { text: "", droppedChars: 0 };
   }
@@ -288,6 +312,19 @@ function isValidHttpUrl(url) {
   }
   const parsed = URL.parse(url);
   return parsed?.protocol === "https:" || parsed?.protocol === "http:";
+}
+
+/**
+ * Whether a search result can be answered from and cited: it has an http(s)
+ * URL and a snippet longer than MIN_SNIPPET_LENGTH.
+ *
+ * @param {SearchResult} result
+ * @returns {boolean}
+ */
+export function isUsableSearchResult(result) {
+  return (
+    isValidHttpUrl(result?.url) && result?.snippet?.length > MIN_SNIPPET_LENGTH
+  );
 }
 
 /**
@@ -428,7 +465,7 @@ async function generateAnswer({
     const pageReadCalls =
       allowReads && pendingToolCalls
         ? pendingToolCalls.filter(
-            call => call.function?.name === GET_PAGE_CONTENT
+            call => call.function?.name === GET_PAGE_CONTENT_TOOL.function.name
           )
         : [];
 
@@ -582,9 +619,9 @@ function countSearchTheWebCall(conversation) {
 
 /**
  * Tool entrypoint for search_the_web. Dispatches to the path selected by the
- * prefs. The paths return different shapes, so Chat.sys.mjs offers the model a
- * matching tool config for whichever is on — keep the selection here and in its
- * `searchTheWebToolConfig` in step.
+ * prefs. The paths return different shapes, so SearchTheWebTool offers the
+ * model a matching definition for whichever is on: its `description` and
+ * `parameters` read the same selectSearchTheWebPath().
  *
  * @param {object} toolParams
  * @param {string} toolParams.query - Search query (may be rewritten by the assistant).
@@ -742,11 +779,7 @@ async function runFastSearchFlow(toolParams, conversation, stats) {
     stats.retrieved = retrieved.length;
 
     const kept = retrieved
-      .filter(
-        item =>
-          isValidHttpUrl(item?.url) &&
-          item?.snippet?.length > MIN_SNIPPET_LENGTH
-      )
+      .filter(isUsableSearchResult)
       .slice(0, MAX_RESULTS_RETURNED);
 
     if (!kept.length) {

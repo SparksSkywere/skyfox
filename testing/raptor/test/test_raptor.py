@@ -208,7 +208,7 @@ def test_profile_was_provided_locally(
     mock_info, mock_critical, ConcretePerftest, options
 ):
     perftest = ConcretePerftest(**options)
-    assert os.path.isdir(perftest.config["local_profile_dir"])
+    assert Path(perftest.config["local_profile_dir"]).is_dir()
 
 
 @patch("logger.logger.RaptorLogger.info")
@@ -268,7 +268,7 @@ def test_raptor_venv(mock_info, mock_critical, ConcretePerftest, options):
         ["firefox", False, True, None, 12345, 12345, False],
     ],
 )
-def test_post_startup_delay(
+def test_post_startup_delay(  # noqa: PLR0913
     mock_info,
     mock_critical,
     ConcretePerftest,

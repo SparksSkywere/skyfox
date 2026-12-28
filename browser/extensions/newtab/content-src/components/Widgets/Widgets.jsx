@@ -14,12 +14,6 @@ import { useDispatch, useSelector } from "react-redux";
 import { BaseContext } from "content-src/lib/BaseContext";
 import { CUSTOMIZE_PANEL_SOURCES } from "content-src/lib/constants.mjs";
 import { OrderedSlots } from "content-src/lib/OrderedSlots.jsx";
-// Bug 2034542: these per-widget imports can be removed once the non-Nova render
-// path (@nova-cleanup) is gone and all widgets render via WIDGET_ROW_COMPONENTS.
-import { Lists } from "./Lists/Lists";
-import { FocusTimer } from "./FocusTimer/FocusTimer";
-import { WeatherForecast } from "./WeatherForecast/WeatherForecast";
-import { Weather as WeatherWidget } from "./Weather/Weather";
 import { MessageWrapper } from "content-src/components/MessageWrapper/MessageWrapper";
 import { WidgetsFeatureHighlight } from "../DiscoveryStreamComponents/FeatureHighlight/WidgetsFeatureHighlight";
 import { WidgetsRowFeatureHighlight } from "../DiscoveryStreamComponents/FeatureHighlight/WidgetsRowFeatureHighlight";
@@ -42,7 +36,6 @@ import {
   setWidgetEnabled,
   setWidgetSize,
   PREF_HOME_WIDGETS,
-  WIDGET_SOURCES,
 } from "common/WidgetsRegistry.mjs";
 import {
   isAutoMinimizeWidgetsAssigned,
@@ -78,15 +71,11 @@ const CONTAINER_ACTION_TYPES = {
   AUTO_MINIMIZE: "auto_minimize",
 };
 
-const PREF_NOVA_ENABLED = "nova.enabled";
-const PREF_WIDGETS_SYSTEM_WEATHER_FORECAST_ENABLED =
-  "widgets.system.weatherForecast.enabled";
 const PREF_WIDGETS_MAXIMIZED = "widgets.maximized";
 const PREF_WIDGETS_SYSTEM_MAXIMIZED = "widgets.system.maximized";
 const PREF_WIDGETS_ROW_EXPANDED = "widgets.row.expanded";
 // @experiment(remove) { bug 2066527 }
 const PREF_WIDGETS_AUTO_MINIMIZE_OVERRIDE = "widgets.autoMinimize.userOverride";
-const PREF_WIDGETS_FEEDBACK_ENABLED = "widgets.feedback.enabled";
 const PREF_WIDGETS_HIDE_ALL_TOAST_ENABLED = "widgets.hideAllToast.enabled";
 const WIDGETS_FEEDBACK_URL =
   "https://support.mozilla.org/kb/firefox-new-tab-widgets";
@@ -126,36 +115,6 @@ export function resetTimerToDefaults(dispatch, timerType) {
   );
 }
 
-function renderWeather({
-  novaEnabled,
-  weatherEnabled,
-  weatherForecastEnabled,
-  weatherSize,
-  dispatch,
-  handleUserInteraction,
-  isMaximized,
-  widgetsMayBeMaximized,
-}) {
-  if (novaEnabled) {
-    return (
-      weatherEnabled &&
-      weatherSize !== "small" && (
-        <WeatherWidget dispatch={dispatch} size={weatherSize || "medium"} />
-      )
-    );
-  }
-  return (
-    weatherForecastEnabled && (
-      <WeatherForecast
-        dispatch={dispatch}
-        handleUserInteraction={handleUserInteraction}
-        isMaximized={isMaximized}
-        widgetsMayBeMaximized={widgetsMayBeMaximized}
-      />
-    )
-  );
-}
-
 // eslint-disable-next-line complexity, max-statements
 function Widgets({ widgetIds, placement }) {
   const prefs = useSelector(state => state.Prefs.values);
@@ -187,8 +146,7 @@ function Widgets({ widgetIds, placement }) {
     selectWidgetsRowAd(prefs, state.DiscoveryStream.spocs)
   );
 
-  const novaEnabled = prefs[PREF_NOVA_ENABLED];
-  const slotted = novaEnabled && !isForStartupCache;
+  const slotted = !isForStartupCache;
   const isMaximized = prefs[PREF_WIDGETS_MAXIMIZED];
   const spacesActive = isSpacesActive(prefs);
   // A space is a full page of its own, so there is nothing to be conservative
@@ -196,7 +154,7 @@ function Widgets({ widgetIds, placement }) {
   const rowExpanded = spacesActive || !!prefs[PREF_WIDGETS_ROW_EXPANDED];
   // @experiment(remove) { bug 2066527 }
   const autoMinimizeAssigned =
-    novaEnabled && !spacesActive && isAutoMinimizeWidgetsAssigned(prefs);
+    !spacesActive && isAutoMinimizeWidgetsAssigned(prefs);
   // Active until the user expands or collapses the section by hand; that
   // choice persists and returns the header button to its size toggle.
   const autoMinimizeActive =
@@ -209,9 +167,6 @@ function Widgets({ widgetIds, placement }) {
   const isPageVisible = usePageVisible();
   const nimbusMaximizedTrainhopEnabled =
     prefs.trainhopConfig?.widgets?.maximized;
-  const feedbackEnabled =
-    prefs.trainhopConfig?.widgets?.feedbackEnabled ||
-    prefs[PREF_WIDGETS_FEEDBACK_ENABLED];
   const hideAllToastEnabled =
     prefs.trainhopConfig?.widgets?.hideAllToastEnabled ||
     prefs[PREF_WIDGETS_HIDE_ALL_TOAST_ENABLED];
@@ -237,29 +192,15 @@ function Widgets({ widgetIds, placement }) {
     prefs["widgets.enabled"] || isSpaceOverridden(SPACE_IDS.WIDGETS, prefs);
 
   // Bug 2034542: these per-widget lookups and all the derived consts below
-  // (listsEnabled, timerEnabled, weatherBase, weatherEnabled, weatherSize,
+  // (timerEnabled, weatherBase, weatherEnabled,
   // widgetEnabledMap) can be replaced with a single
   // registry-driven loop once weather's extra enabled conditions
   // (weatherData.initialized, isWeatherEnabled) are either folded into the
   // registry or handled inside the Weather component itself.
-  const listsWidget = WIDGET_REGISTRY.find(w => w.id === "lists");
   const timerWidget = WIDGET_REGISTRY.find(w => w.id === "focusTimer");
   const weatherWidget = WIDGET_REGISTRY.find(w => w.id === "weather");
 
-  const listsEnabled = isWidgetEnabled(listsWidget, prefs, widgetsEnabled);
   const timerEnabled = isWidgetEnabled(timerWidget, prefs, widgetsEnabled);
-
-  // This weather forecast widget will only show when the following are true:
-  // - The weather view is set to "detailed" (can be checked with the weather.display pref)
-  // - Weather is displayed on New Tab (system.showWeather)
-  // - The weather forecast widget is enabled (system.weatherForecast.enabled)
-  // Note that if the view is set to "detailed" but the weather forecast widget is not enabled,
-  // then the mini weather widget will display with the "detailed" view
-  const weatherForecastSystemEnabled =
-    prefs.trainhopConfig?.widgets?.weatherForecastEnabled ||
-    prefs[PREF_WIDGETS_SYSTEM_WEATHER_FORECAST_ENABLED];
-
-  const showDetailedView = prefs["weather.display"] === "detailed";
 
   // Check if weather is enabled (browser.newtabpage.activity-stream.showWeather)
   const { showWeather } = prefs;
@@ -268,18 +209,10 @@ function Widgets({ widgetIds, placement }) {
   const isWeatherEnabled =
     showWeather && (systemShowWeather || weatherExperimentEnabled);
 
-  const weatherForecastEnabled =
-    widgetsEnabled &&
-    weatherForecastSystemEnabled &&
-    showDetailedView &&
-    weatherData?.initialized &&
-    isWeatherEnabled;
-
   const weatherBase = isWidgetEnabled(weatherWidget, prefs, widgetsEnabled);
   const weatherEnabled =
     weatherBase && weatherData?.initialized && isWeatherEnabled;
 
-  const weatherSize = resolveWidgetSize(weatherWidget, prefs);
   const frameById = {};
   const widgetEnabledMap = {};
   for (const widget of widgets) {
@@ -324,12 +257,9 @@ function Widgets({ widgetIds, placement }) {
     widgetOrder,
     prefs,
     dispatch,
-    enabled: novaEnabled,
   });
 
-  const anyWidgetInRow =
-    widgets.some(w => widgetEnabledMap[w.id]) ||
-    (!novaEnabled && weatherForecastEnabled);
+  const anyWidgetInRow = widgets.some(w => widgetEnabledMap[w.id]);
 
   const allWidgetsAdded = widgets
     .filter(w => isWidgetAddable(w, prefs) && w.enabledPref)
@@ -458,9 +388,9 @@ function Widgets({ widgetIds, placement }) {
     prevTimerEnabledRef.current = isTimerEnabled;
   }, [timerEnabled, timerData, dispatch, timerType]);
 
-  const showsMozWidget =
-    novaEnabled &&
-    widgets.some(w => widgetEnabledMap[w.id] && !WIDGET_ROW_COMPONENTS[w.id]);
+  const showsMozWidget = widgets.some(
+    w => widgetEnabledMap[w.id] && !WIDGET_ROW_COMPONENTS[w.id]
+  );
 
   useEffect(() => {
     if (showsMozWidget) {
@@ -489,11 +419,6 @@ function Widgets({ widgetIds, placement }) {
     for (const target of targets) {
       dispatch(setWidgetEnabled(target.widget, false));
     }
-    // @nova-cleanup(remove-conditional): Remove the !novaEnabled guard and this branch
-    if (!novaEnabled && weatherForecastEnabled) {
-      dispatch(ac.SetPref("showWeather", false));
-    }
-
     dispatch(
       ac.OnlyToMain({
         type: at.WIDGETS_HIDE_ALL,
@@ -503,21 +428,6 @@ function Widgets({ widgetIds, placement }) {
         },
       })
     );
-    // @nova-cleanup(remove-conditional): Remove once weatherForecastEnabled path is removed
-    if (!novaEnabled && weatherForecastEnabled) {
-      dispatch(
-        ac.OnlyToMain({
-          type: at.WIDGETS_ENABLED,
-          data: {
-            widget_name: "weather",
-            widget_source: WIDGET_SOURCES.WIDGET,
-            enabled: false,
-            widget_size: widgetSize,
-          },
-        })
-      );
-    }
-
     if (hideAllToastEnabled) {
       dispatch(
         ac.OnlyToOneContent(
@@ -536,13 +446,6 @@ function Widgets({ widgetIds, placement }) {
     hideAllWidgets();
   }
 
-  function handleHideAllWidgetsKeyDown(e) {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      hideAllWidgets();
-    }
-  }
-
   function toggleMaximize() {
     const newMaximizedState = !isMaximized;
     const newWidgetSize =
@@ -553,8 +456,8 @@ function Widgets({ widgetIds, placement }) {
     const prefUpdates = { [PREF_WIDGETS_MAXIMIZED]: newMaximizedState };
     let extensionSizeActions = [];
 
-    // When Nova is enabled, treat the shared header control as a toggle
-    // between the default/full widget presentation and the compact one.
+    // Treat the shared header control as a toggle between the default/full
+    // widget presentation and the compact one.
     // The sidebar widget keeps its "small", and so does a disabled widget
     // whose placement resolves to the sidebar, so it can return there when
     // re-enabled. Any other "small" widget sitting in the row, including one
@@ -562,25 +465,23 @@ function Widgets({ widgetIds, placement }) {
     // it isn't left behind by the row toggle. On minimize such a widget lands
     // at "medium" rather than returning to "small", since the size pref holds
     // the display state directly and the pre-maximize size isn't retained.
-    if (novaEnabled) {
-      const targetSize = newMaximizedState ? "large" : "medium";
-      for (const widget of widgets) {
-        const keepsSmall =
-          resolveWidgetHasSidebar(widget, prefs) &&
-          resolveWidgetSize(widget, prefs) === "small" &&
-          (widget.id === sidebarWidget?.id ||
-            !isWidgetEnabled(widget, prefs, widgetsEnabled));
-        if (keepsSmall) {
-          continue;
-        }
-        if (widget.extensionID && !isWidgetAddable(widget, prefs)) {
-          continue;
-        }
-        if (widget.extensionID) {
-          extensionSizeActions.push(setWidgetSize(widget, targetSize));
-        } else {
-          prefUpdates[widget.sizePref] = targetSize;
-        }
+    const targetSize = newMaximizedState ? "large" : "medium";
+    for (const widget of widgets) {
+      const keepsSmall =
+        resolveWidgetHasSidebar(widget, prefs) &&
+        resolveWidgetSize(widget, prefs) === "small" &&
+        (widget.id === sidebarWidget?.id ||
+          !isWidgetEnabled(widget, prefs, widgetsEnabled));
+      if (keepsSmall) {
+        continue;
+      }
+      if (widget.extensionID && !isWidgetAddable(widget, prefs)) {
+        continue;
+      }
+      if (widget.extensionID) {
+        extensionSizeActions.push(setWidgetSize(widget, targetSize));
+      } else {
+        prefUpdates[widget.sizePref] = targetSize;
       }
     }
 
@@ -617,6 +518,16 @@ function Widgets({ widgetIds, placement }) {
   function handleManageWidgetsClick(e) {
     e.preventDefault();
     openWidgetsPanel(CUSTOMIZE_PANEL_SOURCES.MANAGE_WIDGETS);
+  }
+
+  function handleCreateWidgetClick() {
+    dispatch(
+      ac.UserEvent({
+        event: "CUSTOM_WIDGETS_CLICK",
+        button: "widgets_header_create_widget",
+      })
+    );
+    dispatch(ac.OnlyToMain({ type: at.OPEN_WIDGET_STUDIO }));
   }
 
   function toggleRowExpanded() {
@@ -685,7 +596,7 @@ function Widgets({ widgetIds, placement }) {
         type: at.OPEN_LINK,
         data: {
           url: feedbackUrl,
-          ...(novaEnabled ? { where: "tab" } : {}),
+          where: "tab",
         },
       })
     );
@@ -710,10 +621,6 @@ function Widgets({ widgetIds, placement }) {
   }
 
   function renderWidgetsTitle() {
-    if (!novaEnabled) {
-      return <h1 data-l10n-id="newtab-widget-section-title"></h1>;
-    }
-
     const sizeToggleL10nId = isMaximized
       ? "newtab-widget-section-minimize"
       : "newtab-widget-section-maximize";
@@ -754,67 +661,46 @@ function Widgets({ widgetIds, placement }) {
             onClick={handleManageWidgetsClick}
           />
         ) : null}
+        {prefs.widgetStudioAvailable ? (
+          <moz-button
+            id="create-widget-button"
+            type="primary"
+            size="small"
+            data-l10n-id="newtab-widget-section-create-widget-button"
+            iconsrc="chrome://newtab/content/data/content/assets/sparkles-16.svg"
+            onClick={handleCreateWidgetClick}
+          />
+        ) : null}
       </div>
     );
   }
 
   function renderWidgetsActions() {
-    if (novaEnabled) {
-      return (
-        <div className="widgets-header-context-menu">
-          <moz-button
-            className="widgets-header-context-menu-button"
-            data-l10n-id="newtab-widget-section-menu-button"
-            iconSrc="chrome://global/skin/icons/more.svg"
-            menuId={widgetsMenuId}
-            type="ghost"
-            size="default"
-          />
-          <panel-list className="panel-list-no-icons" id={widgetsMenuId}>
-            <panel-item
-              data-l10n-id="newtab-widget-section-menu-hide-all"
-              onClick={handleHideAllWidgetsClick}
-            />
-            <panel-item
-              data-l10n-id="newtab-widget-section-menu-manage"
-              onClick={handleManageWidgetsClick}
-            />
-            <panel-item
-              data-l10n-id="newtab-widget-section-menu-learn-more"
-              onClick={handleFeedbackClick}
-            />
-          </panel-list>
-        </div>
-      );
-    }
-
     return (
-      <>
-        {showWidgetsSizeToggle ? (
-          <moz-button
-            id="toggle-widgets-size-button"
-            type="icon ghost"
-            size="small"
-            data-l10n-id={
-              isMaximized
-                ? "newtab-widget-section-minimize"
-                : "newtab-widget-section-maximize"
-            }
-            iconsrc={`chrome://browser/skin/${isMaximized ? "fullscreen-exit" : "fullscreen"}.svg`}
-            onClick={handleToggleMaximizeClick}
-            onKeyDown={handleToggleMaximizeKeyDown}
-          />
-        ) : null}
+      <div className="widgets-header-context-menu">
         <moz-button
-          id="hide-all-widgets-button"
-          type="icon ghost"
-          size="small"
-          data-l10n-id="newtab-widget-section-hide-all-button"
-          iconsrc="chrome://global/skin/icons/close.svg"
-          onClick={handleHideAllWidgetsClick}
-          onKeyDown={handleHideAllWidgetsKeyDown}
+          className="widgets-header-context-menu-button"
+          data-l10n-id="newtab-widget-section-menu-button"
+          iconSrc="chrome://global/skin/icons/more.svg"
+          menuId={widgetsMenuId}
+          type="ghost"
+          size="default"
         />
-      </>
+        <panel-list className="panel-list-no-icons" id={widgetsMenuId}>
+          <panel-item
+            data-l10n-id="newtab-widget-section-menu-hide-all"
+            onClick={handleHideAllWidgetsClick}
+          />
+          <panel-item
+            data-l10n-id="newtab-widget-section-menu-manage"
+            onClick={handleManageWidgetsClick}
+          />
+          <panel-item
+            data-l10n-id="newtab-widget-section-menu-learn-more"
+            onClick={handleFeedbackClick}
+          />
+        </panel-list>
+      </div>
     );
   }
 
@@ -884,7 +770,7 @@ function Widgets({ widgetIds, placement }) {
     "data-overflow-4": overflowsAt(4) ? "" : undefined,
     "data-overflow-5": overflowsAt(5) ? "" : undefined,
   };
-  const isCollapsed = novaEnabled && !rowExpanded;
+  const isCollapsed = !rowExpanded;
 
   // Suppressed wherever the widgets sit in a one-card-wide column
   // (side-by-side, and any caller passing an explicit list). This tile's
@@ -892,121 +778,77 @@ function Widgets({ widgetIds, placement }) {
   // it takes a row of its own and reads as blank space under the last
   // widget. Those layouts put an add button in the section header
   // instead.
-  const addButton = novaEnabled &&
-    !sideBySideActive &&
-    !widgetIds &&
-    !allWidgetsAdded && (
-      <button
-        key="widgets-add-button"
-        type="button"
-        className={`widgets-add-button col-4 ${addButtonSize}-widget`}
-        style={{ order: effectiveOrder.length + 1 }}
-        data-l10n-id="newtab-widget-add-widgets-button"
-        onClick={handleManageWidgetsClick}
-        tabIndex={-1}
-      >
-        <span className="widgets-add-button-icon" />
-      </button>
-    );
+  const addButton = !sideBySideActive && !widgetIds && !allWidgetsAdded && (
+    <button
+      key="widgets-add-button"
+      type="button"
+      className={`widgets-add-button col-4 ${addButtonSize}-widget`}
+      style={{ order: effectiveOrder.length + 1 }}
+      data-l10n-id="newtab-widget-add-widgets-button"
+      onClick={handleManageWidgetsClick}
+      tabIndex={-1}
+    >
+      <span className="widgets-add-button-icon" />
+    </button>
+  );
   const cells = [
     ...withRowAd(
       effectiveOrder.map(id => {
-        if (novaEnabled) {
-          const Component = WIDGET_ROW_COMPONENTS[id];
-          const entry = widgets.find(w => w.id === id);
-          const Card = WIDGET_CARD_COMPONENTS[entry?.card] ?? MozWidgetCard;
-          if (!widgetEnabledMap[id]) {
-            return null;
-          }
-          const size = entry ? resolveWidgetSize(entry, prefs) : null;
-          const displaySize = entry
-            ? resolveWidgetDisplaySize(entry, prefs, widgetsMayBeMaximized)
-            : null;
-          const renderIdx = enabledWidgetIds.indexOf(id);
-          const hiddenAttrs = {
-            "data-hidden-1": hiddenAtCols[1].has(renderIdx) ? "" : undefined,
-            "data-hidden-2": hiddenAtCols[2].has(renderIdx) ? "" : undefined,
-            "data-hidden-3": hiddenAtCols[3].has(renderIdx) ? "" : undefined,
-            "data-hidden-4": hiddenAtCols[4].has(renderIdx) ? "" : undefined,
-            "data-hidden-5": hiddenAtCols[5].has(renderIdx) ? "" : undefined,
-          };
-          const wrapperClassName = [
-            displaySize && `${displaySize}-widget`,
-            "widget-draggable",
-          ]
-            .filter(Boolean)
-            .join(" ");
-          return (
-            <WidgetWrapper
-              key={id}
-              className={wrapperClassName}
-              data-widget-id={id}
-              {...hiddenAttrs}
-              {...getItemProps(id)}
-            >
-              {/* Contain a crash to this widget's cell so one failing
-              widget can't tear down the whole widgets section. */}
-              <ErrorBoundary className="widget-error-fallback">
-                {Component ? (
-                  <Component
-                    dispatch={dispatch}
-                    handleUserInteraction={handleUserInteraction}
-                    isMaximized={isMaximized}
-                    widgetsMayBeMaximized={widgetsMayBeMaximized}
-                    widgetEnabledMap={widgetEnabledMap}
-                  />
-                ) : (
-                  <Card
-                    dispatch={dispatch}
-                    entry={entry}
-                    size={size}
-                    displaySize={displaySize}
-                    src={frameById[id]?.src}
-                    widgetEnabledMap={widgetEnabledMap}
-                  />
-                )}
-              </ErrorBoundary>
-            </WidgetWrapper>
-          );
+        const Component = WIDGET_ROW_COMPONENTS[id];
+        const entry = widgets.find(w => w.id === id);
+        const Card = WIDGET_CARD_COMPONENTS[entry?.card] ?? MozWidgetCard;
+        if (!widgetEnabledMap[id]) {
+          return null;
         }
-        // @nova-cleanup: remove below
+        const size = entry ? resolveWidgetSize(entry, prefs) : null;
+        const displaySize = entry
+          ? resolveWidgetDisplaySize(entry, prefs, widgetsMayBeMaximized)
+          : null;
+        const renderIdx = enabledWidgetIds.indexOf(id);
+        const hiddenAttrs = {
+          "data-hidden-1": hiddenAtCols[1].has(renderIdx) ? "" : undefined,
+          "data-hidden-2": hiddenAtCols[2].has(renderIdx) ? "" : undefined,
+          "data-hidden-3": hiddenAtCols[3].has(renderIdx) ? "" : undefined,
+          "data-hidden-4": hiddenAtCols[4].has(renderIdx) ? "" : undefined,
+          "data-hidden-5": hiddenAtCols[5].has(renderIdx) ? "" : undefined,
+        };
+        const wrapperClassName = [
+          displaySize && `${displaySize}-widget`,
+          "widget-draggable",
+        ]
+          .filter(Boolean)
+          .join(" ");
         return (
-          <React.Fragment key={id}>
-            {id === "lists" && listsEnabled && (
-              <ErrorBoundary className="widget-error-fallback">
-                <Lists
+          <WidgetWrapper
+            key={id}
+            className={wrapperClassName}
+            data-widget-id={id}
+            {...hiddenAttrs}
+            {...getItemProps(id)}
+          >
+            {/* Contain a crash to this widget's cell so one failing
+            widget can't tear down the whole widgets section. */}
+            <ErrorBoundary className="widget-error-fallback">
+              {Component ? (
+                <Component
                   dispatch={dispatch}
                   handleUserInteraction={handleUserInteraction}
                   isMaximized={isMaximized}
                   widgetsMayBeMaximized={widgetsMayBeMaximized}
+                  widgetEnabledMap={widgetEnabledMap}
                 />
-              </ErrorBoundary>
-            )}
-            {id === "focusTimer" && timerEnabled && (
-              <ErrorBoundary className="widget-error-fallback">
-                <FocusTimer
+              ) : (
+                <Card
                   dispatch={dispatch}
-                  handleUserInteraction={handleUserInteraction}
-                  isMaximized={isMaximized}
-                  widgetsMayBeMaximized={widgetsMayBeMaximized}
+                  entry={entry}
+                  size={size}
+                  displaySize={displaySize}
+                  src={frameById[id]?.src}
+                  widgetEnabledMap={widgetEnabledMap}
                 />
-              </ErrorBoundary>
-            )}
-            {id === "weather" && weatherForecastEnabled && (
-              <ErrorBoundary className="widget-error-fallback">
-                {renderWeather({
-                  novaEnabled,
-                  weatherEnabled,
-                  weatherForecastEnabled,
-                  weatherSize,
-                  dispatch,
-                  handleUserInteraction,
-                  isMaximized,
-                  widgetsMayBeMaximized,
-                })}
-              </ErrorBoundary>
-            )}
-          </React.Fragment>
+              )}
+            </ErrorBoundary>
+          </WidgetWrapper>
         );
       }),
       // Slot at two or more card columns comes from grid-column in
@@ -1066,9 +908,7 @@ function Widgets({ widgetIds, placement }) {
               {renderWidgetsActions()}
             </div>
           </div>
-          {novaEnabled && (
-            <OMCHighlightSlot slot={SLOTS.WIDGETS_ROW} dispatch={dispatch} />
-          )}
+          <OMCHighlightSlot slot={SLOTS.WIDGETS_ROW} dispatch={dispatch} />
           {slotted && (
             <OrderedSlots
               items={cells}
@@ -1081,7 +921,7 @@ function Widgets({ widgetIds, placement }) {
               {cells}
             </div>
           )}
-          {novaEnabled && !spacesActive && (
+          {!spacesActive && (
             <moz-button
               className="widgets-row-toggle"
               type="muted"
@@ -1102,14 +942,6 @@ function Widgets({ widgetIds, placement }) {
                 <WidgetsRowFeatureHighlight dispatch={dispatch} />
               </MessageWrapper>
             </div>
-          )}
-          {feedbackEnabled && !novaEnabled && (
-            <a
-              className="widgets-feedback-link"
-              href={feedbackUrl}
-              data-l10n-id="newtab-widget-section-feedback"
-              onClick={handleFeedbackClick}
-            />
           )}
         </div>
       </div>

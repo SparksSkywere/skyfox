@@ -24,6 +24,7 @@ import org.mozilla.fenix.utils.Settings
 
 internal const val WREXHAM_WEBSITE_DOMAIN = "wrexhamafc.co.uk"
 internal const val WREXHAM_MATCHES_URL = "https://www.$WREXHAM_WEBSITE_DOMAIN/matches"
+internal const val WREXHAM_FULL_CALENDAR_URL = "https://www.$WREXHAM_WEBSITE_DOMAIN/matches"
 
 /**
  * Controller for handling sports widget interactions on the homepage.
@@ -135,9 +136,39 @@ class SportsWidgetController(
         )
     }
 
+    /** Handles the user closing the sports widget onboarding. */
+    fun handleSportsWidgetOnboardingCloseClicked() {
+        FootballWidget.onboardingCloseClicked.record(
+            FootballWidget.OnboardingCloseClickedExtra(FootballClub.WREXHAM.value)
+        )
+
+        settings.showHomepageWrexhamWidget = false
+        appStore.dispatch(AppAction.SportsWidgetAction.VisibilityChanged(false))
+
+        settings.shouldShowWrexhamWidgetOnboarding = false
+        appStore.dispatch(AppAction.SportsWidgetAction.OnboardingVisibilityChanged(shouldShowOnboarding = false))
+    }
+
+    /** Handles the user pressing the full calendar button on the sports widget. */
+    fun handleSportsWidgetFullCalendarClicked() {
+        FootballWidget.fullCalendarClicked.record(FootballWidget.FullCalendarClickedExtra(FootballClub.WREXHAM.value))
+        navController.openToBrowser()
+        fenixBrowserUseCases.loadUrlOrSearch(
+            searchTermOrURL = WREXHAM_FULL_CALENDAR_URL,
+            newTab = !settings.enableHomepageAsNewTab,
+            private = false,
+        )
+    }
+
     /** Handles the sports widget being shown on the homepage. */
     fun handleSportsWidgetShown() {
         FootballWidget.shown.record(FootballWidget.ShownExtra(FootballClub.WREXHAM.value))
+    }
+
+    /** Handles the user pressing the get started button on the sports widget. */
+    fun handleSportsWidgetGetStartedClicked() {
+        settings.shouldShowWrexhamWidgetOnboarding = false
+        appStore.dispatch(AppAction.SportsWidgetAction.OnboardingVisibilityChanged(shouldShowOnboarding = false))
     }
 
     private fun recordMenuItemClicked(item: SportsWidgetMenuItem) {

@@ -218,7 +218,8 @@ class Loader final {
   void DropDocumentReference();  // notification that doc is going away
 
   void DeregisterFromSheetCache();
-  void RegisterInSheetCache();
+  void WillChangePrincipals();
+  void DidChangePrincipals();
 
   void SetCompatibilityMode(nsCompatibility aCompatMode) {
     mDocumentCompatMode = aCompatMode;
@@ -368,12 +369,6 @@ class Loader final {
    * notified with NS_BINDING_ABORTED as the status, possibly synchronously.
    */
   void Stop();
-
-  /**
-   * nsresult Loader::StopLoadingSheet(nsIURI* aURL), which notifies the
-   * nsICSSLoaderObserver with NS_BINDING_ABORTED, was removed in Bug 556446.
-   * It can be found in revision 2c44a32052ad.
-   */
 
   /**
    * Whether the loader is enabled or not.
@@ -620,6 +615,10 @@ class Loader final {
   // This reference is nulled by the Document in it's destructor through
   // DropDocumentReference().
   dom::Document* MOZ_NON_OWNING_REF mDocument;  // the document we live for
+
+  // The principals of our document (even after it goes away).
+  nsCOMPtr<nsIPrincipal> mLoaderPrincipal;
+  nsCOMPtr<nsIPrincipal> mPartitionedPrincipal;
 
   // For dispatching events via DocGroup::Dispatch() when mDocument is nullptr.
   RefPtr<dom::DocGroup> mDocGroup;

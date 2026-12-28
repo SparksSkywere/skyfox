@@ -5,6 +5,7 @@
 #include "IMEContentObserver.h"
 
 #include <algorithm>
+#include <utility>
 
 #include "ContentEventHandler.h"
 #include "WritingModes.h"
@@ -51,24 +52,10 @@ using RawNodePosition = ContentEventHandler::RawNodePosition;
 using namespace dom;
 using namespace widget;
 
-LazyLogModule sIMECOLog("IMEContentObserver");
+LazyLogModule IMEContentObserver::sIMECOLog("IMEContentObserver");
 LazyLogModule sCacheLog("IMEContentObserverCache");
 
 static const char* ToChar(bool aBool) { return aBool ? "true" : "false"; }
-
-/**
- * Return flattened text length of aContent.  I.e., the length includes a line
- * break caused by the open tag of aContent if it's an element node.
- */
-static Result<uint32_t, nsresult> ComputeTextLengthOfContent(
-    const nsIContent& aContent, const Element* aRootElement) {
-  if (const Text* textNode = Text::FromNode(aContent)) {
-    return ContentEventHandler::GetNativeTextLength(*textNode);
-  }
-  return ContentEventHandler::GetFlatTextLengthInRange(
-      RawNodePosition::Before(aContent), RawNodePosition::After(aContent),
-      aRootElement);
-}
 
 /******************************************************************************
  * mozilla::IMEContentObserver
@@ -86,7 +73,6 @@ NS_IMPL_CYCLE_COLLECTION_UNLINK_BEGIN(IMEContentObserver)
   NS_IMPL_CYCLE_COLLECTION_UNLINK(mRootEditableNodeOrTextControlElement)
   NS_IMPL_CYCLE_COLLECTION_UNLINK(mDocShell)
   NS_IMPL_CYCLE_COLLECTION_UNLINK(mEditorBase)
-  NS_IMPL_CYCLE_COLLECTION_UNLINK(mDocumentObserver)
   NS_IMPL_CYCLE_COLLECTION_UNLINK(mPendingTextChange.mStart.mContainer)
   NS_IMPL_CYCLE_COLLECTION_UNLINK(mPendingTextChange.mStart.mRef)
   NS_IMPL_CYCLE_COLLECTION_UNLINK(mPendingTextChange.mEnd.mContainer)
@@ -104,7 +90,6 @@ NS_IMPL_CYCLE_COLLECTION_TRAVERSE_BEGIN(IMEContentObserver)
   NS_IMPL_CYCLE_COLLECTION_TRAVERSE(mRootEditableNodeOrTextControlElement)
   NS_IMPL_CYCLE_COLLECTION_TRAVERSE(mDocShell)
   NS_IMPL_CYCLE_COLLECTION_TRAVERSE(mEditorBase)
-  NS_IMPL_CYCLE_COLLECTION_TRAVERSE(mDocumentObserver)
   NS_IMPL_CYCLE_COLLECTION_TRAVERSE(mPendingTextChange.mStart.mContainer)
   NS_IMPL_CYCLE_COLLECTION_TRAVERSE(mPendingTextChange.mStart.mRef)
   NS_IMPL_CYCLE_COLLECTION_TRAVERSE(mPendingTextChange.mEnd.mContainer)
@@ -121,13 +106,6 @@ NS_INTERFACE_MAP_END
 
 NS_IMPL_CYCLE_COLLECTING_ADDREF(IMEContentObserver)
 NS_IMPL_CYCLE_COLLECTING_RELEASE(IMEContentObserver)
-
-IMEContentObserver::IMEContentObserver() {
-#ifdef DEBUG
-  // TODO: Make this test as GTest.
-  mTextChangeData.Test();
-#endif
-}
 
 void IMEContentObserver::Init(nsIWidget& aWidget, nsPresContext& aPresContext,
                               Element* aElement, EditorBase& aEditorBase) {
@@ -176,7 +154,7 @@ void IMEContentObserver::Init(nsIWidget& aWidget, nsPresContext& aPresContext,
   // changes in new root editable node.
   ObserveEditableNode();
 
-  if (!NeedsToNotifyIMEOfSomething()) {
+  if (!HasPendingNotifications()) {
     return;
   }
 
@@ -185,7 +163,11 @@ void IMEContentObserver::Init(nsIWidget& aWidget, nsPresContext& aPresContext,
   FlushMergeableNotifications();
 }
 
-void IMEContentObserver::OnIMEReceivedFocus() {
+void IMEContentObserver::OnIMEReceivedFocus(
+    const IMENotificationSender& aSender) {
+  MOZ_ASSERT(mQueuedSender);
+  MOZ_ASSERT(mQueuedSender == &aSender);
+
   // While Init() notifies IME of focus, pending layout may be flushed
   // because the notification may cause querying content.  Then, recursive
   // call of Init() with the latest content may occur.  In such case, we
@@ -211,14 +193,6 @@ void IMEContentObserver::OnIMEReceivedFocus() {
 
   // Start to observe which is needed by IME when IME actually has focus.
   ObserveEditableNode();
-
-  if (!NeedsToNotifyIMEOfSomething()) {
-    return;
-  }
-
-  // Some change events may wait to notify IME because this was being
-  // initialized.  It is the time to flush them.
-  FlushMergeableNotifications();
 }
 
 dom::Selection* IMEContentObserver::GetSelection() const {
@@ -243,8 +217,9 @@ dom::Selection* IMEContentObserver::GetSelection() const {
 bool IMEContentObserver::InitWithEditor(nsPresContext& aPresContext,
                                         Element* aElement,
                                         EditorBase& aEditorBase) {
+  mIsTextControl = aEditorBase.IsTextEditor();
   mRootEditableNodeOrTextControlElement =
-      aEditorBase.IsTextEditor()
+      mIsTextControl
           ? aEditorBase.GetExposedRoot()
           : IMEContentObserver::GetMostDistantInclusiveEditableAncestorNode(
                 aPresContext, aElement);
@@ -261,8 +236,6 @@ bool IMEContentObserver::InitWithEditor(nsPresContext& aPresContext,
 
   mEditorBase = &aEditorBase;
 
-  RefPtr<PresShell> presShell = aPresContext.GetPresShell();
-
   if (EditContext* editContext = aEditorBase.ComputeEditContext()) {
     mIsForEditContext = true;
     // If there's an active EditContext, set mRootElement from it directly,
@@ -272,12 +245,8 @@ bool IMEContentObserver::InitWithEditor(nsPresContext& aPresContext,
     MOZ_ASSERT(mRootElement,
                "Active EditContext should always have an associated element.");
   } else {
-    RefPtr selection = GetSelection();
-    if (NS_WARN_IF(!selection)) {
-      return false;
-    }
-
-    mRootElement = ComputeRootElement(presShell);
+    mIsForEditContext = false;
+    mRootElement = ComputeRootElement(aPresContext.GetPresShell());
     // If we're in the design mode, but there are no contents, this document
     // is not editable. However, this is not illegal. Don't warn.
     if (!mRootElement && IsForDesignMode()) {
@@ -289,22 +258,10 @@ bool IMEContentObserver::InitWithEditor(nsPresContext& aPresContext,
     }
   }
 
-  if (mEditorBase->IsTextEditor()) {
-    MOZ_ASSERT(mRootElement);
-    MOZ_ASSERT(mRootElement->GetFirstChild());
-    if (auto* text = Text::FromNodeOrNull(
-            mRootElement ? mRootElement->GetFirstChild() : nullptr)) {
-      mTextControlValueLength = ContentEventHandler::GetNativeTextLength(*text);
-    }
-    mIsTextControl = true;
-  }
-
   mDocShell = aPresContext.GetDocShell();
   if (NS_WARN_IF(!mDocShell)) {
     return false;
   }
-
-  mDocumentObserver = new DocumentObserver(*this);
 
   return true;
 }
@@ -319,14 +276,13 @@ Element* IMEContentObserver::ComputeRootElement(PresShell* aPresShell) const {
     return nullptr;
   }
 
-  if (mEditorBase->IsTextEditor()) {
+  if (mIsTextControl) {
     return mEditorBase->GetRoot();  // The anonymous <div>
   }
 
   // If there is a selection range, we should compute our root element from the
   // first range.
   if (const dom::Range* selRange = selection->GetRangeAt(0)) {
-    MOZ_ASSERT(!mIsTextControl);
     if (NS_WARN_IF(!selRange->GetStartContainer())) {
       return nullptr;
     }
@@ -367,12 +323,6 @@ void IMEContentObserver::Clear() {
   mRootEditableNodeOrTextControlElement = nullptr;
   mRootElement = nullptr;
   mDocShell = nullptr;
-  // Should be safe to clear mDocumentObserver here even though it grabs
-  // this instance in most cases because this is called by Init() or Destroy().
-  // The callers of Init() grab this instance with local RefPtr.
-  // The caller of Destroy() also grabs this instance with local RefPtr.
-  // So, this won't cause refcount of this instance become 0.
-  mDocumentObserver = nullptr;
 }
 
 void IMEContentObserver::ObserveEditableNode() {
@@ -405,13 +355,6 @@ void IMEContentObserver::ObserveEditableNode() {
   // or text input.
   if (!mIsForEditContext) {
     mRootElement->AddMutationObserver(this);
-    // If it's in a document (should be so), we can use document observer to
-    // reduce redundant computation of text change offsets.
-    Document* doc = mRootElement->GetComposedDoc();
-    if (doc) {
-      RefPtr<DocumentObserver> documentObserver = mDocumentObserver;
-      documentObserver->Observe(doc);
-    }
   }
 
   if (mDocShell) {
@@ -450,6 +393,9 @@ void IMEContentObserver::NotifyIMEOfBlur() {
   // Anyway, as far as we know, IME doesn't try to query content when it loses
   // focus.  So, this may not cause any problem.
   mIMEHasFocus = false;
+  // Before sending blur notifications, we should clear the pending
+  // notifications because they should not be sent after the blur notification.
+  ClearPendingNotifications();
   IMEStateManager::NotifyIME(IMENotification(NOTIFY_IME_OF_BLUR), widget);
 
   MOZ_LOG(sIMECOLog, LogLevel::Debug,
@@ -495,11 +441,6 @@ void IMEContentObserver::UnregisterObservers() {
 
   if (mRootElement) {
     mRootElement->RemoveMutationObserver(this);
-  }
-
-  if (mDocumentObserver) {
-    RefPtr<DocumentObserver> documentObserver = mDocumentObserver;
-    documentObserver->StopObserving();
   }
 
   if (mDocShell) {
@@ -554,21 +495,10 @@ bool IMEContentObserver::IsObserving(const nsPresContext& aPresContext,
   if (GetState() != eState_Observing) {
     return false;
   }
-  // If aElement is not a text control, aElement is an editing host or entire
-  // the document is editable in the design mode.  Therefore, return false if
-  // we're observing an anonymous subtree of a text control.
-  const auto* const textControlElement =
-      TextControlElement::FromNodeOrNull(aElement);
-  if (!textControlElement ||
-      !textControlElement->IsSingleLineTextControlOrTextArea()) {
-    if (mIsTextControl) {
-      return false;
-    }
-  }
-  // If aElement is a text control, return true if we're observing the anonymous
-  // subtree of aElement.  Therefore, return false if we're observing with
-  // HTMLEditor.
-  else if (!mIsTextControl) {
+  const auto* const textControl = TextControlElement::FromNodeOrNull(aElement);
+  const bool isTextControl =
+      textControl && textControl->IsSingleLineTextControlOrTextArea();
+  if (isTextControl != mIsTextControl) {
     return false;
   }
   const bool hasEditContext =
@@ -660,12 +590,9 @@ bool IMEContentObserver::IsObservingElement(const nsPresContext& aPresContext,
   if (GetPresContext() != &aPresContext) {
     return false;
   }
-  // If this is initialized with a TextEditor,
-  // mRootEditableNodeOrTextControlElement is a text control element. Therefore,
-  // aElement should be aElement.
   if (mIsTextControl) {
-    return !aElement->IsInDesignMode() &&
-           aElement == mRootEditableNodeOrTextControlElement;
+    return aElement && aElement == mRootEditableNodeOrTextControlElement &&
+           !aElement->IsInDesignMode();
   }
   if (!mRootEditableNodeOrTextControlElement || !mRootElement) [[unlikely]] {
     return false;
@@ -724,16 +651,13 @@ nsINode* IMEContentObserver::GetMostDistantInclusiveEditableAncestorNode(
              : nullptr;
 }
 
+TextComposition* IMEContentObserver::GetTextComposition() const {
+  return mWidget ? IMEStateManager::GetTextCompositionFor(mWidget) : nullptr;
+}
+
 bool IMEContentObserver::IsEditorHandlingEventForComposition() const {
-  if (!mWidget) {
-    return false;
-  }
-  RefPtr<TextComposition> composition =
-      IMEStateManager::GetTextCompositionFor(mWidget);
-  if (!composition) {
-    return false;
-  }
-  return composition->EditorIsHandlingLatestChange();
+  const TextComposition* const composition = GetTextComposition();
+  return composition && composition->EditorIsHandlingLatestChange();
 }
 
 bool IMEContentObserver::IsPreparingTextEditor() const {
@@ -759,6 +683,16 @@ bool IMEContentObserver::IsEditorComposing() const {
     return false;
   }
   return mEditorBase->IsIMEComposing();
+}
+
+auto IMEContentObserver::ClassifyTextChange(bool aCausedByComposition) const
+    -> TextChangeData::CompositionState::Change {
+  using Change = TextChangeData::CompositionState::Change;
+  if (aCausedByComposition) {
+    return Change::CausedByComposition;
+  }
+  return IsEditorComposing() ? Change::DuringComposition
+                             : Change::WithoutComposition;
 }
 
 nsresult IMEContentObserver::GetSelectionAndRoot(Selection** aSelection,
@@ -797,35 +731,35 @@ void IMEContentObserver::OnSelectionChange(Selection& aSelection) {
 }
 
 void IMEContentObserver::ScrollPositionChanged() {
-  if (!NeedsPositionChangeNotification()) {
+  if (!NeedsLayoutChangeNotification()) {
     return;
   }
 
   // This may occur continuously. So, let's wait for some things to query the
   // result because it'll require to flush the layout and compute the character
   // rects with the expensive paths.
-  MaybeNotifyIMEOfPositionChange(Immediately::No);
+  MaybeNotifyIMEOfLayoutChange(Immediately::No);
 }
 
 NS_IMETHODIMP
 IMEContentObserver::Reflow(DOMHighResTimeStamp aStart,
                            DOMHighResTimeStamp aEnd) {
-  if (!NeedsPositionChangeNotification()) {
+  if (!NeedsLayoutChangeNotification()) {
     return NS_OK;
   }
 
-  MaybeNotifyIMEOfPositionChange(Immediately::Yes);
+  MaybeNotifyIMEOfLayoutChange(Immediately::Yes);
   return NS_OK;
 }
 
 NS_IMETHODIMP
 IMEContentObserver::ReflowInterruptible(DOMHighResTimeStamp aStart,
                                         DOMHighResTimeStamp aEnd) {
-  if (!NeedsPositionChangeNotification()) {
+  if (!NeedsLayoutChangeNotification()) {
     return NS_OK;
   }
 
-  MaybeNotifyIMEOfPositionChange(Immediately::Yes);
+  MaybeNotifyIMEOfLayoutChange(Immediately::Yes);
   return NS_OK;
 }
 
@@ -880,10 +814,10 @@ nsresult IMEContentObserver::HandleQueryContentEvent(
   // after calling MakeOffsetAbsolute() here.
   if (aEvent->mInput.mRelativeToInsertionPoint &&
       aEvent->mInput.IsValidEventMessage(aEvent->mMessage)) {
-    RefPtr<TextComposition> composition =
-        IMEStateManager::GetTextCompositionFor(aEvent->mWidget);
-    if (composition) {
-      uint32_t compositionStart = composition->NativeOffsetOfStartComposition();
+    if (const TextComposition* composition =
+            IMEStateManager::GetTextCompositionFor(aEvent->mWidget)) {
+      const uint32_t compositionStart =
+          composition->NativeOffsetOfStartComposition();
       if (NS_WARN_IF(!aEvent->mInput.MakeOffsetAbsolute(compositionStart))) {
         return NS_ERROR_FAILURE;
       }
@@ -1021,16 +955,11 @@ bool IMEContentObserver::OnMouseButtonEvent(nsPresContext& aPresContext,
   }
 
   IMENotification notification(NOTIFY_IME_OF_MOUSE_BUTTON_EVENT);
-  notification.mMouseButtonEventData.mEventMessage = aMouseEvent.mMessage;
-  notification.mMouseButtonEventData.mOffset =
-      queryCharAtPointEvent.mReply->StartOffset();
-  notification.mMouseButtonEventData.mCursorPos =
-      queryCharAtPointEvent.mRefPoint;
-  notification.mMouseButtonEventData.mCharRect =
-      queryCharAtPointEvent.mReply->mRect;
-  notification.mMouseButtonEventData.mButton = aMouseEvent.mButton;
-  notification.mMouseButtonEventData.mButtons = aMouseEvent.mButtons;
-  notification.mMouseButtonEventData.mModifiers = aMouseEvent.mModifiers;
+  notification.mMouseButtonEventData.emplace(
+      IMENotification::MouseButtonEventData{
+          aMouseEvent.mMessage, queryCharAtPointEvent.mReply->StartOffset(),
+          queryCharAtPointEvent.mRefPoint, queryCharAtPointEvent.mReply->mRect,
+          aMouseEvent.mButton, aMouseEvent.mButtons, aMouseEvent.mModifiers});
 
   nsresult rv = IMEStateManager::NotifyIME(notification, mWidget);
   if (NS_WARN_IF(NS_FAILED(rv))) {
@@ -1044,25 +973,6 @@ bool IMEContentObserver::OnMouseButtonEvent(nsPresContext& aPresContext,
   return consumed;
 }
 
-void IMEContentObserver::CharacterDataWillChange(
-    nsIContent* aContent, const CharacterDataChangeInfo& aInfo) {
-  if (!NeedsTextChangeNotification() || !aContent->IsText() ||
-      !nsContentUtils::IsInSameAnonymousTree(mRootElement, aContent)) {
-    // Ignore if it's a comment node, a node in a shadow tree or so, or some
-    // other invisible data node.
-    return;
-  }
-  MOZ_ASSERT(mPreCharacterDataChangeLength < 0,
-             "CharacterDataChanged() should've reset "
-             "mPreCharacterDataChangeLength");
-
-  mPreCharacterDataChangeLength = ContentEventHandler::GetNativeTextLength(
-      *aContent->AsText(), aInfo.mChangeStart, aInfo.mChangeEnd);
-  MOZ_ASSERT(
-      mPreCharacterDataChangeLength >= aInfo.mChangeEnd - aInfo.mChangeStart,
-      "The computed length must be same as or larger than XP length");
-}
-
 void IMEContentObserver::CharacterDataChanged(
     nsIContent* aContent, const CharacterDataChangeInfo& aInfo) {
   if (!aContent->IsText() ||
@@ -1072,35 +982,22 @@ void IMEContentObserver::CharacterDataChanged(
     return;
   }
 
-  // Let TextComposition have a change to update composition string range in
-  // the text node if the change is caused by the web apps.
-  if (mWidget && !IsEditorHandlingEventForComposition()) {
-    if (RefPtr<TextComposition> composition =
-            IMEStateManager::GetTextCompositionFor(mWidget)) {
-      composition->OnCharacterDataChanged(*aContent->AsText(), aInfo);
+  Text& text = *aContent->AsText();
+  bool causedByComposition = false;
+  if (TextComposition* composition = GetTextComposition()) {
+    causedByComposition = composition->EditorIsHandlingLatestChange();
+    if (!causedByComposition) {
+      composition->OnCharacterDataChanged(text, aInfo);
     }
   }
-
-  const Text& text = *aContent->AsText();
   mPendingTextChange.CharacterDataChanged(text, aInfo);
 
   if (!NeedsTextChangeNotification()) {
     return;
   }
 
-  const int64_t removedLength = mPreCharacterDataChangeLength;
-  mPreCharacterDataChangeLength = -1;
-
-  MOZ_ASSERT(removedLength >= 0,
-             "mPreCharacterDataChangeLength should've been set by "
-             "CharacterDataWillChange()");
-  if (NS_WARN_IF(removedLength < 0)) {
-    return;
-  }
-
-  const uint32_t replacedEnd = aInfo.mChangeStart + aInfo.mReplaceLength;
-  const uint32_t addedLength = ContentEventHandler::GetNativeTextLength(
-      text, aInfo.mChangeStart, replacedEnd);
+  const uint32_t removedLength = aInfo.LengthOfRemovedText();
+  const uint32_t addedLength = aInfo.mReplaceLength;
   if (!removedLength && !addedLength) {
     return;
   }
@@ -1108,17 +1005,20 @@ void IMEContentObserver::CharacterDataChanged(
   AddPendingTextChange(
       RawRangeBoundary(aContent, aInfo.mChangeStart,
                        RangeBoundarySetBy::Offset),
-      RawRangeBoundary(aContent, replacedEnd, RangeBoundarySetBy::Offset),
-      static_cast<int64_t>(addedLength) - removedLength, DOMChanged::Yes);
+      RawRangeBoundary(aContent, aInfo.mChangeStart + addedLength,
+                       RangeBoundarySetBy::Offset),
+      static_cast<int64_t>(addedLength) - removedLength, DOMChanged::Yes,
+      causedByComposition);
 }
 
 void IMEContentObserver::EditContextTextChanged(uint32_t aRangeStart,
                                                 uint32_t aRangeEnd,
                                                 const nsAString& aText) {
-  TextChangeData data(aRangeStart, aRangeEnd, aRangeStart + aText.Length(),
-                      IsEditorHandlingEventForComposition(),
-                      IsEditorComposing());
-  MaybeNotifyIMEOfTextChange(data);
+  MOZ_ASSERT_IF(mEditorBase, mEditorBase->IsHTMLEditor());
+  mTextChangeData +=
+      TextChangeData(aRangeStart, aRangeEnd, aRangeStart + aText.Length(),
+                     ClassifyTextChange(IsEditorHandlingEventForComposition()));
+  MaybeNotifyIMEOfTextChange();
 }
 
 void IMEContentObserver::EditContextSelectionChanged() {
@@ -1130,105 +1030,60 @@ void IMEContentObserver::EditContextSelectionChanged() {
 }
 
 void IMEContentObserver::EditContextPositionChanged() {
-  MaybeNotifyIMEOfPositionChange(Immediately::No);
-}
-
-void IMEContentObserver::ContentAdded(nsINode* aContainer,
-                                      nsIContent* aFirstContent,
-                                      nsIContent* aLastContent) {
-  if (!NeedsTextChangeNotification() ||
-      !nsContentUtils::IsInSameAnonymousTree(mRootElement, aFirstContent)) {
-    return;
-  }
-
-  // We can skip everything when a padding <br> element is added since its text
-  // length is 0.
-  if (aFirstContent == aLastContent) {
-    if (const auto* brElement = HTMLBRElement::FromNode(aFirstContent)) {
-      if (MOZ_LIKELY(!brElement->HasChildNodes()) &&
-          (brElement->IsPaddingForEmptyEditor() ||
-           brElement->IsPaddingForEmptyLastLine())) {
-        return;
-      }
-    }
-  }
-
-  MOZ_ASSERT_IF(aFirstContent, aFirstContent->GetParentNode() == aContainer);
-  MOZ_ASSERT_IF(aLastContent, aLastContent->GetParentNode() == aContainer);
-
-  const Result<uint32_t, nsresult> lengthOrError =
-      aFirstContent == aLastContent
-          ? ComputeTextLengthOfContent(*aFirstContent, mRootElement)
-          : ContentEventHandler::GetFlatTextLengthInRange(
-                RawNodePosition::Before(*aFirstContent),
-                RawNodePosition::After(*aLastContent), mRootElement);
-  if (NS_WARN_IF(lengthOrError.isErr()) || !lengthOrError.inspect()) {
-    return;
-  }
-
-  AddPendingTextChange(
-      RawRangeBoundary(aContainer, aFirstContent->GetPreviousSibling()),
-      RawRangeBoundary(aContainer, aLastContent), lengthOrError.inspect(),
-      DOMChanged::Yes);
+  MaybeNotifyIMEOfLayoutChange(Immediately::No);
 }
 
 void IMEContentObserver::ContentAppended(nsIContent* aFirstNewContent,
                                          const ContentAppendInfo&) {
-  nsIContent* parent = aFirstNewContent->GetParent();
-  MOZ_ASSERT(parent);
-  ContentAdded(parent, aFirstNewContent, parent->GetLastChild());
+  RecordContentChange(*aFirstNewContent, ContentChange::Append);
 }
 
 void IMEContentObserver::ContentInserted(nsIContent* aChild,
                                          const ContentInsertInfo&) {
-  MOZ_ASSERT(aChild);
-  ContentAdded(aChild->GetParentNode(), aChild, aChild);
+  RecordContentChange(*aChild, ContentChange::Insert);
 }
 
 void IMEContentObserver::ContentWillBeRemoved(nsIContent* aChild,
                                               const ContentRemoveInfo&) {
-  // mPendingTextChange may refer to aChild or its descendants, e.g., when
-  // aChild has been inserted or the text in it has been changed since the last
-  // flush. The early returns below do not notify IME of the removal, e.g., when
-  // aChild is a padding <br> element or its text length is 0.  However, even in
-  // such cases, mPendingTextChange needs to be updated to keep its boundaries
-  // in the DOM.
-  if (mRootElement) {
-    mPendingTextChange.ContentWillBeRemoved(*aChild, *mRootElement);
-  }
+  RecordContentChange(*aChild, ContentChange::Remove);
+}
 
+void IMEContentObserver::RecordContentChange(nsIContent& aFirst,
+                                             ContentChange aChange) {
+  // Even a zero-length removal can detach a pending boundary.
+  if (aChange == ContentChange::Remove && mRootElement) {
+    mPendingTextChange.ContentWillBeRemoved(aFirst, *mRootElement);
+  }
   if (!NeedsTextChangeNotification() ||
-      !nsContentUtils::IsInSameAnonymousTree(mRootElement, aChild)) {
+      !nsContentUtils::IsInSameAnonymousTree(mRootElement, &aFirst)) {
     return;
   }
 
-  // We can skip everything when padding <br> element is removed since its text
-  // length is 0.
-  if (const auto* brElement = HTMLBRElement::FromNode(aChild)) {
-    if (MOZ_LIKELY(!brElement->HasChildNodes()) &&
-        (brElement->IsPaddingForEmptyEditor() ||
-         brElement->IsPaddingForEmptyLastLine())) {
-      return;
-    }
-  }
-
-  const Result<uint32_t, nsresult> lengthOrError =
-      ComputeTextLengthOfContent(*aChild, mRootElement);
-  if (NS_WARN_IF(lengthOrError.isErr()) || !lengthOrError.inspect()) {
+  nsINode* const parent = aFirst.GetParentNode();
+  nsIContent* const last =
+      aChange == ContentChange::Append ? parent->GetLastChild() : &aFirst;
+  MOZ_ASSERT(last);
+  const uint32_t length = ContentEventHandler::GetFlatTextLengthOfSiblings(
+      aFirst, *last, mRootElement);
+  if (!length) {
     return;
   }
 
-  // The point is still valid after removing aChild.
-  const RawRangeBoundary point(aChild->GetParentNode(),
-                               aChild->GetPreviousSibling());
-  AddPendingTextChange(point, point,
-                       -static_cast<int64_t>(lengthOrError.inspect()),
-                       DOMChanged::No);
+  const RawRangeBoundary start(parent, aFirst.GetPreviousSibling());
+  const bool causedByComposition = IsEditorHandlingEventForComposition();
+  if (aChange == ContentChange::Remove) {
+    AddPendingTextChange(start, start, -static_cast<int64_t>(length),
+                         DOMChanged::No, causedByComposition);
+  } else {
+    AddPendingTextChange(start, RawRangeBoundary(parent, last), length,
+                         DOMChanged::Yes, causedByComposition);
+  }
 }
 
 void IMEContentObserver::AddPendingTextChange(
     const RawRangeBoundary& aStart, const RawRangeBoundary& aEnd,
-    int64_t aDifference, [[maybe_unused]] DOMChanged aDOMChanged) {
+    int64_t aDifference, [[maybe_unused]] DOMChanged aDOMChanged,
+    bool aCausedByComposition) {
   MOZ_ASSERT(mRootElement);
   MOZ_ASSERT(aStart.IsSet());
   MOZ_ASSERT(aEnd.IsSet());
@@ -1280,8 +1135,8 @@ void IMEContentObserver::AddPendingTextChange(
     }
   }
   mPendingTextChange.mDifference += aDifference;
-  mPendingTextChange.MergeCompositionState(
-      IsEditorHandlingEventForComposition(), IsEditorComposing());
+  mPendingTextChange.mComposition.MergeWith(
+      ClassifyTextChange(aCausedByComposition));
 
   MOZ_LOG_FMT(sCacheLog, LogLevel::Debug,
               "{} AddPendingTextChange(aStart={}, aEnd={}, aDifference={}), "
@@ -1291,8 +1146,7 @@ void IMEContentObserver::AddPendingTextChange(
               ToString(mPendingTextChange.mEnd.AsRaw()),
               mPendingTextChange.mDifference);
 
-  PostTextChangeNotification();
-  FlushMergeableNotifications();
+  MaybeNotifyIMEOfTextChange();
 }
 
 void IMEContentObserver::FlushPendingTextChange() {
@@ -1300,15 +1154,14 @@ void IMEContentObserver::FlushPendingTextChange() {
     return;
   }
 
-  PendingTextChange pendingTextChange = mPendingTextChange;
-  mPendingTextChange.Clear();
+  PendingTextChange pendingTextChange = std::exchange(mPendingTextChange, {});
 
   if (NS_WARN_IF(!mRootElement)) {
     return;
   }
 
-  if (NS_WARN_IF(!pendingTextChange.mStart.IsValidIn(*mRootElement)) ||
-      NS_WARN_IF(!pendingTextChange.mEnd.IsValidIn(*mRootElement))) {
+  if (NS_WARN_IF(!pendingTextChange.ExtendToContainNonContainerDescendants(
+          *mRootElement))) {
     MOZ_LOG_FMT(sIMECOLog, LogLevel::Warning,
                 "{}   FlushPendingTextChange(), Warning, notifying IME of a "
                 "change of all content due to the pending text change having "
@@ -1316,7 +1169,6 @@ void IMEContentObserver::FlushPendingTextChange() {
                 static_cast<void*>(this));
     pendingTextChange.SetToAllContentOf(*mRootElement);
   }
-  pendingTextChange.MoveOutOfNonContainerElements(*mRootElement);
 
   Result<std::pair<uint32_t, uint32_t>, nsresult> startOffsetAndLengthOrError =
       pendingTextChange.ComputeStartOffsetAndLength(*mRootElement);
@@ -1371,6 +1223,8 @@ void IMEContentObserver::FlushPendingTextChange() {
                "The end offset should be same as the offset computed from the "
                "start of the root");
     MOZ_ASSERT(removedEndOffset >= startOffset);
+    MOZ_ASSERT(removedEndOffset <=
+               *pendingTextChange.mFlatTextLengthBeforeChange);
   }
 #endif  // #ifdef DEBUG
 
@@ -1384,15 +1238,11 @@ void IMEContentObserver::FlushPendingTextChange() {
   }
 
   TextChangeData data(startOffset, static_cast<uint32_t>(removedEndOffset),
-                      static_cast<uint32_t>(addedEndOffset), false, false);
-  data.mCausedOnlyByComposition = pendingTextChange.mCausedOnlyByComposition;
-  data.mIncludingChangesDuringComposition =
-      pendingTextChange.mIncludingChangesDuringComposition;
-  data.mIncludingChangesWithoutComposition =
-      pendingTextChange.mIncludingChangesWithoutComposition;
+                      static_cast<uint32_t>(addedEndOffset),
+                      pendingTextChange.mComposition);
   MOZ_LOG_FMT(sCacheLog, LogLevel::Info, "{} FlushPendingTextChange(), data={}",
-              static_cast<void*>(this), ToString(data));
-  MergeTextChangeData(data);
+              static_cast<void*>(this), data);
+  mTextChangeData += data;
 }
 
 MOZ_CAN_RUN_SCRIPT_BOUNDARY void IMEContentObserver::ParentChainChanged(
@@ -1416,14 +1266,6 @@ MOZ_CAN_RUN_SCRIPT_BOUNDARY void IMEContentObserver::ParentChainChanged(
   IMEStateManager::OnParentChainChangedOfObservingElement(observer, *aContent);
 }
 
-void IMEContentObserver::BeginDocumentUpdate() {
-  MOZ_LOG(sIMECOLog, LogLevel::Debug, ("0x%p BeginDocumentUpdate()", this));
-}
-
-void IMEContentObserver::EndDocumentUpdate() {
-  MOZ_LOG(sIMECOLog, LogLevel::Debug, ("0x%p EndDocumentUpdate()", this));
-}
-
 void IMEContentObserver::SuppressNotifyingIME() {
   mSuppressNotifications++;
 
@@ -1442,17 +1284,7 @@ void IMEContentObserver::UnsuppressNotifyingIME() {
   FlushMergeableNotifications();
 }
 
-void IMEContentObserver::OnEditActionHandled() {
-  MOZ_LOG(sIMECOLog, LogLevel::Debug, ("0x%p OnEditActionHandled()", this));
-  FlushMergeableNotifications();
-}
-
-void IMEContentObserver::BeforeEditAction() {
-  MOZ_LOG(sIMECOLog, LogLevel::Debug, ("0x%p BeforeEditAction()", this));
-}
-
-void IMEContentObserver::CancelEditAction() {
-  MOZ_LOG(sIMECOLog, LogLevel::Debug, ("0x%p CancelEditAction()", this));
+void IMEContentObserver::OnEditActionFinished() {
   FlushMergeableNotifications();
 }
 
@@ -1460,17 +1292,12 @@ bool IMEContentObserver::EditorIsHandlingEditSubAction() const {
   return mEditorBase && mEditorBase->IsInEditSubAction();
 }
 
-void IMEContentObserver::PostFocusSetNotification() {
-  MOZ_LOG(sIMECOLog, LogLevel::Debug,
-          ("0x%p PostFocusSetNotification()", this));
-
-  mNeedsToNotifyIMEOfFocusSet = true;
-}
-
-void IMEContentObserver::PostTextChangeNotification() {
-  MOZ_LOG(sIMECOLog, LogLevel::Debug,
-          ("0x%p PostTextChangeNotification(mTextChangeData=%s)", this,
-           ToString(mTextChangeData).c_str()));
+void IMEContentObserver::MaybeNotifyIMEOfTextChange() {
+  MOZ_LOG_FMT(sIMECOLog, LogLevel::Debug,
+              "{} MaybeNotifyIMEOfTextChange(mTextChangeData={}, "
+              "mPendingTextChange.HasChange()={})",
+              static_cast<void*>(this), mTextChangeData,
+              mPendingTextChange.HasChange());
 
   MOZ_ASSERT(mTextChangeData.IsValid() || mPendingTextChange.HasChange(),
              "mTextChangeData or mPendingTextChange must have text change");
@@ -1485,54 +1312,21 @@ void IMEContentObserver::PostTextChangeNotification() {
   // too.  eQuerySelectedText event may be dispatched at sending a text change
   // notification.
   mNeedsToNotifyIMEOfSelectionChange = true;
-}
-
-void IMEContentObserver::PostSelectionChangeNotification() {
-  MOZ_LOG(sIMECOLog, LogLevel::Debug,
-          ("0x%p PostSelectionChangeNotification(), mSelectionData={ "
-           "mCausedByComposition=%s, mCausedBySelectionEvent=%s }",
-           this, ToChar(mSelectionData.mCausedByComposition),
-           ToChar(mSelectionData.mCausedBySelectionEvent)));
-
-  mNeedsToNotifyIMEOfSelectionChange = true;
+  FlushMergeableNotifications();
 }
 
 void IMEContentObserver::MaybeNotifyIMEOfFocusSet() {
   MOZ_LOG(sIMECOLog, LogLevel::Debug,
           ("0x%p MaybeNotifyIMEOfFocusSet()", this));
 
-  PostFocusSetNotification();
+  mNeedsToNotifyIMEOfFocusSet = true;
   FlushMergeableNotifications();
-}
-
-void IMEContentObserver::MaybeNotifyIMEOfTextChange(
-    const TextChangeDataBase& aTextChangeData) {
-  MOZ_LOG(sIMECOLog, LogLevel::Debug,
-          ("0x%p MaybeNotifyIMEOfTextChange(aTextChangeData=%s)", this,
-           ToString(aTextChangeData).c_str()));
-
-  MergeTextChangeData(aTextChangeData);
-  PostTextChangeNotification();
-  FlushMergeableNotifications();
-}
-
-void IMEContentObserver::MergeTextChangeData(
-    const TextChangeDataBase& aTextChangeData) {
-  if (mEditorBase && mEditorBase->IsTextEditor()) {
-    MOZ_DIAGNOSTIC_ASSERT(static_cast<int64_t>(mTextControlValueLength) +
-                              aTextChangeData.Difference() >=
-                          0);
-    mTextControlValueLength += aTextChangeData.Difference();
-  }
-  mTextChangeData += aTextChangeData;
 }
 
 void IMEContentObserver::CancelNotifyingIMEOfTextChange() {
   MOZ_LOG(sIMECOLog, LogLevel::Debug,
           ("0x%p CancelNotifyingIMEOfTextChange()", this));
-  mTextChangeData.Clear();
-  mPendingTextChange.Clear();
-  mNeedsToNotifyIMEOfTextChange = false;
+  ClearNotifyingIMEOfTextChange();
 }
 
 void IMEContentObserver::MaybeNotifyIMEOfSelectionChange(
@@ -1541,40 +1335,43 @@ void IMEContentObserver::MaybeNotifyIMEOfSelectionChange(
   MOZ_LOG_FMT(sIMECOLog, LogLevel::Info,
               "{} MaybeNotifyIMEOfSelectionChange(aCausedByComposition={}, "
               "aCausedBySelectionEvent={}, aOccurredDuringComposition={})",
-              static_cast<void*>(this), TrueOrFalse(aCausedByComposition),
-              TrueOrFalse(aCausedBySelectionEvent),
-              TrueOrFalse(aOccurredDuringComposition));
+              static_cast<void*>(this), ToChar(aCausedByComposition),
+              ToChar(aCausedBySelectionEvent),
+              ToChar(aOccurredDuringComposition));
 
   mSelectionData.AssignReason(aCausedByComposition, aCausedBySelectionEvent,
                               aOccurredDuringComposition);
-  PostSelectionChangeNotification();
+  mNeedsToNotifyIMEOfSelectionChange = true;
   FlushMergeableNotifications();
 }
 
-void IMEContentObserver::MaybeNotifyIMEOfPositionChange(
+void IMEContentObserver::MaybeNotifyIMEOfLayoutChange(
     Immediately aImmediately) {
   MOZ_LOG(sIMECOLog, LogLevel::Verbose,
-          ("0x%p MaybeNotifyIMEOfPositionChange()", this));
-  // If reflow is caused by ContentEventHandler during PositionChangeEvent
-  // sending NOTIFY_IME_OF_POSITION_CHANGE, we don't need to notify IME of it
-  // again since ContentEventHandler returns the result including this reflow's
-  // result.
-  if (mIsHandlingQueryContentEvent &&
-      mSendingNotification == NOTIFY_IME_OF_POSITION_CHANGE) {
-    MOZ_LOG(sIMECOLog, LogLevel::Verbose,
-            ("0x%p   MaybeNotifyIMEOfPositionChange(), ignored since caused by "
-             "ContentEventHandler during sending NOTIFY_IME_OF_POSITION_CHANGE",
-             this));
-    return;
+          ("0x%p MaybeNotifyIMEOfLayoutChange(aImmediately=%s)", this,
+           YesOrNo(static_cast<bool>(aImmediately))));
+
+  // If we need to send the notification immediately, we should do it in the
+  // next tick.
+  if (aImmediately == Immediately::Yes) {
+    mTicksUntilNotifyIMEOfLayoutChange = 1u;
+  } else if (!mTicksUntilNotifyIMEOfLayoutChange) {
+    // Otherwise, we should send the notification after some ticks. To avoid
+    // delaying IME UI updates too much, apply the delay only when there is no
+    // pending position change notification.
+    mTicksUntilNotifyIMEOfLayoutChange = static_cast<
+        uint8_t>(std::min<uint32_t>(
+        StaticPrefs::
+            intl_ime_content_observer_notifications_position_change_ticks_after_scrolling(),
+        UINT8_MAX));
   }
-  PostPositionChangeNotification(aImmediately);
   FlushMergeableNotifications();
 }
 
-void IMEContentObserver::CancelNotifyingIMEOfPositionChange() {
+void IMEContentObserver::CancelNotifyingIMEOfLayoutChange() {
   MOZ_LOG(sIMECOLog, LogLevel::Debug,
-          ("0x%p CancelNotifyIMEOfPositionChange()", this));
-  mTicksUntilNotifyIMEOfPositionChange = 0;
+          ("0x%p CancelNotifyIMEOfLayoutChange()", this));
+  ClearNotifyingIMEOfLayoutChange();
 }
 
 void IMEContentObserver::MaybeNotifyCompositionEventHandled(
@@ -1583,13 +1380,11 @@ void IMEContentObserver::MaybeNotifyCompositionEventHandled(
               "{} MaybeNotifyCompositionEventHandled(aEventMessage={})",
               static_cast<void*>(this), ToChar(aEventMessage));
 
-  PostCompositionEventHandledNotification();
+  mNeedsToNotifyIMEOfCompositionEventHandled = true;
   FlushMergeableNotifications();
 }
 
-bool IMEContentObserver::UpdateSelectionCache(bool aRequireFlush /* = true */) {
-  MOZ_ASSERT(IsSafeToNotifyIME());
-
+bool IMEContentObserver::UpdateSelectionCache() {
   mSelectionData.ClearSelectionData();
 
   // XXX Cannot we cache some information for reducing the cost to compute
@@ -1597,7 +1392,7 @@ bool IMEContentObserver::UpdateSelectionCache(bool aRequireFlush /* = true */) {
   WidgetQueryContentEvent querySelectedTextEvent(true, eQuerySelectedText,
                                                  mWidget);
   QueryContentOptions options;
-  options.mNeedsToFlushLayout = aRequireFlush;
+  options.mNeedsToFlushLayout = false;
   querySelectedTextEvent.InitForQuerySelectedText(SelectionType::eNormal,
                                                   options);
   ContentEventHandler handler(GetPresContext());
@@ -1614,58 +1409,11 @@ bool IMEContentObserver::UpdateSelectionCache(bool aRequireFlush /* = true */) {
   // WARNING: Don't set the reason of selection change here because it should be
   //          set the reason at sending the notification.
 
-  MOZ_LOG(sIMECOLog, LogLevel::Debug,
-          ("0x%p UpdateSelectionCache(), mSelectionData=%s", this,
-           ToString(mSelectionData).c_str()));
+  MOZ_LOG_FMT(sIMECOLog, LogLevel::Debug,
+              "{} UpdateSelectionCache(), mSelectionData={}",
+              static_cast<void*>(this), mSelectionData);
 
   return true;
-}
-
-void IMEContentObserver::PostPositionChangeNotification(
-    Immediately aImmediately) {
-  MOZ_LOG(sIMECOLog, LogLevel::Debug,
-          ("0x%p PostPositionChangeNotification(aImmediately=%s)", this,
-           YesOrNo(static_cast<bool>(aImmediately))));
-
-  // If we need to send the notification immediately, we should do it in the
-  // next tick.
-  if (aImmediately == Immediately::Yes) {
-    mTicksUntilNotifyIMEOfPositionChange = 1u;
-    return;
-  }
-
-  // Otherwise, we should send the notification after some ticks. To avoid
-  // delaying IME UI updates too much, apply the delay only when there is no
-  // pending position change notification.
-  if (!mTicksUntilNotifyIMEOfPositionChange) {
-    mTicksUntilNotifyIMEOfPositionChange = static_cast<
-        uint8_t>(std::min<uint32_t>(
-        StaticPrefs::
-            intl_ime_content_observer_notifications_position_change_ticks_after_scrolling(),
-        UINT8_MAX));
-  }
-}
-
-void IMEContentObserver::PostCompositionEventHandledNotification() {
-  MOZ_LOG(sIMECOLog, LogLevel::Debug,
-          ("0x%p PostCompositionEventHandledNotification()", this));
-
-  mNeedsToNotifyIMEOfCompositionEventHandled = true;
-}
-
-bool IMEContentObserver::IsReflowLocked() const {
-  nsPresContext* presContext = GetPresContext();
-  if (NS_WARN_IF(!presContext)) {
-    return false;
-  }
-  PresShell* presShell = presContext->GetPresShell();
-  if (NS_WARN_IF(!presShell)) {
-    return false;
-  }
-  // During reflow, we shouldn't notify IME because IME may query content
-  // synchronously.  Then, it causes ContentEventHandler will try to flush
-  // pending notifications during reflow.
-  return presShell->IsReflowLocked();
 }
 
 bool IMEContentObserver::IsSafeToNotifyIME() const {
@@ -1681,12 +1429,12 @@ bool IMEContentObserver::IsSafeToNotifyIME() const {
   // Don't notify IME of anything if it's not good time to do it.
   if (mSuppressNotifications) {
     MOZ_LOG(sIMECOLog, LogLevel::Debug,
-            ("0x%p   IsSafeToNotifyIME(), it's not safe because of no widget",
-             this));
+            ("0x%p   IsSafeToNotifyIME(), notifications are suppressed", this));
     return false;
   }
 
-  if (!mESM || NS_WARN_IF(!GetPresContext())) {
+  nsPresContext* const presContext = GetPresContext();
+  if (!mESM || NS_WARN_IF(!presContext)) {
     MOZ_LOG(sIMECOLog, LogLevel::Debug,
             ("0x%p   IsSafeToNotifyIME(), it's not safe because of no "
              "EventStateManager and/or PresContext",
@@ -1694,9 +1442,11 @@ bool IMEContentObserver::IsSafeToNotifyIME() const {
     return false;
   }
 
-  // If it's in reflow, we should wait to finish the reflow.
-  // FYI: This should be called again from Reflow() or ReflowInterruptible().
-  if (IsReflowLocked()) {
+  // IME can query content synchronously, causing ContentEventHandler to
+  // flush layout during reflow. Retry from Reflow() or ReflowInterruptible().
+  PresShell* const presShell = presContext->GetPresShell();
+  NS_WARNING_ASSERTION(presShell, "No pres shell to check for reflow");
+  if (presShell && presShell->IsReflowLocked()) {
     MOZ_LOG(
         sIMECOLog, LogLevel::Debug,
         ("0x%p   IsSafeToNotifyIME(), it's not safe because of reflow locked",
@@ -1716,26 +1466,36 @@ bool IMEContentObserver::IsSafeToNotifyIME() const {
   return true;
 }
 
-void IMEContentObserver::FlushMergeableNotifications() {
-  if (!IsSafeToNotifyIME()) {
-    // So, if this is already called, this should do nothing.
-    MOZ_LOG(sIMECOLog, LogLevel::Warning,
-            ("0x%p   FlushMergeableNotifications(), Warning, do nothing due to "
-             "unsafe to notify IME",
-             this));
-    return;
-  }
+void IMEContentObserver::SendNotification(
+    const IMENotification& aNotification) {
+  MOZ_RELEASE_ASSERT(mSendingNotification == NOTIFY_IME_OF_NOTHING);
+  MOZ_ASSERT(aNotification.HasNotification());
+  // Clearing changes after the widget callback could discard new ones.
+  MOZ_ASSERT(!HasPendingContentChangeNotification(),
+             "Content changes must be flushed or cleared before sending");
+  AutoRestore<IMEMessage> sending(mSendingNotification);
+  mSendingNotification = aNotification.mMessage;
+  IMEStateManager::NotifyIME(aNotification, mWidget);
+}
 
+void IMEContentObserver::FlushMergeableNotifications() {
   // Notifying something may cause nested call of this method.  For example,
   // when somebody notified one of the notifications may dispatch query content
   // event. Then, it causes flushing layout which may cause another layout
   // change notification.
 
   if (mQueuedSender) {
-    // So, if this is already called, this should do nothing.
     MOZ_LOG(sIMECOLog, LogLevel::Warning,
             ("0x%p   FlushMergeableNotifications(), Warning, do nothing due to "
              "already flushing pending notifications",
+             this));
+    return;
+  }
+
+  if (!IsSafeToNotifyIME()) {
+    MOZ_LOG(sIMECOLog, LogLevel::Warning,
+            ("0x%p   FlushMergeableNotifications(), Warning, do nothing due to "
+             "unsafe to notify IME",
              this));
     return;
   }
@@ -1745,21 +1505,17 @@ void IMEContentObserver::FlushMergeableNotifications() {
   if (mNeedsToNotifyIMEOfTextChange && !NeedsTextChangeNotification()) {
     CancelNotifyingIMEOfTextChange();
   }
-  if (mTicksUntilNotifyIMEOfPositionChange &&
-      !NeedsPositionChangeNotification()) {
-    CancelNotifyingIMEOfPositionChange();
+  if (mTicksUntilNotifyIMEOfLayoutChange && !NeedsLayoutChangeNotification()) {
+    CancelNotifyingIMEOfLayoutChange();
   }
 
-  if (!NeedsToNotifyIMEOfSomething()) {
+  if (!HasPendingNotifications()) {
     MOZ_LOG(sIMECOLog, LogLevel::Warning,
             ("0x%p   FlushMergeableNotifications(), Warning, due to no pending "
              "notifications",
              this));
     return;
   }
-
-  // NOTE: Reset each pending flag because sending notification may cause
-  //       another change.
 
   MOZ_LOG(
       sIMECOLog, LogLevel::Info,
@@ -1771,10 +1527,17 @@ void IMEContentObserver::FlushMergeableNotifications() {
   // work well.  Therefore, we shouldn't use AddScriptRunner() here since
   // it may kick runnable event immediately after DOM tree is changed but
   // the selection range isn't modified yet.
-  mQueuedSender = new IMENotificationSender(this);
-  mQueuedSender->Dispatch(mDocShell);
+  EnsureNotificationSender()->DispatchIfNeeded(*this);
   MOZ_LOG(sIMECOLog, LogLevel::Debug,
           ("0x%p   FlushMergeableNotifications(), finished", this));
+}
+
+IMEContentObserver::IMENotificationSender*
+IMEContentObserver::EnsureNotificationSender() {
+  if (!mQueuedSender) {
+    mQueuedSender = new IMENotificationSender(*this);
+  }
+  return mQueuedSender;
 }
 
 void IMEContentObserver::TryToFlushPendingNotifications(bool aAllowAsync) {
@@ -1791,167 +1554,192 @@ void IMEContentObserver::TryToFlushPendingNotifications(bool aAllowAsync) {
     return;
   }
 
-  if (!mQueuedSender) {
-    // If it was not safe to dispatch notifications when the pending
-    // notifications are posted, this may not have IMENotificationSender
-    // instance because it couldn't dispatch it, e.g., when an edit sub-action
-    // is being handled in the editor, we shouldn't do it even if it's safe to
-    // run script.  Therefore, we need to create the sender instance here in the
-    // case.
-    if (!NeedsToNotifyIMEOfSomething()) {
-      return;
-    }
-    mQueuedSender = new IMENotificationSender(this);
+  if (!mQueuedSender && !HasPendingNotifications()) {
+    return;
   }
 
   MOZ_LOG(sIMECOLog, LogLevel::Debug,
           ("0x%p TryToFlushPendingNotifications(), performing queued "
            "IMENotificationSender forcibly",
            this));
-  RefPtr<IMENotificationSender> queuedSender = mQueuedSender;
-  queuedSender->Run();
-}
-
-/******************************************************************************
- * mozilla::IMEContentObserver::AChangeEvent
- ******************************************************************************/
-
-bool IMEContentObserver::AChangeEvent::CanNotifyIME(
-    ChangeEventType aChangeEventType) const {
-  RefPtr<IMEContentObserver> observer = GetObserver();
-  if (NS_WARN_IF(!observer)) {
-    return false;
-  }
-
-  const LogLevel debugOrVerbose =
-      aChangeEventType == ChangeEventType::eChangeEventType_Position
-          ? LogLevel::Verbose
-          : LogLevel::Debug;
-
-  if (aChangeEventType == eChangeEventType_CompositionEventHandled) {
-    if (observer->mWidget) {
-      return true;
-    }
-    MOZ_LOG(sIMECOLog, debugOrVerbose,
-            ("0x%p   AChangeEvent::CanNotifyIME(), Cannot notify IME of "
-             "composition event handled because of no widget",
-             this));
-    return false;
-  }
-  State state = observer->GetState();
-  // If it's not initialized, we should do nothing.
-  if (state == eState_NotObserving) {
-    MOZ_LOG(sIMECOLog, debugOrVerbose,
-            ("0x%p   AChangeEvent::CanNotifyIME(), Cannot notify IME because "
-             "of not observing",
-             this));
-    return false;
-  }
-  // If setting focus, just check the state.
-  if (aChangeEventType == eChangeEventType_Focus) {
-    if (!observer->mIMEHasFocus) {
-      return true;
-    }
-    MOZ_LOG(sIMECOLog, debugOrVerbose,
-            ("0x%p   AChangeEvent::CanNotifyIME(), Cannot notify IME of focus "
-             "change because of already focused",
-             this));
-    NS_WARNING("IME already has focus");
-    return false;
-  }
-  // If we've not notified IME of focus yet, we shouldn't notify anything.
-  if (!observer->mIMEHasFocus) {
-    MOZ_LOG(sIMECOLog, debugOrVerbose,
-            ("0x%p   AChangeEvent::CanNotifyIME(), Cannot notify IME because "
-             "of not focused",
-             this));
-    return false;
-  }
-
-  // If IME has focus, IMEContentObserver must hold the widget.
-  MOZ_ASSERT(observer->mWidget);
-
-  return true;
-}
-
-bool IMEContentObserver::AChangeEvent::IsSafeToNotifyIME(
-    ChangeEventType aChangeEventType) const {
-  const LogLevel warningOrVerbose =
-      aChangeEventType == ChangeEventType::eChangeEventType_Position
-          ? LogLevel::Verbose
-          : LogLevel::Warning;
-
-  if (NS_WARN_IF(!nsContentUtils::IsSafeToRunScript())) {
-    MOZ_LOG(sIMECOLog, warningOrVerbose,
-            ("0x%p   AChangeEvent::IsSafeToNotifyIME(), Warning, Cannot notify "
-             "IME because of not safe to run script",
-             this));
-    return false;
-  }
-
-  RefPtr<IMEContentObserver> observer = GetObserver();
-  if (!observer) {
-    MOZ_LOG(sIMECOLog, warningOrVerbose,
-            ("0x%p   AChangeEvent::IsSafeToNotifyIME(), Warning, Cannot notify "
-             "IME because of no observer",
-             this));
-    return false;
-  }
-
-  // While we're sending a notification, we shouldn't send another notification
-  // recursively.
-  if (observer->mSendingNotification != NOTIFY_IME_OF_NOTHING) {
-    MOZ_LOG(sIMECOLog, warningOrVerbose,
-            ("0x%p   AChangeEvent::IsSafeToNotifyIME(), Warning, Cannot notify "
-             "IME because of the observer sending another notification",
-             this));
-    return false;
-  }
-  State state = observer->GetState();
-  if (aChangeEventType == eChangeEventType_Focus) {
-    if (NS_WARN_IF(state != eState_Initializing && state != eState_Observing)) {
-      MOZ_LOG(sIMECOLog, warningOrVerbose,
-              ("0x%p   AChangeEvent::IsSafeToNotifyIME(), Warning, Cannot "
-               "notify IME of focus because of not observing",
-               this));
-      return false;
-    }
-  } else if (aChangeEventType == eChangeEventType_CompositionEventHandled) {
-    // It doesn't need to check the observing status.
-  } else if (state != eState_Observing) {
-    MOZ_LOG(sIMECOLog, warningOrVerbose,
-            ("0x%p   AChangeEvent::IsSafeToNotifyIME(), Warning, Cannot notify "
-             "IME because of not observing",
-             this));
-    return false;
-  }
-  return observer->IsSafeToNotifyIME();
+  // If it was not safe to dispatch notifications when the pending
+  // notifications are posted, this may not have IMENotificationSender
+  // instance because it couldn't dispatch it, e.g., when an edit sub-action
+  // is being handled in the editor, we shouldn't do it even if it's safe to
+  // run script.  Therefore, we need to create the sender instance here in the
+  // case.
+  RefPtr<IMENotificationSender> queuedSender = EnsureNotificationSender();
+  queuedSender->RunSync();
 }
 
 /******************************************************************************
  * mozilla::IMEContentObserver::IMENotificationSender
  ******************************************************************************/
 
-void IMEContentObserver::IMENotificationSender::Dispatch(
-    nsIDocShell* aDocShell) {
-  if (XRE_IsContentProcess() && aDocShell) {
-    if (RefPtr<nsPresContext> presContext = aDocShell->GetPresContext()) {
-      if (nsRefreshDriver* refreshDriver = presContext->RefreshDriver()) {
+auto IMEContentObserver::IMENotificationSender::GetPreSendingNotificationState(
+    const IMEContentObserver& aObserver, ChangeEventType aChangeEventType,
+    CheckPhase aPhase) const -> PreSendingNotificationState {
+  const auto LogFailureAndReturnState = [&](PreSendingNotificationState aState,
+                                            const char* aReason) {
+    const bool isAbort = aState == PreSendingNotificationState::Abort;
+    const bool afterFlush = aPhase == CheckPhase::AfterLayoutFlush;
+    const LogLevel level =
+        aChangeEventType == ChangeEventType::ContentLayoutChangeOnly
+            ? LogLevel::Verbose
+            : (isAbort && !afterFlush ? LogLevel::Debug : LogLevel::Warning);
+    MOZ_LOG_FMT(sIMECOLog, level,
+                "{} IMENotificationSender::GetPreSendingNotificationState({}), "
+                "{}{}: {}",
+                static_cast<const void*>(this), aChangeEventType,
+                isAbort ? "abort" : "retry",
+                afterFlush ? " after flushing layout" : "", aReason);
+    return aState;
+  };
+
+  if (aChangeEventType == ChangeEventType::CompositionEventHandled) {
+    if (!aObserver.mWidget) [[unlikely]] {
+      return LogFailureAndReturnState(PreSendingNotificationState::Abort,
+                                      "no widget");
+    }
+  } else {
+    const State state = aObserver.GetState();
+    if (state == eState_NotObserving) [[unlikely]] {
+      return LogFailureAndReturnState(PreSendingNotificationState::Abort,
+                                      "not observing");
+    }
+    if (aChangeEventType == ChangeEventType::Focus) {
+      if (aObserver.mIMEHasFocus) [[unlikely]] {
+        NS_WARNING("IME already has focus");
+        return LogFailureAndReturnState(PreSendingNotificationState::Abort,
+                                        "already focused");
+      }
+      if (NS_WARN_IF(state != eState_Initializing && state != eState_Observing))
+          [[unlikely]] {
+        return LogFailureAndReturnState(PreSendingNotificationState::SendLater,
+                                        "stopped observing");
+      }
+    } else {
+      if (!aObserver.mIMEHasFocus) [[unlikely]] {
+        return LogFailureAndReturnState(PreSendingNotificationState::Abort,
+                                        "not focused");
+      }
+      MOZ_ASSERT(aObserver.mWidget);
+      if (state != eState_Observing) [[unlikely]] {
+        return LogFailureAndReturnState(PreSendingNotificationState::SendLater,
+                                        state == eState_Initializing
+                                            ? "initializing"
+                                            : "stopped observing");
+      }
+    }
+  }
+  if (NS_WARN_IF(!nsContentUtils::IsSafeToRunScript())) [[unlikely]] {
+    return LogFailureAndReturnState(PreSendingNotificationState::SendLater,
+                                    "unsafe to run script");
+  }
+  if (aObserver.mSendingNotification != NOTIFY_IME_OF_NOTHING) [[unlikely]] {
+    return LogFailureAndReturnState(PreSendingNotificationState::SendLater,
+                                    "sending a notification");
+  }
+  if (!aObserver.IsSafeToNotifyIME()) [[unlikely]] {
+    return LogFailureAndReturnState(PreSendingNotificationState::SendLater,
+                                    "observer not ready");
+  }
+  return PreSendingNotificationState::Send;
+}
+
+auto IMEContentObserver::IMENotificationSender::PrepareToSend(
+    IMEContentObserver& aObserver, ChangeEventType aChangeEventType)
+    -> PreSendingNotificationState {
+  const PreSendingNotificationState state = GetPreSendingNotificationState(
+      aObserver, aChangeEventType, CheckPhase::Initial);
+  // We don't need to flush pending notifications for
+  // NOTIFY_IME_OF_COMPOSITION_EVENT_HANDLED because we should've already done
+  // it when we send a NOTIFY_IME_OF_CONTENT_CHANGE for the latest layout
+  // change. Otherwise, we may commit composition unexpectedly if the focused
+  // text control is temporarily hidden.
+  if (state != PreSendingNotificationState::Send ||
+      aChangeEventType == ChangeEventType::CompositionEventHandled) {
+    return state;
+  }
+
+  const RefPtr<Document> document =
+      aObserver.mRootEditableNodeOrTextControlElement
+          ? aObserver.mRootEditableNodeOrTextControlElement->OwnerDoc()
+          : nullptr;
+  if (!document) [[unlikely]] {
+    const LogLevel level =
+        aChangeEventType == ChangeEventType::ContentLayoutChangeOnly
+            ? LogLevel::Verbose
+            : LogLevel::Warning;
+    MOZ_LOG_FMT(
+        sIMECOLog, level,
+        "{} IMENotificationSender::PrepareToSend({}), abort: no document",
+        static_cast<const void*>(this), aChangeEventType);
+    return PreSendingNotificationState::Abort;
+  }
+
+  document->FlushPendingNotifications(FlushType::Layout);
+
+  return GetPreSendingNotificationState(aObserver, aChangeEventType,
+                                        CheckPhase::AfterLayoutFlush);
+}
+
+void IMEContentObserver::IMENotificationSender::DispatchIfNeeded(
+    IMEContentObserver& aObserver) {
+  MOZ_ASSERT(aObserver.mQueuedSender == this);
+  // A forced flush can run this sender while its async run is still queued.
+  if (mIsEnqueued) [[unlikely]] {
+    return;
+  }
+  if (XRE_IsContentProcess() && aObserver.mDocShell) {
+    if (const RefPtr<nsPresContext> presContext =
+            aObserver.mDocShell->GetPresContext()) {
+      if (nsRefreshDriver* const refreshDriver = presContext->RefreshDriver()) {
         refreshDriver->AddEarlyRunner(this);
+        mIsEnqueued = true;
         return;
       }
     }
   }
-  NS_DispatchToCurrentThread(this);
+  mIsEnqueued = NS_SUCCEEDED(NS_DispatchToCurrentThread(this));
 }
 
-NS_IMETHODIMP
-IMEContentObserver::IMENotificationSender::Run() {
+// static
+auto IMEContentObserver::IMENotificationSender::ComputeContentChangeEventTypes(
+    const IMEContentObserver& aObserver) -> ContentChangeEventTypes {
+  ContentChangeEventTypes types;
+  if (aObserver.mNeedsToNotifyIMEOfTextChange) {
+    types += ContentChangeEventType::Text;
+  }
+  if (aObserver.mNeedsToNotifyIMEOfSelectionChange) {
+    types += ContentChangeEventType::Selection;
+  }
+  // If text or selection is changed, IME may need the latest layout
+  // information immediately. We also need to send a pending layout change
+  // before acknowledging a composition event. Otherwise, we should put it
+  // off to avoid too many position change notifications during a scroll or
+  // a layout change caused by the web app.
+  const uint8_t ticks = aObserver.mTicksUntilNotifyIMEOfLayoutChange;
+  if (ticks == 1 ||
+      (ticks && (!types.isEmpty() ||
+                 aObserver.mNeedsToNotifyIMEOfCompositionEventHandled))) {
+    types += ContentChangeEventType::Layout;
+  }
+  return types;
+}
+
+nsresult IMEContentObserver::IMENotificationSender::RunInternal(
+    bool aCalledAsync) {
+  if (aCalledAsync) {
+    MOZ_ASSERT(mIsEnqueued);
+    mIsEnqueued = false;
+  }
+
   if (NS_WARN_IF(mIsRunning)) {
-    MOZ_LOG(
-        sIMECOLog, LogLevel::Error,
-        ("0x%p IMENotificationSender::Run(), FAILED, due to called recursively",
-         this));
+    MOZ_LOG_FMT(sIMECOLog, LogLevel::Error,
+                "{} IMENotificationSender::RunInternal(aCalledAsync={}), "
+                "FAILED, due to called recursively",
+                static_cast<void*>(this), aCalledAsync);
     return NS_OK;
   }
 
@@ -1959,505 +1747,322 @@ IMEContentObserver::IMENotificationSender::Run() {
   if (!observer) {
     return NS_OK;
   }
-
-  AutoRestore<bool> running(mIsRunning);
-  mIsRunning = true;
 
   // This instance was already performed forcibly.
   if (observer->mQueuedSender != this) {
     return NS_OK;
   }
 
+  mIsRunning = true;
+  const auto ensureCleanedUp = MakeScopeExit([&]() {
+    MOZ_ASSERT(observer->mQueuedSender == this);
+    mIsRunning = false;
+    const bool hasPending = observer->HasPendingNotifications();
+    if (!hasPending || observer->GetState() == eState_StoppedObserving)
+        [[likely]] {
+      if (hasPending) [[unlikely]] {
+        MOZ_LOG_FMT(sIMECOLog, LogLevel::Debug,
+                    "{} IMENotificationSender::RunInternal(aCalledAsync={}), "
+                    "waiting for the observer to be reinitialized",
+                    static_cast<void*>(this), aCalledAsync);
+      }
+      observer->mQueuedSender = nullptr;
+      return;
+    }
+    MOZ_LOG_FMT(sIMECOLog, LogLevel::Debug,
+                "{} IMENotificationSender::RunInternal(aCalledAsync={}), "
+                "retrying, aObserver={{ mNeedsToNotifyIMEOfTextChange={}, "
+                "mNeedsToNotifyIMEOfSelectionChange={}, "
+                "mTicksUntilNotifyIMEOfLayoutChange={}, "
+                "mNeedsToNotifyIMEOfCompositionEventHandled={} }}",
+                static_cast<void*>(this), aCalledAsync,
+                observer->mNeedsToNotifyIMEOfTextChange,
+                observer->mNeedsToNotifyIMEOfSelectionChange,
+                observer->mTicksUntilNotifyIMEOfLayoutChange,
+                observer->mNeedsToNotifyIMEOfCompositionEventHandled);
+    DispatchIfNeeded(*observer);
+  });
+
   // NOTE: Reset each pending flag because sending notification may cause
   //       another change.
 
   if (observer->mNeedsToNotifyIMEOfFocusSet) {
-    observer->mNeedsToNotifyIMEOfFocusSet = false;
-    SendFocusSet();
-    observer->mQueuedSender = nullptr;
-    // If it's not safe to notify IME of focus, SendFocusSet() sets
-    // mNeedsToNotifyIMEOfFocusSet true again.  For guaranteeing to send the
-    // focus notification later,  we should put a new sender into the queue but
-    // this case must be rare.  Note that if mIMEContentObserver is already
-    // destroyed, mNeedsToNotifyIMEOfFocusSet is never set true again.
-    if (observer->mNeedsToNotifyIMEOfFocusSet) {
-      MOZ_ASSERT(!observer->mIMEHasFocus);
-      MOZ_LOG(sIMECOLog, LogLevel::Debug,
-              ("0x%p IMENotificationSender::Run(), posting "
-               "IMENotificationSender to current thread",
-               this));
-      observer->mQueuedSender = new IMENotificationSender(observer);
-      observer->mQueuedSender->Dispatch(observer->mDocShell);
-      return NS_OK;
-    }
-    // This is the first notification to IME. So, we don't need to notify
-    // anymore since IME starts to query content after it gets focus.
-    observer->ClearPendingNotifications();
+    SendFocusSet(*observer);
     return NS_OK;
   }
 
-  const bool allowToNotifyIMEOfPositionChange =
-      observer->mNeedsToNotifyIMEOfTextChange ||
-      observer->mNeedsToNotifyIMEOfSelectionChange ||
-      observer->mNeedsToNotifyIMEOfCompositionEventHandled ||
-      observer->mTicksUntilNotifyIMEOfPositionChange == 1;
-  if (observer->mNeedsToNotifyIMEOfTextChange) {
-    observer->mNeedsToNotifyIMEOfTextChange = false;
-    SendTextChange();
-  }
-
-  // If a text change notification causes another text change again, we should
-  // notify IME of that before sending a selection change notification.
-  if (!observer->mNeedsToNotifyIMEOfTextChange) {
-    // Be aware, PuppetWidget depends on the order of this. A selection change
-    // notification should not be sent before a text change notification because
-    // PuppetWidget shouldn't query new text content every selection change.
-    if (observer->mNeedsToNotifyIMEOfSelectionChange) {
-      observer->mNeedsToNotifyIMEOfSelectionChange = false;
-      SendSelectionChange();
-    }
-  }
-
-  // If a text change notification causes another text change again or a
-  // selection change notification causes either a text change or another
-  // selection change, we should notify IME of those before sending a position
-  // change notification.
-  if (observer->mTicksUntilNotifyIMEOfPositionChange &&
-      !observer->mNeedsToNotifyIMEOfTextChange &&
-      !observer->mNeedsToNotifyIMEOfSelectionChange) {
-    observer->mTicksUntilNotifyIMEOfPositionChange--;
-    // If text or selection is changed, IME may need to the latest layout
-    // information immediately. Thus, we need to send position change
-    // notification right now.  Otherwise, we should put it off to stop
-    // notifying too many position change notifications during a scroll or a
-    // layout change caused by the web app.
-    if (allowToNotifyIMEOfPositionChange) {
-      observer->mTicksUntilNotifyIMEOfPositionChange = 0;
-      SendPositionChange();
-    } else {
-      // If we need to notify IME of a position change later, we should enqueue
-      // this again to save the cost of creating new sender and notify IME of
-      // the other things at that time.
-      if (observer->mQueuedSender != this) {
-        observer->mQueuedSender = new IMENotificationSender(observer);
-      }
-      observer->mQueuedSender->Dispatch(observer->mDocShell);
-      return NS_OK;
-    }
-  }
+  MaybeSendContentChange(*observer);
 
   // Composition event handled notification should be sent after all the
   // other notifications because this notifies widget of finishing all pending
   // events are handled completely.
-  if (!observer->mNeedsToNotifyIMEOfTextChange &&
-      !observer->mNeedsToNotifyIMEOfSelectionChange &&
-      !observer->mTicksUntilNotifyIMEOfPositionChange) {
-    if (observer->mNeedsToNotifyIMEOfCompositionEventHandled) {
-      observer->mNeedsToNotifyIMEOfCompositionEventHandled = false;
-      SendCompositionEventHandled();
-    }
+  if (observer->mNeedsToNotifyIMEOfCompositionEventHandled &&
+      !observer->HasPendingContentChangeNotification()) {
+    SendCompositionEventHandled(*observer);
   }
 
-  observer->mQueuedSender = nullptr;
-
-  // If notifications caused some new change, we should notify them now.
-  if (observer->NeedsToNotifyIMEOfSomething()) {
-    if (observer->GetState() == eState_StoppedObserving) {
-      MOZ_LOG(sIMECOLog, LogLevel::Debug,
-              ("0x%p IMENotificationSender::Run(), waiting "
-               "IMENotificationSender to be reinitialized",
-               this));
-    } else {
-      MOZ_LOG(sIMECOLog, LogLevel::Debug,
-              ("0x%p IMENotificationSender::Run(), posting "
-               "IMENotificationSender to current thread",
-               this));
-      observer->mQueuedSender = new IMENotificationSender(observer);
-      observer->mQueuedSender->Dispatch(observer->mDocShell);
-    }
-  }
   return NS_OK;
 }
 
-void IMEContentObserver::IMENotificationSender::SendFocusSet() {
-  RefPtr<IMEContentObserver> observer = GetObserver();
-  if (!observer) {
+void IMEContentObserver::IMENotificationSender::SendFocusSet(
+    IMEContentObserver& aObserver) {
+  MOZ_ASSERT(aObserver.mNeedsToNotifyIMEOfFocusSet);
+
+  // This may be handled synchronously when the editor gets focus.  In that
+  // case, some frames may be dirty and they may be required to get caret frame
+  // in ContentEventHandler::Init() to get the nearest widget from the
+  // selection. Therefore, we need to flush pending notifications before
+  // updating selection cache.
+  switch (PrepareToSend(aObserver, ChangeEventType::Focus)) {
+    case PreSendingNotificationState::Abort:
+      aObserver.ClearNotifyingIMEOfFocusSet();
+      return;
+    case PreSendingNotificationState::SendLater:
+      return;
+    case PreSendingNotificationState::Send:
+      break;
+  }
+
+  aObserver.UpdateSelectionCache();
+
+  MOZ_LOG_FMT(sIMECOLog, LogLevel::Info,
+              "{} IMENotificationSender::SendFocusSet(), sending "
+              "NOTIFY_IME_OF_FOCUS...",
+              static_cast<void*>(this));
+
+  if (!aObserver.mNeedsToNotifyIMEOfFocusSet) [[unlikely]] {
+    MOZ_LOG_FMT(sIMECOLog, LogLevel::Warning,
+                "{} IMENotificationSender::SendFocusSet(), Warning, the "
+                "observer canceled notifying IME of focus change, aObserver={{ "
+                "mQueuedSender={}, mNeedsToNotifyIMEOfTextChange={}, "
+                "mNeedsToNotifyIMEOfSelectionChange={}, "
+                "mTicksUntilNotifyIMEOfLayoutChange={}, "
+                "mNeedsToNotifyIMEOfCompositionEventHandled={} }}",
+                static_cast<void*>(this),
+                static_cast<void*>(aObserver.mQueuedSender),
+                aObserver.mNeedsToNotifyIMEOfTextChange,
+                aObserver.mNeedsToNotifyIMEOfSelectionChange,
+                aObserver.mTicksUntilNotifyIMEOfLayoutChange,
+                aObserver.mNeedsToNotifyIMEOfCompositionEventHandled);
     return;
   }
 
-  if (!CanNotifyIME(eChangeEventType_Focus)) {
-    // If IMEContentObserver has already gone, we don't need to notify IME of
-    // focus.
-    MOZ_LOG(sIMECOLog, LogLevel::Warning,
-            ("0x%p   IMENotificationSender::SendFocusSet(), Warning, does not "
-             "send notification due to impossible to notify IME of focus",
-             this));
-    observer->ClearPendingNotifications();
-    return;
-  }
+  // Let's clear all pending notifications from the observer before sending
+  // NOTIFY_IME_OF_FOCUS because this is the first notification to IME and IME
+  // can access current layout data at least. Therefore, we don't need to notify
+  // content change notification unless it'd occur while we're sending
+  // NOTIFY_IME_OF_FOCUS.
+  aObserver.ClearPendingNotifications();
+  // And now, we can say IME has focus.
+  aObserver.mIMEHasFocus = true;
 
-  if (!IsSafeToNotifyIME(eChangeEventType_Focus)) {
-    MOZ_LOG(
-        sIMECOLog, LogLevel::Warning,
-        ("0x%p   IMENotificationSender::SendFocusSet(), Warning, does not send "
-         "notification due to unsafe, retrying to send NOTIFY_IME_OF_FOCUS...",
-         this));
-    observer->PostFocusSetNotification();
-    return;
-  }
-
-  observer->mIMEHasFocus = true;
-  // Initialize selection cache with the first selection data.  However, this
-  // may be handled synchronously when the editor gets focus.  In that case,
-  // some frames may be dirty and they may be required to get caret frame in
-  // ContentEventHandler::Init() to get the nearest widget from the selection.
-  // Therefore, we need to update selection cache with flushing the pending
-  // notifications.
-  observer->UpdateSelectionCache(true);
-  MOZ_LOG(sIMECOLog, LogLevel::Info,
-          ("0x%p IMENotificationSender::SendFocusSet(), sending "
-           "NOTIFY_IME_OF_FOCUS...",
-           this));
-
-  MOZ_RELEASE_ASSERT(observer->mSendingNotification == NOTIFY_IME_OF_NOTHING);
-  observer->mSendingNotification = NOTIFY_IME_OF_FOCUS;
-  IMEStateManager::NotifyIME(IMENotification(NOTIFY_IME_OF_FOCUS),
-                             observer->mWidget);
-  observer->mSendingNotification = NOTIFY_IME_OF_NOTHING;
+  aObserver.SendNotification(NOTIFY_IME_OF_FOCUS);
 
   // IMENotificationRequests referred by ObserveEditableNode() may be different
   // before or after widget receives NOTIFY_IME_OF_FOCUS.  Therefore, we need
   // to guarantee to call ObserveEditableNode() after sending
   // NOTIFY_IME_OF_FOCUS.
-  observer->OnIMEReceivedFocus();
+  aObserver.OnIMEReceivedFocus(*this);
 
-  MOZ_LOG(
+  MOZ_LOG_FMT(
       sIMECOLog, LogLevel::Debug,
-      ("0x%p   IMENotificationSender::SendFocusSet(), sent NOTIFY_IME_OF_FOCUS",
-       this));
+      "{}   IMENotificationSender::SendFocusSet(), sent NOTIFY_IME_OF_FOCUS, "
+      "aObserver={{ mQueuedSender={}, mNeedsToNotifyIMEOfTextChange={}, "
+      "mNeedsToNotifyIMEOfSelectionChange={}, "
+      "mTicksUntilNotifyIMEOfLayoutChange={}, "
+      "mNeedsToNotifyIMEOfCompositionEventHandled={} }}",
+      static_cast<void*>(this), static_cast<void*>(aObserver.mQueuedSender),
+      aObserver.mNeedsToNotifyIMEOfTextChange,
+      aObserver.mNeedsToNotifyIMEOfSelectionChange,
+      aObserver.mTicksUntilNotifyIMEOfLayoutChange,
+      aObserver.mNeedsToNotifyIMEOfCompositionEventHandled);
 }
 
-void IMEContentObserver::IMENotificationSender::SendSelectionChange() {
-  RefPtr<IMEContentObserver> observer = GetObserver();
-  if (!observer) {
+void IMEContentObserver::IMENotificationSender::MaybeSendContentChange(
+    IMEContentObserver& aObserver) {
+  ContentChangeEventTypes contentChangedTypes =
+      ComputeContentChangeEventTypes(aObserver);
+  if (contentChangedTypes.isEmpty()) {
+    // Only deferred layout changes count down here. When we send a content
+    // change below, ClearNotifyingIMEOfContentChange() resets the count
+    // before the widget can trigger another change.
+    if (aObserver.mTicksUntilNotifyIMEOfLayoutChange) {
+      MOZ_ASSERT(!aObserver.mNeedsToNotifyIMEOfCompositionEventHandled);
+      MOZ_ASSERT(aObserver.mTicksUntilNotifyIMEOfLayoutChange > 1);
+      --aObserver.mTicksUntilNotifyIMEOfLayoutChange;
+    }
     return;
   }
 
-  if (!CanNotifyIME(eChangeEventType_Selection)) {
-    MOZ_LOG(sIMECOLog, LogLevel::Warning,
-            ("0x%p   IMENotificationSender::SendSelectionChange(), Warning, "
-             "does not send notification due to impossible to notify IME of "
-             "selection change",
-             this));
-    return;
+  const bool sendLayout =
+      contentChangedTypes.contains(ContentChangeEventType::Layout);
+  const ChangeEventType changeEventType =
+      sendLayout && contentChangedTypes.size() == 1
+          ? ChangeEventType::ContentLayoutChangeOnly
+          : ChangeEventType::ContentChange;
+  switch (PrepareToSend(aObserver, changeEventType)) {
+    case PreSendingNotificationState::Abort:
+      aObserver.ClearNotifyingIMEOfContentChange();
+      return;
+    case PreSendingNotificationState::SendLater:
+      return;
+    case PreSendingNotificationState::Send:
+      break;
   }
 
-  if (!IsSafeToNotifyIME(eChangeEventType_Selection)) {
-    MOZ_LOG(sIMECOLog, LogLevel::Warning,
-            ("0x%p   IMENotificationSender::SendSelectionChange(), Warning, "
-             "does not send notification due to unsafe, retrying to send "
-             "NOTIFY_IME_OF_SELECTION_CHANGE...",
-             this));
-    observer->PostSelectionChangeNotification();
-    return;
-  }
-
-  SelectionChangeData lastSelChangeData = observer->mSelectionData;
-  if (NS_WARN_IF(!observer->UpdateSelectionCache())) {
-    MOZ_LOG(sIMECOLog, LogLevel::Error,
-            ("0x%p   IMENotificationSender::SendSelectionChange(), FAILED, due "
-             "to UpdateSelectionCache() failure",
-             this));
-    return;
-  }
-
-  // The state may be changed since querying content causes flushing layout.
-  if (!CanNotifyIME(eChangeEventType_Selection)) {
-    MOZ_LOG(sIMECOLog, LogLevel::Error,
-            ("0x%p   IMENotificationSender::SendSelectionChange(), FAILED, due "
-             "to flushing layout having changed something",
-             this));
-    return;
-  }
-
-  // If the selection isn't changed actually, we shouldn't notify IME of
-  // selection change.
-  SelectionChangeData& newSelChangeData = observer->mSelectionData;
-  if (lastSelChangeData.IsInitialized() &&
-      lastSelChangeData.EqualsRangeAndDirectionAndWritingMode(
-          newSelChangeData)) {
-    MOZ_LOG(
-        sIMECOLog, LogLevel::Debug,
-        ("0x%p IMENotificationSender::SendSelectionChange(), not notifying IME "
-         "of NOTIFY_IME_OF_SELECTION_CHANGE due to not changed actually",
-         this));
-    return;
-  }
-
-  MOZ_LOG(sIMECOLog, LogLevel::Info,
-          ("0x%p IMENotificationSender::SendSelectionChange(), sending "
-           "NOTIFY_IME_OF_SELECTION_CHANGE... newSelChangeData=%s",
-           this, ToString(newSelChangeData).c_str()));
-
-  IMENotification notification(NOTIFY_IME_OF_SELECTION_CHANGE);
-  notification.SetData(observer->mSelectionData);
-
-  MOZ_RELEASE_ASSERT(observer->mSendingNotification == NOTIFY_IME_OF_NOTHING);
-  observer->mSendingNotification = NOTIFY_IME_OF_SELECTION_CHANGE;
-  IMEStateManager::NotifyIME(notification, observer->mWidget);
-  observer->mSendingNotification = NOTIFY_IME_OF_NOTHING;
-
-  MOZ_LOG(sIMECOLog, LogLevel::Debug,
-          ("0x%p   IMENotificationSender::SendSelectionChange(), sent "
-           "NOTIFY_IME_OF_SELECTION_CHANGE",
-           this));
-}
-
-void IMEContentObserver::IMENotificationSender::SendTextChange() {
-  RefPtr<IMEContentObserver> observer = GetObserver();
-  if (!observer) {
-    return;
-  }
-
-  if (!CanNotifyIME(eChangeEventType_Text)) {
-    MOZ_LOG(
+  if (!aObserver.HasPendingContentChangeNotification()) {
+    MOZ_LOG_FMT(
         sIMECOLog, LogLevel::Warning,
-        ("0x%p   IMENotificationSender::SendTextChange(), Warning, does not "
-         "send notification due to impossible to notify IME of text change",
-         this));
+        "{} IMENotificationSender::MaybeSendContentChange(), Warning, the "
+        "observer canceled notifying IME of content change, aObserver={{ "
+        "mQueuedSender={}, mNeedsToNotifyIMEOfTextChange={}, "
+        "mNeedsToNotifyIMEOfSelectionChange={}, "
+        "mTicksUntilNotifyIMEOfLayoutChange={}, "
+        "mNeedsToNotifyIMEOfCompositionEventHandled={} }}",
+        static_cast<void*>(this), static_cast<void*>(aObserver.mQueuedSender),
+        aObserver.mNeedsToNotifyIMEOfTextChange,
+        aObserver.mNeedsToNotifyIMEOfSelectionChange,
+        aObserver.mTicksUntilNotifyIMEOfLayoutChange,
+        aObserver.mNeedsToNotifyIMEOfCompositionEventHandled);
+    return;
+  }
+  // PrepareToSend may have caused another reflow.
+  // Therefore, we need to re-compute the pending notifications. However, if we
+  // already considered to send a layout change, we should keep doing it because
+  // we may stop sending the layout notification too long if the tick count is
+  // increased.
+  contentChangedTypes = ComputeContentChangeEventTypes(aObserver);
+  if (sendLayout) {
+    contentChangedTypes += ContentChangeEventType::Layout;
+  }
+
+  IMENotification notification(NOTIFY_IME_OF_CONTENT_CHANGE);
+  if (contentChangedTypes.contains(ContentChangeEventType::Selection)) {
+    SelectionChangeData lastSelChangeData(aObserver.mSelectionData);
+    if (NS_WARN_IF(!aObserver.UpdateSelectionCache())) [[unlikely]] {
+      MOZ_LOG_FMT(sIMECOLog, LogLevel::Error,
+                  "{}   IMENotificationSender::MaybeSendContentChange(), "
+                  "FAILED, due to UpdateSelectionCache() failure",
+                  static_cast<void*>(this));
+      aObserver.ClearNotifyingIMEOfSelectionChange();
+      return;
+    }
+
+    // If the selection isn't changed actually, we shouldn't notify IME of
+    // selection change.
+    const SelectionChangeData& newSelChangeData = aObserver.mSelectionData;
+    if (lastSelChangeData.IsInitialized() &&
+        lastSelChangeData.EqualsRangeAndDirectionAndWritingMode(
+            newSelChangeData)) {
+      if (contentChangedTypes.size() == 1) {
+        MOZ_LOG_FMT(
+            sIMECOLog, LogLevel::Debug,
+            "{} IMENotificationSender::MaybeSendContentChange(), not notifying "
+            "IME of NOTIFY_IME_OF_CONTENT_CHANGE due to not changed actually",
+            static_cast<void*>(this));
+        aObserver.ClearNotifyingIMEOfSelectionChange();
+        return;
+      }
+    } else {
+      notification.mSelectionChangeData = Some(aObserver.mSelectionData);
+    }
+  }
+
+  if (contentChangedTypes.contains(ContentChangeEventType::Text)) {
+    aObserver.FlushPendingTextChange();
+    if (NS_WARN_IF(!aObserver.mTextChangeData.IsValid())) [[unlikely]] {
+      MOZ_LOG_FMT(sIMECOLog, LogLevel::Warning,
+                  "{}   IMENotificationSender::MaybeSendContentChange(), "
+                  "Warning, due to failing to compute the pending text change, "
+                  "canceling sending a text change notification",
+                  static_cast<void*>(this));
+      aObserver.ClearNotifyingIMEOfTextChange();
+      if (contentChangedTypes.size() == 1) {
+        return;
+      }
+    } else {
+      notification.mTextChangeData = Some(aObserver.mTextChangeData);
+    }
+  }
+
+  notification.mLayoutChanged =
+      contentChangedTypes.contains(ContentChangeEventType::Layout);
+
+  aObserver.ClearNotifyingIMEOfContentChange();
+
+  if (notification.mTextChangeData.isNothing() &&
+      notification.mSelectionChangeData.isNothing() &&
+      !notification.mLayoutChanged) [[unlikely]] {
+    MOZ_LOG_FMT(
+        sIMECOLog, LogLevel::Debug,
+        "{}   IMENotificationSender::MaybeSendContentChange(), stopped "
+        "notifying IME of NOTIFY_IME_OF_CONTENT_CHANGE due to no change data",
+        static_cast<void*>(this));
     return;
   }
 
-  if (!IsSafeToNotifyIME(eChangeEventType_Text)) {
-    MOZ_LOG(sIMECOLog, LogLevel::Warning,
-            ("0x%p   IMENotificationSender::SendTextChange(), Warning, does "
-             "not send notification due to unsafe, retrying to send "
-             "NOTIFY_IME_OF_TEXT_CHANGE...",
-             this));
-    observer->PostTextChangeNotification();
-    return;
-  }
+  MOZ_LOG_FMT(
+      sIMECOLog, LogLevel::Info,
+      "{} IMENotificationSender::MaybeSendContentChange(), sending "
+      "NOTIFY_IME_OF_CONTENT_CHANGE... notification={{ mTextChangeData={}, "
+      "mSelectionChangeData={}, mLayoutChanged={} }}",
+      static_cast<void*>(this), notification.mTextChangeData,
+      notification.mSelectionChangeData, notification.mLayoutChanged);
 
-  // If text change notification is unnecessary anymore, just cancel it.
-  if (!observer->NeedsTextChangeNotification()) {
-    MOZ_LOG(sIMECOLog, LogLevel::Warning,
-            ("0x%p   IMENotificationSender::SendTextChange(), Warning, "
-             "canceling sending NOTIFY_IME_OF_TEXT_CHANGE",
-             this));
-    observer->CancelNotifyingIMEOfTextChange();
-    return;
-  }
+  aObserver.SendNotification(notification);
 
-  // Now, it's safe to notify IME, i.e., the DOM is not being modified.  Compute
-  // the offsets of the pending DOM mutations only once.
-  observer->FlushPendingTextChange();
-  if (NS_WARN_IF(!observer->mTextChangeData.IsValid())) {
-    MOZ_LOG_FMT(sIMECOLog, LogLevel::Error,
-                "{}   IMENotificationSender::SendTextChange(), FAILED, due to "
-                "failing to compute the pending text change, canceling sending "
-                "NOTIFY_IME_OF_TEXT_CHANGE",
-                static_cast<void*>(this));
-    observer->CancelNotifyingIMEOfTextChange();
-    return;
-  }
-
-  MOZ_LOG(sIMECOLog, LogLevel::Info,
-          ("0x%p IMENotificationSender::SendTextChange(), sending "
-           "NOTIFY_IME_OF_TEXT_CHANGE... mIMEContentObserver={ "
-           "mTextChangeData=%s }",
-           this, ToString(observer->mTextChangeData).c_str()));
-
-  IMENotification notification(NOTIFY_IME_OF_TEXT_CHANGE);
-  notification.SetData(observer->mTextChangeData);
-  observer->mTextChangeData.Clear();
-
-  MOZ_RELEASE_ASSERT(observer->mSendingNotification == NOTIFY_IME_OF_NOTHING);
-  observer->mSendingNotification = NOTIFY_IME_OF_TEXT_CHANGE;
-  IMEStateManager::NotifyIME(notification, observer->mWidget);
-  observer->mSendingNotification = NOTIFY_IME_OF_NOTHING;
-
-  MOZ_LOG(sIMECOLog, LogLevel::Debug,
-          ("0x%p   IMENotificationSender::SendTextChange(), sent "
-           "NOTIFY_IME_OF_TEXT_CHANGE",
-           this));
+  MOZ_LOG_FMT(sIMECOLog, LogLevel::Debug,
+              "{}   IMENotificationSender::MaybeSendContentChange(), sent "
+              "NOTIFY_IME_OF_CONTENT_CHANGE, aObserver={{ mQueuedSender={}, "
+              "mNeedsToNotifyIMEOfTextChange={}, "
+              "mNeedsToNotifyIMEOfSelectionChange={}, "
+              "mTicksUntilNotifyIMEOfLayoutChange={}, "
+              "mNeedsToNotifyIMEOfCompositionEventHandled={} }}",
+              static_cast<void*>(this),
+              static_cast<void*>(aObserver.mQueuedSender),
+              aObserver.mNeedsToNotifyIMEOfTextChange,
+              aObserver.mNeedsToNotifyIMEOfSelectionChange,
+              aObserver.mTicksUntilNotifyIMEOfLayoutChange,
+              aObserver.mNeedsToNotifyIMEOfCompositionEventHandled);
 }
 
-void IMEContentObserver::IMENotificationSender::SendPositionChange() {
-  RefPtr<IMEContentObserver> observer = GetObserver();
-  if (!observer) {
-    return;
+void IMEContentObserver::IMENotificationSender::SendCompositionEventHandled(
+    IMEContentObserver& aObserver) {
+  MOZ_ASSERT(aObserver.mNeedsToNotifyIMEOfCompositionEventHandled);
+
+  switch (PrepareToSend(aObserver, ChangeEventType::CompositionEventHandled)) {
+    case PreSendingNotificationState::Abort:
+      aObserver.ClearNotifyingIMEOfCompositionEventHandled();
+      return;
+    case PreSendingNotificationState::SendLater:
+      return;
+    case PreSendingNotificationState::Send:
+      break;
   }
 
-  if (!CanNotifyIME(eChangeEventType_Position)) {
-    MOZ_LOG(sIMECOLog, LogLevel::Verbose,
-            ("0x%p   IMENotificationSender::SendPositionChange(), Warning, "
-             "does not send notification due to impossible to notify IME of "
-             "position change",
-             this));
-    return;
-  }
+  MOZ_LOG_FMT(
+      sIMECOLog, LogLevel::Info,
+      "{} IMENotificationSender::SendCompositionEventHandled(), sending "
+      "NOTIFY_IME_OF_COMPOSITION_EVENT_HANDLED...",
+      static_cast<void*>(this));
 
-  if (!IsSafeToNotifyIME(eChangeEventType_Position)) {
-    MOZ_LOG(sIMECOLog, LogLevel::Verbose,
-            ("0x%p   IMENotificationSender::SendPositionChange(), Warning, "
-             "does not send notification due to unsafe, retrying to send "
-             "NOTIFY_IME_OF_POSITION_CHANGE...",
-             this));
-    observer->PostPositionChangeNotification(Immediately::Yes);
-    return;
-  }
+  aObserver.ClearNotifyingIMEOfCompositionEventHandled();
 
-  // If position change notification is unnecessary anymore, just cancel it.
-  if (!observer->NeedsPositionChangeNotification()) {
-    MOZ_LOG(sIMECOLog, LogLevel::Verbose,
-            ("0x%p   IMENotificationSender::SendPositionChange(), Warning, "
-             "canceling sending NOTIFY_IME_OF_POSITION_CHANGE",
-             this));
-    observer->CancelNotifyingIMEOfPositionChange();
-    return;
-  }
+  aObserver.SendNotification(NOTIFY_IME_OF_COMPOSITION_EVENT_HANDLED);
 
-  MOZ_LOG(sIMECOLog, LogLevel::Info,
-          ("0x%p IMENotificationSender::SendPositionChange(), sending "
-           "NOTIFY_IME_OF_POSITION_CHANGE...",
-           this));
-
-  MOZ_RELEASE_ASSERT(observer->mSendingNotification == NOTIFY_IME_OF_NOTHING);
-  observer->mSendingNotification = NOTIFY_IME_OF_POSITION_CHANGE;
-  IMEStateManager::NotifyIME(IMENotification(NOTIFY_IME_OF_POSITION_CHANGE),
-                             observer->mWidget);
-  observer->mSendingNotification = NOTIFY_IME_OF_NOTHING;
-
-  MOZ_LOG(sIMECOLog, LogLevel::Debug,
-          ("0x%p   IMENotificationSender::SendPositionChange(), sent "
-           "NOTIFY_IME_OF_POSITION_CHANGE",
-           this));
-}
-
-void IMEContentObserver::IMENotificationSender::SendCompositionEventHandled() {
-  RefPtr<IMEContentObserver> observer = GetObserver();
-  if (!observer) {
-    return;
-  }
-
-  if (!CanNotifyIME(eChangeEventType_CompositionEventHandled)) {
-    MOZ_LOG(sIMECOLog, LogLevel::Warning,
-            ("0x%p   IMENotificationSender::SendCompositionEventHandled(), "
-             "Warning, does not send notification due to impossible to notify "
-             "IME of composition event handled",
-             this));
-    return;
-  }
-
-  if (!IsSafeToNotifyIME(eChangeEventType_CompositionEventHandled)) {
-    MOZ_LOG(sIMECOLog, LogLevel::Warning,
-            ("0x%p   IMENotificationSender::SendCompositionEventHandled(), "
-             "Warning, does not send notification due to unsafe, retrying to "
-             "send NOTIFY_IME_OF_POSITION_CHANGE...",
-             this));
-    observer->PostCompositionEventHandledNotification();
-    return;
-  }
-
-  MOZ_LOG(sIMECOLog, LogLevel::Info,
-          ("0x%p IMENotificationSender::SendCompositionEventHandled(), sending "
-           "NOTIFY_IME_OF_COMPOSITION_EVENT_HANDLED...",
-           this));
-
-  MOZ_RELEASE_ASSERT(observer->mSendingNotification == NOTIFY_IME_OF_NOTHING);
-  observer->mSendingNotification = NOTIFY_IME_OF_COMPOSITION_EVENT_HANDLED;
-  IMEStateManager::NotifyIME(
-      IMENotification(NOTIFY_IME_OF_COMPOSITION_EVENT_HANDLED),
-      observer->mWidget);
-  observer->mSendingNotification = NOTIFY_IME_OF_NOTHING;
-
-  MOZ_LOG(sIMECOLog, LogLevel::Debug,
-          ("0x%p   IMENotificationSender::SendCompositionEventHandled(), sent "
-           "NOTIFY_IME_OF_COMPOSITION_EVENT_HANDLED",
-           this));
-}
-
-/******************************************************************************
- * mozilla::IMEContentObserver::DocumentObservingHelper
- ******************************************************************************/
-
-NS_IMPL_CYCLE_COLLECTION_CLASS(IMEContentObserver::DocumentObserver)
-
-NS_IMPL_CYCLE_COLLECTION_UNLINK_BEGIN(IMEContentObserver::DocumentObserver)
-  // StopObserving() releases mIMEContentObserver and mDocument.
-  tmp->StopObserving();
-NS_IMPL_CYCLE_COLLECTION_UNLINK_END
-
-NS_IMPL_CYCLE_COLLECTION_TRAVERSE_BEGIN(IMEContentObserver::DocumentObserver)
-  NS_IMPL_CYCLE_COLLECTION_TRAVERSE(mIMEContentObserver)
-  NS_IMPL_CYCLE_COLLECTION_TRAVERSE(mDocument)
-NS_IMPL_CYCLE_COLLECTION_TRAVERSE_END
-
-NS_INTERFACE_MAP_BEGIN_CYCLE_COLLECTION(IMEContentObserver::DocumentObserver)
-  NS_INTERFACE_MAP_ENTRY(nsIDocumentObserver)
-  NS_INTERFACE_MAP_ENTRY(nsIMutationObserver)
-  NS_INTERFACE_MAP_ENTRY(nsISupports)
-NS_INTERFACE_MAP_END
-
-NS_IMPL_CYCLE_COLLECTING_ADDREF(IMEContentObserver::DocumentObserver)
-NS_IMPL_CYCLE_COLLECTING_RELEASE(IMEContentObserver::DocumentObserver)
-
-void IMEContentObserver::DocumentObserver::Observe(Document* aDocument) {
-  MOZ_ASSERT(aDocument);
-
-  // Guarantee that aDocument won't be destroyed during a call of
-  // StopObserving().
-  RefPtr<Document> newDocument = aDocument;
-
-  StopObserving();
-
-  mDocument = std::move(newDocument);
-  mDocument->AddObserver(this);
-}
-
-void IMEContentObserver::DocumentObserver::StopObserving() {
-  if (!IsObserving()) {
-    return;
-  }
-
-  // Grab IMEContentObserver which could be destroyed during method calls.
-  RefPtr<IMEContentObserver> observer = std::move(mIMEContentObserver);
-
-  // Stop observing the document first.
-  RefPtr<Document> document = std::move(mDocument);
-  document->RemoveObserver(this);
-
-  // Notify IMEContentObserver of ending of document updates if this already
-  // notified it of beginning of document updates.
-  for (; IsUpdating(); --mDocumentUpdating) {
-    // FYI: IsUpdating() returns true until mDocumentUpdating becomes 0.
-    //      However, IsObserving() returns false now because mDocument was
-    //      already cleared above.  Therefore, this method won't be called
-    //      recursively.
-    observer->EndDocumentUpdate();
-  }
-}
-
-void IMEContentObserver::DocumentObserver::Destroy() {
-  StopObserving();
-  mIMEContentObserver = nullptr;
-}
-
-void IMEContentObserver::DocumentObserver::BeginUpdate(Document* aDocument) {
-  if (NS_WARN_IF(Destroyed()) || NS_WARN_IF(!IsObserving())) {
-    return;
-  }
-  mIMEContentObserver->BeginDocumentUpdate();
-  mDocumentUpdating++;
-}
-
-void IMEContentObserver::DocumentObserver::EndUpdate(Document* aDocument) {
-  if (NS_WARN_IF(Destroyed()) || NS_WARN_IF(!IsObserving()) ||
-      NS_WARN_IF(!IsUpdating())) {
-    return;
-  }
-  mDocumentUpdating--;
-  mIMEContentObserver->EndDocumentUpdate();
+  MOZ_LOG_FMT(sIMECOLog, LogLevel::Debug,
+              "{}   IMENotificationSender::SendCompositionEventHandled(), sent "
+              "NOTIFY_IME_OF_COMPOSITION_EVENT_HANDLED, aObserver={{ "
+              "mQueuedSender={}, mNeedsToNotifyIMEOfTextChange={}, "
+              "mNeedsToNotifyIMEOfSelectionChange={}, "
+              "mTicksUntilNotifyIMEOfLayoutChange={}, "
+              "mNeedsToNotifyIMEOfCompositionEventHandled={} }}",
+              static_cast<void*>(this),
+              static_cast<void*>(aObserver.mQueuedSender),
+              aObserver.mNeedsToNotifyIMEOfTextChange,
+              aObserver.mNeedsToNotifyIMEOfSelectionChange,
+              aObserver.mTicksUntilNotifyIMEOfLayoutChange,
+              aObserver.mNeedsToNotifyIMEOfCompositionEventHandled);
 }
 
 /******************************************************************************
@@ -2479,8 +2084,7 @@ void IMEContentObserver::PendingTextChange::Point::Set(
   mContainer = aPoint.GetContainer();
   if (mContainer->IsText()) {
     mRef = nullptr;
-    mOffset =
-        *aPoint.Offset(RawRangeBoundary::OffsetFilter::kValidOrInvalidOffsets);
+    mOffset = aPoint.ValidOrInvalidOffset();
     return;
   }
   mRef = aPoint.Ref();
@@ -2495,8 +2099,7 @@ Maybe<int32_t> IMEContentObserver::PendingTextChange::Point::Compare(
   // Avoid walking the ancestors in such cases.
   if (aPoint.GetContainer() == mContainer) {
     if (mContainer->IsText()) {
-      const uint32_t offset = *aPoint.Offset(
-          RawRangeBoundary::OffsetFilter::kValidOrInvalidOffsets);
+      const uint32_t offset = aPoint.ValidOrInvalidOffset();
       return Some(offset < mOffset ? -1 : (offset > mOffset ? 1 : 0));
     }
     if (aPoint.Ref() == mRef) {
@@ -2505,17 +2108,6 @@ Maybe<int32_t> IMEContentObserver::PendingTextChange::Point::Compare(
   }
   return nsContentUtils::ComparePoints<TreeKind::DOM>(aPoint, AsRaw(), nullptr,
                                                       &aRootElement);
-}
-
-bool IMEContentObserver::PendingTextChange::Point::IsValidIn(
-    const Element& aRootElement) const {
-  if (!mContainer || !mContainer->IsInclusiveDescendantOf(&aRootElement)) {
-    return false;
-  }
-  if (const Text* const text = Text::FromNode(mContainer.get())) {
-    return mOffset <= text->TextDataLength();
-  }
-  return !mRef || mRef->GetParentNode() == mContainer;
 }
 
 void IMEContentObserver::PendingTextChange::SetToAllContentOf(
@@ -2559,17 +2151,10 @@ void IMEContentObserver::PendingTextChange::Point::CharacterDataChanged(
   mOffset = aOffsetIfReplaced;
 }
 
-nsIContent*
-IMEContentObserver::PendingTextChange::Point::GetOutermostNonContainerElement(
-    const Element& aRootElement) const {
-  nsIContent* outermostNonContainerElement = nullptr;
-  for (nsINode* node = mContainer; node && node != &aRootElement;
-       node = node->GetParentNode()) {
-    if (nsHTMLElement::IsNonContainer(*node)) {
-      outermostNonContainerElement = node->AsContent();
-    }
-  }
-  return outermostNonContainerElement;
+bool IMEContentObserver::PendingTextChange::Point::IsValidInContainer() const {
+  return mContainer && (!mRef || mRef->GetParentNode() == mContainer) &&
+         (!mContainer->IsText() ||
+          mOffset <= mContainer->AsText()->TextDataLength());
 }
 
 void IMEContentObserver::PendingTextChange::ContentWillBeRemoved(
@@ -2591,17 +2176,43 @@ void IMEContentObserver::PendingTextChange::CharacterDataChanged(
                             aInfo.mChangeStart + aInfo.mReplaceLength);
 }
 
-void IMEContentObserver::PendingTextChange::MoveOutOfNonContainerElements(
-    const Element& aRootElement) {
-  if (nsIContent* const element =
-          mStart.GetOutermostNonContainerElement(aRootElement)) {
-    mStart.Set(RawRangeBoundary(element->GetParentNode(),
-                                element->GetPreviousSibling()));
+bool IMEContentObserver::PendingTextChange::
+    ExtendToContainNonContainerDescendants(const Element& aRootElement) {
+  if (!mStart.IsValidInContainer() || !mEnd.IsValidInContainer()) {
+    return false;
   }
-  if (nsIContent* const element =
-          mEnd.GetOutermostNonContainerElement(aRootElement)) {
-    mEnd.Set(RawRangeBoundary(element->GetParentNode(), element));
+  auto GetMostDistantInclusiveAncestorNonContainerElement =
+      [&aRootElement](nsINode* aNode, Element*& aNonContainerElement) {
+        MOZ_ASSERT(!aNonContainerElement);
+        for (; aNode != &aRootElement; aNode = aNode->GetParentNode()) {
+          if (!aNode) {
+            return false;
+          }
+          if (nsHTMLElement::IsNonContainer(*aNode)) {
+            aNonContainerElement = aNode->AsElement();
+          }
+        }
+        return true;
+      };
+  Element* start = nullptr;
+  Element* end = nullptr;
+  if (!GetMostDistantInclusiveAncestorNonContainerElement(mStart.mContainer,
+                                                          start)) {
+    return false;
   }
+  if (mStart.mContainer == mEnd.mContainer) {
+    end = start;
+  } else if (!GetMostDistantInclusiveAncestorNonContainerElement(
+                 mEnd.mContainer, end)) {
+    return false;
+  }
+  if (start) {
+    mStart.Set(RawRangeBoundary::FromChild(*start));
+  }
+  if (end) {
+    mEnd.Set(RawRangeBoundary::After(*end));
+  }
+  return true;
 }
 
 Result<std::pair<uint32_t, uint32_t>, nsresult>
@@ -2626,32 +2237,7 @@ IMEContentObserver::PendingTextChange::ComputeStartOffsetAndLength(
   if (NS_WARN_IF(lengthOrError.isErr())) {
     return Err(lengthOrError.inspectErr());
   }
-  uint32_t length = lengthOrError.inspect();
-  // If the range starts in a text node, ContentEventHandler computes the
-  // length from the start of the text node.
-  if (const Text* const startText = Text::FromNode(mStart.mContainer.get())) {
-    const uint32_t lengthBeforeStart =
-        ContentEventHandler::GetNativeTextLength(*startText, mStart.mOffset);
-    MOZ_ASSERT(length >= lengthBeforeStart);
-    length -= std::min(length, lengthBeforeStart);
-  }
-  return std::make_pair(startOffsetOrError.inspect(), length);
-}
-
-void IMEContentObserver::PendingTextChange::MergeCompositionState(
-    bool aCausedByComposition, bool aOccurredDuringComposition) {
-  mCausedOnlyByComposition = mCausedOnlyByComposition && aCausedByComposition;
-  if (aCausedByComposition) {
-    return;
-  }
-  if (aOccurredDuringComposition) {
-    mIncludingChangesDuringComposition = true;
-    return;
-  }
-  mIncludingChangesWithoutComposition = true;
-  // IME does not want the preceding changes as changes during the latest
-  // composition.
-  mIncludingChangesDuringComposition = false;
+  return std::make_pair(startOffsetOrError.inspect(), lengthOrError.inspect());
 }
 
 }  // namespace mozilla

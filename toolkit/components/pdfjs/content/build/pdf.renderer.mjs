@@ -20,8 +20,8 @@
  */
 
 /**
- * pdfjsVersion = 7.0.359
- * pdfjsBuild = 7c583ba16
+ * pdfjsVersion = 7.0.514
+ * pdfjsBuild = 1086b4080
  */
 
 ;// ./src/shared/util.js
@@ -527,9 +527,6 @@ class FeatureTest {
   static get isAlphaColorInputSupported() {
     return shadow(this, "isAlphaColorInputSupported", false);
   }
-  static get isBackdropFilterSupported() {
-    return shadow(this, "isBackdropFilterSupported", typeof CSS !== "undefined" && CSS.supports("backdrop-filter", "blur(1px)"));
-  }
 }
 class Util {
   static get hexNums() {
@@ -817,8 +814,9 @@ if (typeof Iterator.prototype.join !== "function") {
     return [...this].join(separator);
   };
 }
-;
+
 ;// ./src/display/display_utils.js
+/* unused harmony import specifier */ var display_utils_BaseException;
 /* unused harmony import specifier */ var display_utils_warn;
 /* unused harmony import specifier */ var display_utils_Util;
 /* unused harmony import specifier */ var MathClamp;
@@ -829,7 +827,7 @@ class PixelsPerInch {
   static PDF = 72.0;
   static PDF_TO_CSS_UNITS = this.CSS / this.PDF;
 }
-class RenderingCancelledException extends BaseException {
+class RenderingCancelledException extends (/* unused pure expression or super */ null && (display_utils_BaseException) || class {}) {
   constructor(msg, extraDelay = 0) {
     super(msg, "RenderingCancelledException");
     this.extraDelay = extraDelay;
@@ -919,9 +917,9 @@ function HSLToRGB(hsl, output) {
   const h = hsl[0];
   const s = hsl[1];
   const l = hsl[2];
-  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const c = (1 - Math.abs(2 * l - 1)) * s * 255;
   const x = c * (1 - Math.abs(h / 60 % 2 - 1));
-  const m = l - c / 2;
+  const m = l * 255 - c / 2;
   switch (Math.floor(h / 60)) {
     case 0:
       output[0] = c + m;
@@ -959,55 +957,49 @@ function HSLToRGB(hsl, output) {
 function computeLuminance(x) {
   return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
 }
-function contrastRatio(hsl1, hsl2, output) {
-  HSLToRGB(hsl1, output);
-  output.map(computeLuminance);
-  const lum1 = 0.2126 * output[0] + 0.7152 * output[1] + 0.0722 * output[2];
-  HSLToRGB(hsl2, output);
-  output.map(computeLuminance);
-  const lum2 = 0.2126 * output[0] + 0.7152 * output[1] + 0.0722 * output[2];
-  return lum1 > lum2 ? (lum1 + 0.05) / (lum2 + 0.05) : (lum2 + 0.05) / (lum1 + 0.05);
+function relativeLuminance([r, g, b]) {
+  return 0.2126 * computeLuminance(r / 255) + 0.7152 * computeLuminance(g / 255) + 0.0722 * computeLuminance(b / 255);
 }
 const contrastCache = new Map();
 function findContrastColor(baseColor, fixedColor) {
   const key = baseColor[0] + baseColor[1] * 0x100 + baseColor[2] * 0x10000 + fixedColor[0] * 0x1000000 + fixedColor[1] * 0x100000000 + fixedColor[2] * 0x10000000000;
-  let cachedValue = contrastCache.get(key);
+  const cachedValue = contrastCache.get(key);
   if (cachedValue) {
     return cachedValue;
   }
-  const array = new Float32Array(9);
-  const output = array.subarray(0, 3);
-  const baseHSL = array.subarray(3, 6);
-  RGBToHSL(baseColor, baseHSL);
-  const fixedHSL = array.subarray(6, 9);
-  RGBToHSL(fixedColor, fixedHSL);
-  const isFixedColorDark = fixedHSL[2] < 0.5;
-  const minContrast = isFixedColorDark ? 12 : 4.5;
-  baseHSL[2] = isFixedColorDark ? Math.sqrt(baseHSL[2]) : 1 - Math.sqrt(1 - baseHSL[2]);
-  if (contrastRatio(baseHSL, fixedHSL, output) < minContrast) {
-    let start, end;
-    if (isFixedColorDark) {
-      start = baseHSL[2];
-      end = 1;
-    } else {
-      start = 0;
-      end = baseHSL[2];
-    }
-    const PRECISION = 0.005;
-    while (end - start > PRECISION) {
-      const mid = baseHSL[2] = (start + end) / 2;
-      if (isFixedColorDark === contrastRatio(baseHSL, fixedHSL, output) < minContrast) {
-        start = mid;
+  const fixedTerm = relativeLuminance(fixedColor) + 0.05;
+  const blackContrast = fixedTerm / 0.05;
+  const whiteContrast = 1.05 / fixedTerm;
+  const lighten = whiteContrast > blackContrast;
+  const maxContrast = Math.max(blackContrast, whiteContrast);
+  const minContrast = [12, 7].find(c => c <= maxContrast) ?? 4.5;
+  const hsl = [];
+  RGBToHSL(baseColor, hsl);
+  let lightness = lighten ? Math.sqrt(hsl[2]) : 1 - Math.sqrt(1 - hsl[2]);
+  const rgb = new Uint8ClampedArray(3);
+  const contrastAt = value => {
+    hsl[2] = value;
+    HSLToRGB(hsl, rgb);
+    const candidateTerm = relativeLuminance(rgb) + 0.05;
+    return lighten ? candidateTerm / fixedTerm : fixedTerm / candidateTerm;
+  };
+  if (contrastAt(lightness) < minContrast) {
+    let passing = lighten ? 1 : 0;
+    let failing = lightness;
+    while (Math.abs(passing - failing) > 0.005) {
+      lightness = (passing + failing) / 2;
+      if (contrastAt(lightness) >= minContrast) {
+        passing = lightness;
       } else {
-        end = mid;
+        failing = lightness;
       }
     }
-    baseHSL[2] = isFixedColorDark ? end : start;
+    hsl[2] = passing;
+    HSLToRGB(hsl, rgb);
   }
-  HSLToRGB(baseHSL, output);
-  cachedValue = display_utils_Util.makeHexColor(Math.round(output[0] * 255), Math.round(output[1] * 255), Math.round(output[2] * 255));
-  contrastCache.set(key, cachedValue);
-  return cachedValue;
+  const color = display_utils_Util.makeHexColor(...rgb);
+  contrastCache.set(key, color);
+  return color;
 }
 function makePathFromDrawOPS(data) {
   const path = new Path2D();
@@ -1055,12 +1047,17 @@ function yieldToEventLoop() {
   yieldChannel.port2.postMessage(null);
   return promise;
 }
-;
-;// ./src/shared/math_clamp.js
-function math_clamp_MathClamp(v, min, max) {
+
+;// ./src/shared/proposals.js
+function getAndDelete(map, key) {
+  const val = map.get(key);
+  map.delete(key);
+  return val;
+}
+function proposals_MathClamp(v, min, max) {
   return Math.min(Math.max(v, min), max);
 }
-;
+
 ;// ./src/display/canvas_dependency_tracker.js
 
 
@@ -1265,10 +1262,10 @@ class CanvasBBoxTracker {
     }
     const bbox = BBOX_INIT.slice();
     Util.axialAlignedBoundingBox([minX, minY, maxX, maxY], transform, bbox);
-    this.#pendingBBox[0] = math_clamp_MathClamp(bbox[0], clipBox[0], this.#pendingBBox[0]);
-    this.#pendingBBox[1] = math_clamp_MathClamp(bbox[1], clipBox[1], this.#pendingBBox[1]);
-    this.#pendingBBox[2] = math_clamp_MathClamp(bbox[2], this.#pendingBBox[2], clipBox[2]);
-    this.#pendingBBox[3] = math_clamp_MathClamp(bbox[3], this.#pendingBBox[3], clipBox[3]);
+    this.#pendingBBox[0] = proposals_MathClamp(bbox[0], clipBox[0], this.#pendingBBox[0]);
+    this.#pendingBBox[1] = proposals_MathClamp(bbox[1], clipBox[1], this.#pendingBBox[1]);
+    this.#pendingBBox[2] = proposals_MathClamp(bbox[2], this.#pendingBBox[2], clipBox[2]);
+    this.#pendingBBox[3] = proposals_MathClamp(bbox[3], this.#pendingBBox[3], clipBox[3]);
     return this;
   }
   recordFullPageBBox(idx) {
@@ -1834,7 +1831,7 @@ function createCanvasTrackers(canvas, operationsCount, {
     imagesTracker: recordImages ? new CanvasImagesTracker(canvas) : null
   };
 }
-;
+
 ;// ./src/shared/image_utils.js
 /* unused harmony import specifier */ var image_utils_ImageKind;
 /* unused harmony import specifier */ var image_utils_FeatureTest;
@@ -1902,7 +1899,7 @@ function convertRGBToRGBA({
   let i = 0;
   const len = width * height * 3;
   const byteOffset = src.byteOffset + srcPos;
-  const len32 = byteOffset % 4 === 0 ? Math.floor(math_clamp_MathClamp(src.length - srcPos, 0, len) / 4) : 0;
+  const len32 = byteOffset % 4 === 0 ? Math.floor(proposals_MathClamp(src.length - srcPos, 0, len) / 4) : 0;
   const src32 = len32 > 0 ? new Uint32Array(src.buffer, byteOffset, len32) : null;
   const alphaMask = FeatureTest.isLittleEndian ? 0xff000000 : 0xff;
   if (FeatureTest.isLittleEndian) {
@@ -1948,7 +1945,7 @@ function grayToRGBA(src, dest) {
     }
   }
 }
-;
+
 ;// ./src/display/webgpu.js
 
 const MESH_WGSL = `
@@ -2150,7 +2147,7 @@ function drawMeshWithGPU(vertexCount, context, backgroundColor, paddedWidth, pad
   uniformBuffer.destroy();
   return offscreen.transferToImageBitmap();
 }
-;
+
 ;// ./src/display/pattern_helper.js
 
 
@@ -2792,7 +2789,7 @@ class TilingPattern {
     return pattern;
   }
 }
-;
+
 ;// ./src/display/canvas.js
 
 
@@ -4344,7 +4341,7 @@ class CanvasGraphics {
       bold = "bold";
     }
     const italic = fontObj.italic ? "italic" : "normal";
-    const browserFontSize = math_clamp_MathClamp(size, MIN_FONT_SIZE, MAX_FONT_SIZE);
+    const browserFontSize = proposals_MathClamp(size, MIN_FONT_SIZE, MAX_FONT_SIZE);
     this.current.fontSizeScale = size / browserFontSize;
     this.ctx.font = `${italic} ${bold} ${browserFontSize}px ${typeface}`;
   }
@@ -4521,11 +4518,7 @@ class CanvasGraphics {
       ctx.transform(...current.textMatrix);
     }
     ctx.translate(current.x, current.y + current.textRise);
-    if (fontDirection > 0) {
-      ctx.scale(textHScale, -1);
-    } else {
-      ctx.scale(textHScale, 1);
-    }
+    ctx.scale(textHScale, fontDirection > 0 ? -1 : 1);
     let patternFillTransform, patternStrokeTransform;
     const fillStrokeMode = current.textRenderingMode & TextRenderingMode.FILL_STROKE_MASK;
     const needsFill = fillStrokeMode === TextRenderingMode.FILL || fillStrokeMode === TextRenderingMode.FILL_STROKE;
@@ -5594,7 +5587,7 @@ for (const op in OPS) {
     CanvasGraphics.prototype[OPS[op]] = CanvasGraphics.prototype[op];
   }
 }
-;
+
 ;// ./src/shared/css_utils.js
 const CONTROL_CHAR_REGEXP = /\p{Cc}/u;
 function isCSSString(str) {
@@ -5623,7 +5616,7 @@ function serializeFontFamily(fontFamily) {
   const escaped = fontFamily.replaceAll(/["\\\p{Cc}]/gu, char => char === `"` || char === "\\" ? `\\${char}` : `\\${char.codePointAt(0).toString(16)} `);
   return `"${escaped}"`;
 }
-;
+
 ;// ./src/display/font_loader.js
 
 
@@ -5896,8 +5889,9 @@ class FontFaceObject {
     return this.#fontData.systemFontInfo;
   }
 }
-;
+
 ;// ./src/shared/message_handler.js
+
 
 const CallbackKind = {
   DATA: 1,
@@ -5968,11 +5962,10 @@ class MessageHandler {
         callbackId,
         callback
       } = data;
-      const capability = this.#callbackCapabilities.get(callbackId);
+      const capability = getAndDelete(this.#callbackCapabilities, callbackId);
       if (!capability) {
         throw new Error(`Cannot resolve callback ${callbackId}`);
       }
-      this.#callbackCapabilities.delete(callbackId);
       if (callback === CallbackKind.DATA) {
         capability.resolve(data.data);
       } else if (callback === CallbackKind.ERROR) {
@@ -6303,7 +6296,7 @@ class MessageHandler {
     this.#messageAC = null;
   }
 }
-;
+
 ;// ./src/shared/obj_bin_transform_utils.js
 
 class CSS_FONT_INFO {
@@ -6337,7 +6330,7 @@ class InfoUtils {
     return shadow(this, "encoder", new TextEncoder());
   }
 }
-;
+
 ;// ./src/display/obj_bin_transform_display.js
 
 
@@ -6606,7 +6599,7 @@ class FontPathInfo {
     return new Float16Array(this.#buffer);
   }
 }
-;
+
 ;// ./src/display/pdf_objects.js
 
 const INITIAL_DATA = Symbol("INITIAL_DATA");
@@ -6673,7 +6666,7 @@ class PDFObjects {
     }
   }
 }
-;
+
 ;// ./src/display/object_handler.js
 
 
@@ -6760,7 +6753,7 @@ class ObjectHandler {
     }
   }
 }
-;
+
 ;// ./src/display/canvas_factory.js
 
 class BaseCanvasFactory {
@@ -6815,7 +6808,7 @@ class BaseCanvasFactory {
     unreachable("Abstract method `_createCanvas` called.");
   }
 }
-;
+
 ;// ./src/display/offscreen_canvas_factory.js
 
 class OffscreenCanvasFactory extends BaseCanvasFactory {
@@ -6823,7 +6816,7 @@ class OffscreenCanvasFactory extends BaseCanvasFactory {
     return new OffscreenCanvas(width, height);
   }
 }
-;
+
 ;// ./src/shared/murmurhash3.js
 const SEED = 0xc3d2e1f0;
 const MASK_HIGH = 0xffff0000;
@@ -6916,7 +6909,7 @@ class MurmurHash3_64 {
     return (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0");
   }
 }
-;
+
 ;// ./src/display/optional_content_config.js
 
 
@@ -7171,7 +7164,7 @@ class OptionalContentConfig {
     return new OptionalContentConfig(data, renderingIntent, groupState);
   }
 }
-;
+
 ;// ./src/display/filter_factory.js
 
 class BaseFilterFactory {
@@ -7199,17 +7192,18 @@ class BaseFilterFactory {
   addSelectionFilter() {
     return "none";
   }
-  createSelectionStyle(pageColors = null) {
-    return null;
+  getSelectionFilter(pageColors = null) {
+    return "none";
   }
   destroy(keepHCM = false) {}
 }
-;
+
 ;// ./src/display/worker_filter_factory.js
 
 class WorkerFilterFactory extends BaseFilterFactory {}
-;
+
 ;// ./src/display/renderer_worker.js
+
 
 
 
@@ -7317,8 +7311,7 @@ class RendererMessageHandler {
     renderTaskState.lastFrameIdx = renderTaskState.operatorListIdx;
   }
   static #cleanupPage(pageProxyId) {
-    this.#objsMap.get(pageProxyId)?.clear();
-    this.#objsMap.delete(pageProxyId);
+    getAndDelete(this.#objsMap, pageProxyId)?.clear();
     this.#operatorLists.delete(pageProxyId);
     for (const [renderTaskId, renderTaskState] of this.#renderTaskStates) {
       if (renderTaskState.pageProxyId === pageProxyId) {
@@ -7634,7 +7627,7 @@ class RendererMessageHandler {
     this.#connection = null;
   }
   static #sendReady(handler) {
-    const workerVersion = "7.0.359";
+    const workerVersion = "7.0.514";
     const testObj = new Uint8Array();
     handler.send("ready", {
       testObj,
@@ -7642,6 +7635,6 @@ class RendererMessageHandler {
     }, [testObj.buffer]);
   }
 }
-;
+
 ;// ./src/pdf.renderer.js
 

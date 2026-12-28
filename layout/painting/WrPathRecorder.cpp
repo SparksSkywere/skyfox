@@ -6,9 +6,11 @@
 
 #include "WrPathRecorder.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "mozilla/AppUnits.h"
+#include "mozilla/CachedWrPath.h"
 #include "mozilla/gfx/PathHelpers.h"
 #include "mozilla/webrender/WebRenderAPI.h"
 
@@ -88,39 +90,68 @@ void WrPathRecorder::Transform(const gfx::Matrix& aTransform) {
   }
 }
 
-wr::LayoutRect WrPathRecorder::ClipRect() const {
+/* static */
+wr::LayoutRect WrPathRecorder::InflatedClipRect(
+    const wr::LayoutRect& aBounds, float aOutset,
+    const gfx::Size& aAntialiasOutset) {
   // Path clips are positioned by a rect that also clips their content.
   // Inflate it so that it does not clip the path's anti-aliasing.
-  // WebRender stores the origin of the rect in app units, so it is aligned to
+  // WebRender stores the origin of the path in app units, so it is aligned to
   // them: rounding it would move the path, by several device pixels under a
   // large scale.
   auto alignDown = [](float aValue) {
     const float auPerPx = float(AppUnitsPerCSSPixel());
     return std::floor(aValue * auPerPx) / auPerPx;
   };
+  const float outsetX = aOutset + aAntialiasOutset.width;
+  const float outsetY = aOutset + aAntialiasOutset.height;
   return wr::LayoutRect{
-      wr::LayoutPoint{alignDown(mMin.x - 1.0f), alignDown(mMin.y - 1.0f)},
-      wr::LayoutPoint{mMax.x + 1.0f, mMax.y + 1.0f}};
+      wr::LayoutPoint{alignDown(aBounds.min.x - outsetX),
+                      alignDown(aBounds.min.y - outsetY)},
+      wr::LayoutPoint{aBounds.max.x + outsetX, aBounds.max.y + outsetY}};
 }
 
-wr::WrClipId WrPathRecorder::DefineClip(wr::DisplayListBuilder& aBuilder,
-                                        wr::FillRule aFillRule) {
-  MOZ_ASSERT(!mInSubPath, "Finish() must be called first");
-  if (IsEmptyOrNonFinite()) {
-    return aBuilder.DefineRectClip(Nothing(), wr::LayoutRect{});
+/* static */
+gfx::Size WrPathRecorder::AntialiasOutset(const gfx::Matrix& aToDevice) {
+  gfx::Matrix toLocal = aToDevice;
+  if (!toLocal.Invert()) {
+    return gfx::Size(1.0f, 1.0f);
   }
+  // A device vector d maps to the local vector (d.x * _11 + d.y * _21,
+  // d.x * _12 + d.y * _22) of the inverse. Over the unit disc, each component
+  // is at most the length of the matching column.
+  auto roundedOr1 = [](float aValue) {
+    const float rounded = std::exp2(std::ceil(std::log2(aValue)));
+    return std::isfinite(rounded) && rounded > 0.0f ? rounded : 1.0f;
+  };
+  return gfx::Size(roundedOr1(std::hypot(toLocal._11, toLocal._21)),
+                   roundedOr1(std::hypot(toLocal._12, toLocal._22)));
+}
 
-  const wr::LayoutRect rect = ClipRect();
-  const gfx::Point origin(rect.min.x, rect.min.y);
+wr::LayoutRect WrPathRecorder::MakeRelativeTo(const wr::LayoutRect& aRect) {
+  const gfx::Point origin(aRect.min.x, aRect.min.y);
   for (auto& point : mPoints) {
     point.x -= origin.x;
     point.y -= origin.y;
   }
-  const wr::LayoutRect aabb{
-      wr::LayoutPoint{mMin.x - origin.x, mMin.y - origin.y},
-      wr::LayoutPoint{mMax.x - origin.x, mMax.y - origin.y}};
+  return wr::LayoutRect{wr::LayoutPoint{mMin.x - origin.x, mMin.y - origin.y},
+                        wr::LayoutPoint{mMax.x - origin.x, mMax.y - origin.y}};
+}
 
-  return aBuilder.DefinePathClip(mCommands, mPoints, aabb, rect, aFillRule);
+already_AddRefed<CachedWrPath> WrPathRecorder::TakeCachedPath(
+    const gfx::Matrix& aTransform, const gfx::Size& aAntialiasOutset) {
+  MOZ_ASSERT(!mInSubPath, "Finish() must be called first");
+  Transform(aTransform);
+  wr::WrPath* path = nullptr;
+  const wr::LayoutRect bounds = Bounds();
+  if (!IsEmptyOrNonFinite()) {
+    const wr::LayoutRect aabb = MakeRelativeTo(ClipRect(aAntialiasOutset));
+    path = wr_path_new(mCommands.Elements(), mCommands.Length(),
+                       mPoints.Elements(), mPoints.Length(), aabb);
+  }
+  Reset(gfx::FillRule::FILL_WINDING);
+  return do_AddRef(
+      new CachedWrPath(path, bounds, aTransform, aAntialiasOutset));
 }
 
 void WrPathRecorder::BeginSubPath(const gfx::Point& aPoint) {

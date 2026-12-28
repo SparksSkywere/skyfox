@@ -1031,7 +1031,7 @@ void CodeGenerator::visitValueTruncateToInt32(LValueTruncateToInt32* lir) {
   FloatRegister temp = ToFloatRegister(lir->temp0());
   Register stringReg = ToRegister(lir->temp1());
 
-  auto* oolDouble = oolTruncateDouble(temp, output, lir->mir());
+  auto* oolDouble = oolTruncateDouble(temp, output, lir);
 
   using Fn = bool (*)(JSContext*, JSString*, double*);
   auto* oolString = oolCallVM<Fn, StringToNumber>(lir, ArgList(stringReg),
@@ -1079,32 +1079,6 @@ void CodeGenerator::visitValueToFloat16(LValueToFloat16* lir) {
   Label fail;
   masm.convertValueToFloat16(operand, output, temp, volatileRegs, &fail);
   bailoutFrom(&fail, lir->snapshot());
-}
-
-void CodeGenerator::visitValueToBigInt(LValueToBigInt* lir) {
-  ValueOperand operand = ToValue(lir->input());
-  Register output = ToRegister(lir->output());
-
-  using Fn = BigInt* (*)(JSContext*, HandleValue);
-  auto* ool =
-      oolCallVM<Fn, ToBigInt>(lir, ArgList(operand), StoreRegisterTo(output));
-
-  Register tag = masm.extractTag(operand, output);
-
-  Label notBigInt, done;
-  masm.branchTestBigInt(Assembler::NotEqual, tag, &notBigInt);
-  masm.unboxBigInt(operand, output);
-  masm.jump(&done);
-  masm.bind(&notBigInt);
-
-  masm.branchTestBoolean(Assembler::Equal, tag, ool->entry());
-  masm.branchTestString(Assembler::Equal, tag, ool->entry());
-
-  // ToBigInt(object) can have side-effects; all other types throw a TypeError.
-  bailout(lir->snapshot());
-
-  masm.bind(ool->rejoin());
-  masm.bind(&done);
 }
 
 void CodeGenerator::visitInt32ToDouble(LInt32ToDouble* lir) {
@@ -2235,7 +2209,7 @@ void CodeGenerator::visitRegExp(LRegExp* lir) {
  * providing fast paths for regexp execution in baseline and Ion.
  * In general, they are invoked from self-hosted code.
  *
- * There are four stubs:
+ * There are five stubs:
  * - RegExpMatcher: Given a regular expression, an input string,
  *     and the current lastIndex, return the match result object.
  * - RegExpExecMatch: The same as RegExpMatcher, but lastIndex is
@@ -2244,6 +2218,10 @@ void CodeGenerator::visitRegExp(LRegExp* lir) {
  *     the regexp after execution. Otherwise, it is hardcoded to 0.
  * - RegExpSearcher: Given a regular expression, an input string,
  *     and the current lastIndex, return the index of the next match.
+ * - RegExpGlobalSearcher: Given a regular expression, an input string,
+ *     and the current lastIndex, return the index of the next match,
+ *     making use of the global mode cache if useGlobalModeCache is
+ *     true.
  * - RegExpExecTest: Given a regular expression and an input string,
  *     return a boolean indicating whether a match was found. This
  *     stub has the same behaviour as RegExpExecMatch with respect to
@@ -2353,13 +2331,18 @@ static void UpdateRegExpStatics(MacroAssembler& masm, Register regexp,
 // allocated for on the stack, and try to execute a RegExp on a string input.
 // If the RegExp was successfully executed and matched the input, fallthrough.
 // Otherwise, jump to notFound or failure.
-static bool PrepareAndExecuteRegExp(MacroAssembler& masm, Register regexp,
-                                    Register input, Register lastIndex,
-                                    Register temp1, Register temp2,
-                                    Register temp3, gc::Heap initialStringHeap,
-                                    Label* notFound, Label* failure,
-                                    JitZone::StubKind kind) {
+static bool PrepareAndExecuteRegExp(
+    MacroAssembler& masm, Register regexp, Register input, Register lastIndex,
+    Register useGlobalModeCache, Register temp1, Register temp2, Register temp3,
+    gc::Heap initialStringHeap, Label* notFound, Label* failure,
+    JitZone::StubKind kind, Register outEngineResult = Register::Invalid()) {
   JitSpew(JitSpew_Codegen, "# Emitting PrepareAndExecuteRegExp");
+#ifdef NIGHTLY_BUILD
+  MOZ_ASSERT_IF(kind != JitZone::StubKind::RegExpGlobalSearcher,
+                useGlobalModeCache == Register::Invalid());
+#else
+  MOZ_ASSERT(useGlobalModeCache == Register::Invalid());
+#endif
 
   using irregexp::InputOutputData;
 
@@ -2372,7 +2355,8 @@ static bool PrepareAndExecuteRegExp(MacroAssembler& masm, Register regexp,
    * not be freed when we return from a match stub, which allows us
    * to reuse them if we have to call into the VM to allocate results,
    * instead of executing the regexp from scratch. For consistency,
-   * we use the same approach for stubs that don't use match pairs.
+   * we use the same approach for stubs that don't use match pairs,
+   * or use the globalModeCache.
    *
    *                                    +---------------+
    *                                    | Saved frameptr|
@@ -2420,10 +2404,11 @@ static bool PrepareAndExecuteRegExp(MacroAssembler& masm, Register regexp,
                          ioOffset + InputOutputData::offsetOfMatches());
   Address canResumeAddress(FramePointer,
                            ioOffset + InputOutputData::offsetOfCanResume());
+  Address pairsPerMatchAddress(
+      FramePointer, ioOffset + InputOutputData::offsetOfPairsPerMatch());
 
   Address matchPairsAddress(FramePointer, matchPairsOffset);
-  Address pairCountAddress(FramePointer,
-                           matchPairsOffset + MatchPairs::offsetOfPairCount());
+  Address pairCountAddress = RegExpPairCountAddress();
   Address pairsPointerAddress(FramePointer,
                               matchPairsOffset + MatchPairs::offsetOfPairs());
 
@@ -2445,6 +2430,20 @@ static bool PrepareAndExecuteRegExp(MacroAssembler& masm, Register regexp,
   masm.computeEffectiveAddress(pairsArrayAddress, temp1);
   masm.storePtr(temp1, pairsPointerAddress);
 
+#ifdef NIGHTLY_BUILD
+  if (kind == JitZone::StubKind::RegExpGlobalSearcher) {
+    Label useStackPairs;
+    masm.branchTest32(Assembler::Zero, useGlobalModeCache, useGlobalModeCache,
+                      &useStackPairs);
+    auto* cache = static_cast<const JSContext::RegExpGlobalCacheData*>(
+        masm.runtime()->addressOfRegExpGlobalCacheData());
+    masm.movePtr(ImmPtr(cache->matches), temp1);
+    masm.storePtr(temp1, pairsPointerAddress);
+    masm.store32(Imm32(GlobalModeCachePairCount), pairCountAddress);
+    masm.bind(&useStackPairs);
+  }
+#endif
+
   // Initialize MatchPairs::pairs[0]::start to MatchPair::NoMatch
   masm.store32(Imm32(MatchPair::NoMatch), firstMatchStartAddress);
 
@@ -2460,6 +2459,12 @@ static bool PrepareAndExecuteRegExp(MacroAssembler& masm, Register regexp,
   if (regexp.volatile_()) {
     volatileRegs.add(regexp);
   }
+#ifdef NIGHTLY_BUILD
+  if (useGlobalModeCache != Register::Invalid() &&
+      useGlobalModeCache.volatile_()) {
+    volatileRegs.add(useGlobalModeCache);
+  }
+#endif
 
   // Ensure the input string is not a rope.
   Label isLinear;
@@ -2496,9 +2501,8 @@ static bool PrepareAndExecuteRegExp(MacroAssembler& masm, Register regexp,
     masm.computeEffectiveAddress(matchPairsAddress, temp3);
 
     masm.PushRegsInMask(volatileRegs);
-    using Fn =
-        RegExpRunStatus (*)(RegExpShared* re, const JSLinearString* input,
-                            size_t start, MatchPairs* matchPairs);
+    using Fn = int32_t (*)(RegExpShared* re, const JSLinearString* input,
+                           size_t start, MatchPairs* matchPairs);
     masm.setupUnalignedABICall(temp2);
     masm.passABIArg(regexpReg);
     masm.passABIArg(input);
@@ -2568,6 +2572,9 @@ static bool PrepareAndExecuteRegExp(MacroAssembler& masm, Register regexp,
   // memory to store them.
   bool skipMatchPairs = kind == JitZone::StubKind::RegExpSearcher ||
                         kind == JitZone::StubKind::RegExpExecTest;
+#ifdef NIGHTLY_BUILD
+  skipMatchPairs |= kind == JitZone::StubKind::RegExpGlobalSearcher;
+#endif
   if (!skipMatchPairs) {
     // Don't handle regexps with too many capture pairs.
     masm.load32(Address(regexpReg, RegExpShared::offsetOfPairCount()), temp2);
@@ -2576,6 +2583,9 @@ static bool PrepareAndExecuteRegExp(MacroAssembler& masm, Register regexp,
 
     // Fill in the pair count in the MatchPairs on the stack.
     masm.store32(temp2, pairCountAddress);
+    masm.store32(temp2, pairsPerMatchAddress);
+  } else {
+    masm.store32(Imm32(1), pairsPerMatchAddress);
   }
 
   // Load the code pointer for the input's encoding.
@@ -2624,9 +2634,17 @@ static bool PrepareAndExecuteRegExp(MacroAssembler& masm, Register regexp,
 
   masm.bind(&checkSuccess);
   masm.branch32(Assembler::Equal, temp1,
-                Imm32(int32_t(RegExpRunStatus::Success_NotFound)), notFound);
-  masm.branch32(Assembler::Equal, temp1, Imm32(int32_t(RegExpRunStatus::Error)),
-                failure);
+                Imm32(int32_t(RegExpRunStatus::NotFound())), notFound);
+  masm.branch32(Assembler::Equal, temp1,
+                Imm32(int32_t(RegExpRunStatus::Error())), failure);
+
+#ifdef NIGHTLY_BUILD
+  if (outEngineResult != Register::Invalid()) {
+    masm.move32(temp1, outEngineResult);
+    // Skip update to RegExpStatics, it's handled by the global searcher.
+    return true;
+  }
+#endif
 
   // Lazily update the RegExpStatics.
   size_t offset = GlobalObjectData::offsetOfRegExpRealm() +
@@ -3016,9 +3034,9 @@ static JitCode* GenerateRegExpMatchStubShared(JSContext* cx,
   }
 
   Label notFound, oolEntry;
-  if (!PrepareAndExecuteRegExp(masm, regexp, input, lastIndex, temp1, temp2,
-                               temp3, initialStringHeap, &notFound, &oolEntry,
-                               kind)) {
+  if (!PrepareAndExecuteRegExp(masm, regexp, input, lastIndex,
+                               Register::Invalid(), temp1, temp2, temp3,
+                               initialStringHeap, &notFound, &oolEntry, kind)) {
     return nullptr;
   }
 
@@ -3462,8 +3480,9 @@ JitCode* JitZone::generateRegExpSearcherStub(JSContext* cx) {
 #endif
 
   Label notFound, oolEntry;
-  if (!PrepareAndExecuteRegExp(masm, regexp, input, lastIndex, temp1, temp2,
-                               temp3, initialStringHeap, &notFound, &oolEntry,
+  if (!PrepareAndExecuteRegExp(masm, regexp, input, lastIndex,
+                               Register::Invalid(), temp1, temp2, temp3,
+                               initialStringHeap, &notFound, &oolEntry,
                                JitZone::StubKind::RegExpSearcher)) {
     return nullptr;
   }
@@ -3524,14 +3543,16 @@ void CodeGenerator::visitRegExpSearcher(LRegExpSearcher* lir) {
     Register input = ToRegister(lir->string());
     Register regexp = ToRegister(lir->regexp());
 
+    pushArg(Imm32(false));
     pushArg(lastIndex);
     pushArg(input);
     pushArg(regexp);
 
     // We are not using oolCallVM because we are in a Call, and that live
     // registers are already saved by the the register allocator.
-    using Fn = bool (*)(JSContext* cx, HandleObject regexp, HandleString input,
-                        int32_t lastIndex, int32_t* result);
+    using Fn =
+        bool (*)(JSContext* cx, HandleObject regexp, HandleString input,
+                 int32_t lastIndex, bool useGlobalModeCache, int32_t* result);
     callVM<Fn, RegExpSearcherRaw>(lir);
 
     masm.jump(ool.rejoin());
@@ -3547,6 +3568,254 @@ void CodeGenerator::visitRegExpSearcher(LRegExpSearcher* lir) {
 
   masm.freeStack(RegExpReservedStack);
 }
+
+#ifdef NIGHTLY_BUILD
+void CodeGenerator::visitRegExpGlobalSearcher(LRegExpGlobalSearcher* lir) {
+  MOZ_ASSERT(ToRegister(lir->regexp()) == RegExpSearcherRegExpReg);
+  MOZ_ASSERT(ToRegister(lir->string()) == RegExpSearcherStringReg);
+  MOZ_ASSERT(ToRegister(lir->lastIndex()) == RegExpSearcherLastIndexReg);
+  MOZ_ASSERT(ToRegister(lir->useGlobalModeCache()) ==
+             RegExpUseGlobalModeCacheReg);
+  MOZ_ASSERT(ToRegister(lir->output()) == ReturnReg);
+
+  static_assert(RegExpSearcherRegExpReg != ReturnReg);
+  static_assert(RegExpSearcherStringReg != ReturnReg);
+  static_assert(RegExpSearcherLastIndexReg != ReturnReg);
+  static_assert(RegExpUseGlobalModeCacheReg != ReturnReg);
+
+  masm.reserveStack(RegExpReservedStack);
+
+  auto* ool = new (alloc()) LambdaOutOfLineCode([=, this](OutOfLineCode& ool) {
+    Register lastIndex = ToRegister(lir->lastIndex());
+    Register input = ToRegister(lir->string());
+    Register regexp = ToRegister(lir->regexp());
+    Register useGlobalModeCache = ToRegister(lir->useGlobalModeCache());
+
+    pushArg(useGlobalModeCache);
+    pushArg(lastIndex);
+    pushArg(input);
+    pushArg(regexp);
+
+    using Fn =
+        bool (*)(JSContext* cx, HandleObject regexp, HandleString input,
+                 int32_t lastIndex, bool useGlobalModeCache, int32_t* result);
+    callVM<Fn, RegExpSearcherRaw>(lir);
+
+    masm.jump(ool.rejoin());
+  });
+  addOutOfLineCode(ool, lir->mir());
+
+  JitCode* regExpGlobalSearcherStub =
+      snapshot_->getZoneStub(JitZone::StubKind::RegExpGlobalSearcher);
+  masm.call(regExpGlobalSearcherStub);
+  masm.branch32(Assembler::Equal, ReturnReg, Imm32(RegExpSearcherResultFailed),
+                ool->entry());
+  masm.bind(ool->rejoin());
+
+  masm.freeStack(RegExpReservedStack);
+}
+
+void CodeGenerator::visitMaybeAcquireGlobalRegExpCache(
+    LMaybeAcquireGlobalRegExpCache* lir) {
+  masm.maybeAcquireGlobalRegExpCache(ToRegister(lir->flags()),
+                                     ToRegister(lir->output()),
+                                     ToRegister(lir->temp0()));
+}
+
+void CodeGenerator::visitRegExpReleaseGlobalCache(
+    LRegExpReleaseGlobalCache* lir) {
+  masm.releaseRegExpGlobalCache(ToRegister(lir->temp0()));
+}
+#endif
+
+#ifdef NIGHTLY_BUILD
+JitCode* JitZone::generateRegExpGlobalSearcherStub(JSContext* cx) {
+  JitSpew(JitSpew_Codegen, "# Emitting RegExpGlobalSearcher stub");
+  MOZ_ASSERT(IsRegExpGlobalModeCacheEnabled());
+
+  Register regexp = RegExpSearcherRegExpReg;
+  Register input = RegExpSearcherStringReg;
+  Register lastIndex = RegExpSearcherLastIndexReg;
+  Register useGlobalModeCache = RegExpUseGlobalModeCacheReg;
+  Register result = ReturnReg;
+
+  static_assert(RegExpUseGlobalModeCacheReg != ReturnReg);
+
+  AllocatableGeneralRegisterSet regs(GeneralRegisterSet::All());
+  regs.take(input);
+  regs.take(regexp);
+  regs.take(lastIndex);
+  regs.take(useGlobalModeCache);
+  regs.take(result);
+
+  Register temp1 = regs.takeAny();
+  Register temp2 = regs.takeAny();
+  Register temp3 = regs.takeAny();
+  Register temp4 = regs.takeAny();  // receives engine result (N matches)
+
+  TempAllocator temp(&cx->tempLifoAlloc());
+  JitContext jcx(cx);
+  StackMacroAssembler masm(cx, temp);
+  AutoCreatedBy acb(masm, "JitZone::generateRegExpGlobalSearcherStub");
+
+  masm.indirectTarget(TargetKind::Call);
+
+#  ifdef JS_USE_LINK_REGISTER
+  masm.pushRegs(LinkRegister, FramePointer);
+#  else
+  masm.push(FramePointer);
+#  endif
+  masm.moveStackPtrTo(FramePointer);
+
+#  ifdef DEBUG
+  masm.loadJSContext(temp1);
+  masm.store32(Imm32(RegExpSearcherLastLimitSentinel),
+               Address(temp1, JSContext::offsetOfRegExpSearcherLastLimit()));
+#  endif
+
+  Label notFound, oolEntry, onMatch;
+
+  // If not using the global mode cache, skip to the engine run.
+  Label runEngine;
+  masm.branchTest32(Assembler::Zero, useGlobalModeCache, useGlobalModeCache,
+                    &runEngine);
+
+  using CacheData = JSContext::RegExpGlobalCacheData;
+  constexpr auto matchesOffset = offsetof(CacheData, matches);
+  masm.movePtr(ImmPtr(masm.runtime()->addressOfRegExpGlobalCacheData()), temp3);
+
+  // Check for a cache hit: currentMatch < successfulMatches.
+  Label readFromCache;
+  masm.load32(Address(temp3, offsetof(CacheData, successfulMatches)), temp1);
+  masm.load32(Address(temp3, offsetof(CacheData, currentMatch)), temp2);
+  masm.branch32(Assembler::LessThan, temp2, temp1, &readFromCache);
+
+  // No cached matches remain. If reachedEnd is true, skip running the engine
+  // again.
+  masm.load32(Address(temp3, offsetof(CacheData, reachedEnd)), temp1);
+  masm.branch32(Assembler::NotEqual, temp1, Imm32(0), &notFound);
+
+  masm.bind(&runEngine);
+  if (!PrepareAndExecuteRegExp(
+          masm, regexp, input, lastIndex, useGlobalModeCache, temp1, temp2,
+          temp3, initialStringHeap, &notFound, &oolEntry,
+          JitZone::StubKind::RegExpGlobalSearcher, temp4)) {
+    return nullptr;
+  }
+
+  // Skip to engineMatchReady if this call is not using the cache.
+  Label engineMatchReady;
+  masm.branchTest32(Assembler::Zero, useGlobalModeCache, useGlobalModeCache,
+                    &engineMatchReady);
+
+  // Cache path: engine ran and returned the number of matches in temp4.
+  // Store cache state and return match 0 from the buffer.
+
+  // Reload temp3, PrepareAndExecuteRegExp uses it as scratch.
+  masm.movePtr(ImmPtr(masm.runtime()->addressOfRegExpGlobalCacheData()), temp3);
+
+  // The JIT searcher writes one MatchPair per match.
+  masm.move32(Imm32(1), temp1);
+  masm.store32(temp1, Address(temp3, offsetof(CacheData, pairsPerMatch)));
+
+  // Skip match 0, which we return now.
+  masm.store32(temp1, Address(temp3, offsetof(CacheData, currentMatch)));
+  masm.store32(temp4, Address(temp3, offsetof(CacheData, successfulMatches)));
+
+  // A partial batch means the engine exhausted the search.
+  masm.move32(Imm32(0), temp1);
+  Label cacheFull;
+  masm.branch32(Assembler::Equal, temp4, Imm32(GlobalModeCachePairCount),
+                &cacheFull);
+  masm.move32(Imm32(1), temp1);
+  masm.bind(&cacheFull);
+  masm.store32(temp1, Address(temp3, offsetof(CacheData, reachedEnd)));
+
+  masm.bind(&engineMatchReady);
+  {
+    Address pairsPointerAddress(FramePointer, RegExpInputOutputDataOffset +
+                                                  InputOutputDataSize +
+                                                  MatchPairs::offsetOfPairs());
+    masm.loadPtr(pairsPointerAddress, temp4);
+    masm.jump(&onMatch);
+  }
+
+  // Cache hit path: read the current match from the buffer and advance.
+  masm.bind(&readFromCache);
+  {
+    // temp2 = currentMatch (pair index k), temp1 = successfulMatches (stale).
+    masm.computeEffectiveAddress(
+        BaseIndex(temp3, temp2, TimesEight, matchesOffset), temp4);
+    // Advance currentMatch by pairsPerMatch.
+    masm.load32(Address(temp3, offsetof(CacheData, pairsPerMatch)), temp1);
+    masm.add32(temp1, temp2);
+    masm.store32(temp2, Address(temp3, offsetof(CacheData, currentMatch)));
+    masm.load32(Address(temp4, MatchPair::offsetOfStart()), lastIndex);
+  }
+
+  // temp4 points to the selected pair. For lazy statics, lastIndex is the
+  // match start on a cache hit and the original search start after an engine
+  // run.
+  masm.bind(&onMatch);
+  {
+    masm.load32(Address(temp4, MatchPair::offsetOfStart()), result);
+    masm.load32(Address(temp4, MatchPair::offsetOfLimit()), temp4);
+    // Update RegExpStatics so RegExp.$1 etc. reflect this match.
+    size_t staticsOffset = GlobalObjectData::offsetOfRegExpRealm() +
+                           RegExpRealm::offsetOfRegExpStatics();
+    masm.loadGlobalObjectData(temp1);
+    masm.loadPtr(Address(temp1, staticsOffset), temp1);
+    // result, limit, regexp, input and lastIndex are used after
+    // ABI calls inside UpdateRegExpStatics and must be preserved if volatile.
+    LiveGeneralRegisterSet volatileRegs;
+    if (result.volatile_()) {
+      volatileRegs.add(result);
+    }
+    if (temp4.volatile_()) {
+      volatileRegs.add(temp4);
+    }
+    if (regexp.volatile_()) {
+      volatileRegs.add(regexp);
+    }
+    if (input.volatile_()) {
+      volatileRegs.add(input);
+    }
+    if (lastIndex.volatile_()) {
+      volatileRegs.add(lastIndex);
+    }
+    UpdateRegExpStatics(masm, regexp, input, lastIndex, temp1, temp2, temp3,
+                        initialStringHeap, volatileRegs);
+    masm.loadJSContext(input);
+    masm.store32(temp4,
+                 Address(input, JSContext::offsetOfRegExpSearcherLastLimit()));
+    masm.pop(FramePointer);
+    masm.ret();
+  }
+
+  masm.bind(&notFound);
+  masm.move32(Imm32(RegExpSearcherResultNotFound), result);
+  masm.pop(FramePointer);
+  masm.ret();
+
+  masm.bind(&oolEntry);
+  masm.move32(Imm32(RegExpSearcherResultFailed), result);
+  masm.pop(FramePointer);
+  masm.ret();
+
+  Linker linker(masm);
+  JitCode* code = linker.newCode(cx, CodeKind::Other);
+  if (!code) {
+    return nullptr;
+  }
+
+  CollectPerfSpewerJitCodeProfile(code, "RegExpGlobalSearcherStub");
+#  ifdef MOZ_VTUNE
+  vtune::MarkStub(code, "RegExpGlobalSearcherStub");
+#  endif
+
+  return code;
+}
+#endif
 
 void CodeGenerator::visitRegExpSearcherLastLimit(
     LRegExpSearcherLastLimit* lir) {
@@ -3599,8 +3868,9 @@ JitCode* JitZone::generateRegExpExecTestStub(JSContext* cx) {
   masm.loadRegExpLastIndex(regexp, input, lastIndex, &notFoundZeroLastIndex);
 
   Label notFound, oolEntry;
-  if (!PrepareAndExecuteRegExp(masm, regexp, input, lastIndex, temp1, temp2,
-                               temp3, initialStringHeap, &notFound, &oolEntry,
+  if (!PrepareAndExecuteRegExp(masm, regexp, input, lastIndex,
+                               Register::Invalid(), temp1, temp2, temp3,
+                               initialStringHeap, &notFound, &oolEntry,
                                JitZone::StubKind::RegExpExecTest)) {
     return nullptr;
   }
@@ -3923,9 +4193,13 @@ void CodeGenerator::visitLambda(LLambda* lir) {
     Label skipBarrier;
     masm.branchPtrInNurseryChunk(Assembler::NotEqual, envChain, tempReg,
                                  &skipBarrier);
-    saveVolatile(tempReg);
+    LiveRegisterSet regs = liveVolatileRegsWithoutTemps(lir);
+    if (output.volatile_()) {
+      regs.addUnchecked(output);
+    }
+    masm.PushRegsInMask(regs);
     emitPostWriteBarrier(output);
-    restoreVolatile(tempReg);
+    masm.PopRegsInMask(regs);
     masm.bind(&skipBarrier);
   }
 
@@ -6923,6 +7197,9 @@ void JitRuntime::generateIonGenericCallStub(MacroAssembler& masm,
 #ifdef JS_USE_LINK_REGISTER
     masm.popReturnAddress();
 #endif
+#ifdef JS_CODEGEN_ARM64
+    masm.syncStackPtr();
+#endif
   } else {
     // Construct the JitFrameLayout.
     masm.PushCalleeToken(calleeReg, isConstructing);
@@ -7171,8 +7448,8 @@ void JitRuntime::generateIonGenericHandleUnderflow(MacroAssembler& masm,
     // at all times, we peel the first two words out of the loop.
     masm.loadPtr(Address(src, 0), scratch);
     masm.storePtr(scratch, Address(dest, 0));
-    masm.loadPtr(Address(src, sizeof(uintptr_t)), scratch);
-    masm.storePtr(scratch, Address(dest, sizeof(uintptr_t)));
+    masm.copyReturnAddress(Address(src, sizeof(uintptr_t)),
+                           Address(dest, sizeof(uintptr_t)), scratch);
     masm.movePtr(dest, FramePointer);
     masm.addPtr(Imm32(2 * sizeof(uintptr_t)), src);
     masm.addPtr(Imm32(2 * sizeof(uintptr_t)), dest);
@@ -7455,8 +7732,9 @@ void JitRuntime::generateIonGenericCallBoundFunction(MacroAssembler& masm,
     // IonGenericCallUpdateFrame.
     masm.loadPtr(Address(FramePointer, 0), scratch3);
     masm.storePtr(scratch3, Address(masm.getStackPointer(), 0));
-    masm.loadPtr(Address(FramePointer, sizeof(uintptr_t)), scratch3);
-    masm.storePtr(scratch3, Address(masm.getStackPointer(), sizeof(uintptr_t)));
+    masm.copyReturnAddress(Address(FramePointer, sizeof(uintptr_t)),
+                           Address(masm.getStackPointer(), sizeof(uintptr_t)),
+                           scratch3);
     masm.moveStackPtrTo(FramePointer);
   }
 
@@ -8960,7 +9238,7 @@ void CodeGenerator::emitWasmAnyrefResultChecks(LInstruction* lir,
   masm.branchWasmRefIsSubtype(output, wasm::MaybeRefType(), destType.value(),
                               &ok, /*onSuccess=*/true,
                               /*signalNullChecks=*/false, temp1, temp2, temp3);
-  masm.breakpoint();
+  masm.crash();
   masm.bind(&ok);
 
   if (needs.needScratch2) {
@@ -9146,7 +9424,8 @@ bool CodeGenerator::generateBlock(LBlock* current, size_t blockNumber,
     }
 
 #ifdef CHECK_OSIPOINT_REGISTERS
-    if (iter->safepoint() && !compilingWasm) {
+    if (iter->safepoint() && iter->safepoint()->hasOsiPoint() &&
+        !compilingWasm) {
       resetOsiPointRegs(iter->safepoint());
     }
 #endif
@@ -10626,10 +10905,9 @@ static void TableIteratorFinish(MacroAssembler& masm, Register iter,
 }
 
 template <>
-void CodeGenerator::emitLoadIteratorValues<MapObject>(const MInstruction* mir,
-                                                      Register result,
-                                                      Register temp,
-                                                      Register front) {
+void CodeGenerator::emitLoadIteratorValues<MapObject>(
+    const MInstruction* mir, Register result, Register temp, Register front,
+    const LiveRegisterSet& barrierRegs) {
   size_t elementsOffset = NativeObject::offsetOfFixedElements();
 
   Address keyAddress(front, MapObject::Table::Entry::offsetOfKey());
@@ -10647,18 +10925,17 @@ void CodeGenerator::emitLoadIteratorValues<MapObject>(const MInstruction* mir,
                                 &skipBarrier);
   {
     masm.bind(&emitBarrier);
-    saveVolatile(temp);
+    masm.PushRegsInMask(barrierRegs);
     emitPostWriteBarrier(result);
-    restoreVolatile(temp);
+    masm.PopRegsInMask(barrierRegs);
   }
   masm.bind(&skipBarrier);
 }
 
 template <>
-void CodeGenerator::emitLoadIteratorValues<SetObject>(const MInstruction* mir,
-                                                      Register result,
-                                                      Register temp,
-                                                      Register front) {
+void CodeGenerator::emitLoadIteratorValues<SetObject>(
+    const MInstruction* mir, Register result, Register temp, Register front,
+    const LiveRegisterSet& barrierRegs) {
   size_t elementsOffset = NativeObject::offsetOfFixedElements();
 
   Address keyAddress(front, SetObject::Table::offsetOfEntryKey());
@@ -10670,9 +10947,9 @@ void CodeGenerator::emitLoadIteratorValues<SetObject>(const MInstruction* mir,
   masm.branchValueIsNurseryCell(Assembler::NotEqual, keyAddress, temp,
                                 &skipBarrier);
   {
-    saveVolatile(temp);
+    masm.PushRegsInMask(barrierRegs);
     emitPostWriteBarrier(result);
-    restoreVolatile(temp);
+    masm.PopRegsInMask(barrierRegs);
   }
   masm.bind(&skipBarrier);
 }
@@ -10715,7 +10992,12 @@ void CodeGenerator::emitGetNextEntryForIterator(LGetNextEntryForIterator* lir) {
   {
     TableIteratorLoadEntry<TableObject>(masm, iter, temp, front);
 
-    emitLoadIteratorValues<TableObject>(lir->mir(), result, temp, front);
+    // The safepoint records the temps as live, which keeps |dataLength| and
+    // |front|.
+    LiveRegisterSet barrierRegs = liveVolatileRegs(lir);
+    barrierRegs.takeUnchecked(temp);
+    emitLoadIteratorValues<TableObject>(lir->mir(), result, temp, front,
+                                        barrierRegs);
 
     TableIteratorAdvance<TableObject>(masm, iter, front, dataLength, temp);
 
@@ -10837,7 +11119,7 @@ void CodeGenerator::visitWasmCall(LWasmCall* lir) {
 #ifdef DEBUG
   Label ok;
   masm.branchTestStackPtr(Assembler::Zero, Imm32(WasmStackAlignment - 1), &ok);
-  masm.breakpoint();
+  masm.crash();
   masm.bind(&ok);
 #endif
 
@@ -11091,10 +11373,6 @@ void CodeGenerator::visitWasmPrepareResume(LWasmPrepareResume* lir) {
   MWasmPrepareResume* mir = lir->mir();
   Register cont = ToRegister(lir->cont());
   Register output = ToRegister(lir->output());
-  Register scratch1 = ToRegister(lir->temp0());
-  Register scratch2 = ToRegister(lir->temp1());
-  uint32_t resumeParamsAreaBase =
-      mir->resumeParamsArea()->toWasmStackResultArea()->base();
   wasm::TrapSiteDesc trapSiteDesc = mir->trapSiteDesc();
 
   auto* ool = new (alloc())
@@ -11103,8 +11381,7 @@ void CodeGenerator::visitWasmPrepareResume(LWasmPrepareResume* lir) {
       });
   addOutOfLineCode(ool, (const BytecodeSite*)nullptr);
 
-  wasm::EmitPrepareResume(masm, cont, resumeParamsAreaBase, output, scratch1,
-                          scratch2, ool->entry());
+  wasm::EmitPrepareResume(masm, cont, output, ool->entry());
 }
 
 void CodeGenerator::visitWasmResume(LWasmResume* lir) {
@@ -11173,6 +11450,12 @@ void CodeGenerator::visitWasmResume(LWasmResume* lir) {
 
   // Jump to the fallthrough block
   jumpToBlock(mir->fallthroughBlock());
+}
+
+void CodeGenerator::visitWasmFinishContBind(LWasmFinishContBind* lir) {
+  wasm::EmitFinishContBind(masm, ToRegister(lir->inputCont()),
+                           ToRegister(lir->outputCont()),
+                           ToRegister(lir->temp0()), lir->mir()->boundBytes());
 }
 #endif  // ENABLE_WASM_JSPI
 
@@ -16351,14 +16634,16 @@ void CodeGenerator::visitStoreElementHoleT(LStoreElementHoleT* lir) {
   Register index = ToRegister(lir->index());
   Register temp = ToRegister(lir->temp0());
 
-  auto* ool = new (alloc()) LambdaOutOfLineCode([=, this](OutOfLineCode& ool) {
-    Label bail;
-    masm.prepareOOBStoreElement(obj, index, elements, temp, &bail,
-                                liveVolatileRegs(lir));
-    bailoutFrom(&bail, lir->snapshot());
+  MIRType valueType = lir->mir()->value()->type();
+  MOZ_ASSERT(valueType != MIRType::MagicHole);
+  ConstantOrRegister val = ToConstantOrRegister(lir->value(), valueType);
 
-    // Jump to the inline path where we will store the value.
-    // We rejoin after the prebarrier, because the memory is uninitialized.
+  auto* ool = new (alloc()) LambdaOutOfLineCode([=, this](OutOfLineCode& ool) {
+    // There's no pre-barrier because the memory is uninitialized.
+    Label bail;
+    masm.storeOOBElement(obj, index, elements, val, temp, &bail,
+                         liveVolatileRegs(lir));
+    bailoutFrom(&bail, lir->snapshot());
     masm.jump(ool.rejoin());
   });
   addOutOfLineCode(ool, lir->mir());
@@ -16367,15 +16652,10 @@ void CodeGenerator::visitStoreElementHoleT(LStoreElementHoleT* lir) {
   masm.spectreBoundsCheck32(index, initLength, temp, ool->entry());
 
   emitPreBarrier(lir->mir(), BaseObjectElementIndex(elements, index));
-
-  masm.bind(ool->rejoin());
-
-  MIRType valueType = lir->mir()->value()->type();
-  MOZ_ASSERT(valueType != MIRType::MagicHole);
-
-  ConstantOrRegister val = ToConstantOrRegister(lir->value(), valueType);
   masm.storeUnboxedValue(val, valueType,
                          BaseObjectElementIndex(elements, index));
+
+  masm.bind(ool->rejoin());
 
   if (ValueNeedsPostBarrier(lir->mir()->value())) {
     LiveRegisterSet regs = liveVolatileRegs(lir);
@@ -16391,13 +16671,11 @@ void CodeGenerator::visitStoreElementHoleV(LStoreElementHoleV* lir) {
   Register temp = ToRegister(lir->temp0());
 
   auto* ool = new (alloc()) LambdaOutOfLineCode([=, this](OutOfLineCode& ool) {
+    // There's no pre-barrier because the memory is uninitialized.
     Label bail;
-    masm.prepareOOBStoreElement(obj, index, elements, temp, &bail,
-                                liveVolatileRegs(lir));
+    masm.storeOOBElement(obj, index, elements, ConstantOrRegister(value), temp,
+                         &bail, liveVolatileRegs(lir));
     bailoutFrom(&bail, lir->snapshot());
-
-    // Jump to the inline path where we will store the value.
-    // We rejoin after the prebarrier, because the memory is uninitialized.
     masm.jump(ool.rejoin());
   });
   addOutOfLineCode(ool, lir->mir());
@@ -16406,9 +16684,9 @@ void CodeGenerator::visitStoreElementHoleV(LStoreElementHoleV* lir) {
   masm.spectreBoundsCheck32(index, initLength, temp, ool->entry());
 
   emitPreBarrier(lir->mir(), BaseObjectElementIndex(elements, index));
+  masm.storeValue(value, BaseObjectElementIndex(elements, index));
 
   masm.bind(ool->rejoin());
-  masm.storeValue(value, BaseObjectElementIndex(elements, index));
 
   if (ValueNeedsPostBarrier(lir->mir()->value())) {
     LiveRegisterSet regs = liveVolatileRegs(lir);
@@ -16489,6 +16767,14 @@ void CodeGenerator::visitArrayPush(LArrayPush* lir) {
 
   // Store the value.
   masm.storeValue(value, BaseObjectElementIndex(elementsTemp, length));
+
+  {
+    LiveRegisterSet regs = liveVolatileRegs(lir);
+    regs.addUnchecked(obj);
+    regs.addUnchecked(length);
+    regs.addUnchecked(value);
+    masm.maybeSleepForConcurrentMarkingMutatorDelays(regs, elementsTemp);
+  }
 
   // Update length and initialized length.
   masm.add32(Imm32(1), length);
@@ -17777,7 +18063,7 @@ bool CodeGenerator::generate(const WarpSnapshot* snapshot) {
   if (!safepointIndices_.reserve(maxSafepointIndices)) {
     return false;
   }
-  if (!osiIndices_.reserve(graph.numSafepoints())) {
+  if (!osiIndices_.reserve(graph.numOsiPoints())) {
     return false;
   }
 
@@ -17864,9 +18150,10 @@ bool CodeGenerator::generate(const WarpSnapshot* snapshot) {
   // execute.
   MOZ_ASSERT(safepointIndices_.length() <= maxSafepointIndices);
 
-  // For each instruction with a safepoint, we have an OSI point inserted after
-  // which handles bailouts in case of invalidation of the code.
-  MOZ_ASSERT(osiIndices_.length() == graph.numSafepoints());
+  // For each instruction with a safepoint, other than those assigned by
+  // assignSafepointForLiveRegs, we have an OSI point inserted after which
+  // handles bailouts in case of invalidation of the code.
+  MOZ_ASSERT(osiIndices_.length() == graph.numOsiPoints());
 
   return !masm.oom();
 }
@@ -18063,7 +18350,7 @@ bool CodeGenerator::link(JSContext* cx) {
     }
 
     // Mark the jitcode as having a bytecode map.
-    code->setHasBytecodeMap();
+    code->setHasBytecodeMapUnlocked();
   } else {
     // Add a dumy jitcodeGlobalTable entry.
     auto entry = MakeJitcodeGlobalEntry<DummyEntry>(cx, code, code->raw(),
@@ -18080,16 +18367,16 @@ bool CodeGenerator::link(JSContext* cx) {
     }
 
     // Mark the jitcode as having a bytecode map.
-    code->setHasBytecodeMap();
+    code->setHasBytecodeMapUnlocked();
   }
 
   RootedBuffer<IonScript> ionScript(cx);
   ionScript = IonScript::New(
-      cx, compilationId, graph.localSlotsSize(), argumentSlots, frameDepth_,
-      snapshots_.listSize(), snapshots_.RVATableSize(), recovers_.size(),
-      graph.numConstants(), numNurseryObjects, safepointIndices_.length(),
-      osiIndices_.length(), icList_.length(), runtimeData_.length(),
-      safepoints_.size());
+      cx, script->jitScript(), compilationId, graph.localSlotsSize(),
+      argumentSlots, frameDepth_, snapshots_.listSize(),
+      snapshots_.RVATableSize(), recovers_.size(), graph.numConstants(),
+      numNurseryObjects, safepointIndices_.length(), osiIndices_.length(),
+      icList_.length(), runtimeData_.length(), safepoints_.size());
   if (!ionScript) {
     return false;
   }
@@ -18444,9 +18731,12 @@ template <typename T>
 static void EmitLoadAndUnbox(MacroAssembler& masm, const T& src, MIRType type,
                              bool fallible, AnyRegister dest, Register64 temp,
                              Label* fail) {
-  MOZ_ASSERT_IF(type == MIRType::Double, temp != Register64::Invalid());
   if (type == MIRType::Double) {
     MOZ_ASSERT(dest.isFloat());
+    if (temp == Register64::Invalid()) {
+      masm.ensureDouble(src, dest.fpu(), fail);
+      return;
+    }
 #if defined(JS_NUNBOX32)
     auto tempVal = ValueOperand(temp.high, temp.low);
 #else
@@ -19217,11 +19507,9 @@ void CodeGenerator::visitLoadSlotByIteratorIndexIndexed(
   visitLoadSlotByIteratorIndexCommon(object, indexScratch, kindScratch, result);
 }
 
-void CodeGenerator::visitStoreSlotByIteratorIndexCommon(const MInstruction* mir,
-                                                        Register object,
-                                                        Register indexScratch,
-                                                        Register kindScratch,
-                                                        ValueOperand value) {
+void CodeGenerator::visitStoreSlotByIteratorIndexCommon(
+    LInstruction* lir, const MInstruction* mir, Register object,
+    Register indexScratch, Register kindScratch, ValueOperand value) {
   Label notDynamicSlot, notFixedSlot, done, doStore;
   masm.branch32(Assembler::NotEqual, kindScratch,
                 Imm32(uint32_t(PropertyIndex::Kind::DynamicSlot)),
@@ -19267,9 +19555,9 @@ void CodeGenerator::visitStoreSlotByIteratorIndexCommon(const MInstruction* mir,
   masm.branchValueIsNurseryCell(Assembler::NotEqual, value, kindScratch, &done);
   masm.branchPtrInNurseryChunk(Assembler::Equal, object, kindScratch, &done);
 
-  saveVolatile(kindScratch);
+  saveLiveVolatileWithoutTemps(lir, kindScratch);
   emitPostWriteBarrier(object);
-  restoreVolatile(kindScratch);
+  restoreLiveVolatileWithoutTemps(lir, kindScratch);
 
   masm.bind(&done);
 }
@@ -19285,7 +19573,7 @@ void CodeGenerator::visitStoreSlotByIteratorIndex(
   masm.extractCurrentIndexAndKindFromIterator(iterator, indexScratch,
                                               kindScratch);
 
-  visitStoreSlotByIteratorIndexCommon(lir->mir(), object, indexScratch,
+  visitStoreSlotByIteratorIndexCommon(lir, lir->mir(), object, indexScratch,
                                       kindScratch, value);
 }
 
@@ -19301,7 +19589,7 @@ void CodeGenerator::visitStoreSlotByIteratorIndexIndexed(
   masm.extractIndexAndKindFromIteratorByIterIndex(iterator, index, kindScratch,
                                                   indexScratch);
 
-  visitStoreSlotByIteratorIndexCommon(lir->mir(), object, indexScratch,
+  visitStoreSlotByIteratorIndexCommon(lir, lir->mir(), object, indexScratch,
                                       kindScratch, value);
 }
 
@@ -19403,7 +19691,7 @@ void CodeGenerator::visitTypeOfV(LTypeOfV* lir) {
     Register output = ToRegister(lir->output());
 
     Register obj = masm.extractObject(input, temp);
-    emitTypeOfObject(obj, output, ool.rejoin());
+    emitTypeOfObject(lir, obj, output, ool.rejoin());
     masm.jump(ool.rejoin());
   });
   addOutOfLineCode(ool, lir->mir());
@@ -19456,8 +19744,8 @@ void CodeGenerator::visitTypeOfV(LTypeOfV* lir) {
   masm.bind(ool->rejoin());
 }
 
-void CodeGenerator::emitTypeOfObject(Register obj, Register output,
-                                     Label* done) {
+void CodeGenerator::emitTypeOfObject(LInstruction* lir, Register obj,
+                                     Register output, Label* done) {
   Label slowCheck, isObject, isCallable, isUndefined;
   masm.typeOfObject(obj, output, &slowCheck, &isObject, &isCallable,
                     &isUndefined);
@@ -19476,13 +19764,13 @@ void CodeGenerator::emitTypeOfObject(Register obj, Register output,
 
   masm.bind(&slowCheck);
 
-  saveVolatile(output);
+  saveLiveVolatileWithoutTemps(lir, output);
   using Fn = JSType (*)(JSObject*);
   masm.setupAlignedABICall();
   masm.passABIArg(obj);
   masm.callWithABI<Fn, js::TypeOfObject>();
   masm.storeCallInt32Result(output);
-  restoreVolatile(output);
+  restoreLiveVolatileWithoutTemps(lir, output);
 }
 
 void CodeGenerator::visitTypeOfO(LTypeOfO* lir) {
@@ -19490,7 +19778,7 @@ void CodeGenerator::visitTypeOfO(LTypeOfO* lir) {
   Register output = ToRegister(lir->output());
 
   Label done;
-  emitTypeOfObject(obj, output, &done);
+  emitTypeOfObject(lir, obj, output, &done);
   masm.bind(&done);
 }
 
@@ -19511,15 +19799,15 @@ void CodeGenerator::visitTypeOfName(LTypeOfName* lir) {
   masm.loadPtr(BaseIndex(output, input, ScalePointer), output);
 }
 
-void CodeGenerator::emitTypeOfIsObjectOOL(MTypeOfIs* mir, Register obj,
-                                          Register output) {
-  saveVolatile(output);
+void CodeGenerator::emitTypeOfIsObjectOOL(LInstruction* lir, MTypeOfIs* mir,
+                                          Register obj, Register output) {
+  saveLiveVolatileWithoutTemps(lir, output);
   using Fn = JSType (*)(JSObject*);
   masm.setupAlignedABICall();
   masm.passABIArg(obj);
   masm.callWithABI<Fn, js::TypeOfObject>();
   masm.storeCallInt32Result(output);
-  restoreVolatile(output);
+  restoreLiveVolatileWithoutTemps(lir, output);
 
   auto cond = JSOpToCondition(mir->jsop(), /* isSigned = */ false);
   masm.cmp32Set(cond, output, Imm32(mir->jstype()), output);
@@ -19581,7 +19869,7 @@ void CodeGenerator::visitTypeOfIsNonPrimitiveV(LTypeOfIsNonPrimitiveV* lir) {
 
     Register obj = masm.extractObject(input, temp);
 
-    emitTypeOfIsObjectOOL(lir->mir(), obj, output);
+    emitTypeOfIsObjectOOL(lir, lir->mir(), obj, output);
 
     masm.jump(ool.rejoin());
   });
@@ -19639,7 +19927,7 @@ void CodeGenerator::visitTypeOfIsNonPrimitiveO(LTypeOfIsNonPrimitiveO* lir) {
     Register input = ToRegister(lir->input());
     Register output = ToRegister(lir->output());
 
-    emitTypeOfIsObjectOOL(lir->mir(), input, output);
+    emitTypeOfIsObjectOOL(lir, lir->mir(), input, output);
 
     masm.jump(ool.rejoin());
   });
@@ -20887,14 +21175,15 @@ void CodeGenerator::visitGuardDOMExpandoMissingOrGuardShape(
   masm.bind(&done);
 }
 
-void CodeGenerator::emitIsCallableOOL(Register object, Register output) {
-  saveVolatile(output);
+void CodeGenerator::emitIsCallableOOL(LInstruction* lir, Register object,
+                                      Register output) {
+  saveLiveVolatileWithoutTemps(lir, output);
   using Fn = bool (*)(JSObject* obj);
   masm.setupAlignedABICall();
   masm.passABIArg(object);
   masm.callWithABI<Fn, ObjectIsCallable>();
   masm.storeCallBoolResult(output);
-  restoreVolatile(output);
+  restoreLiveVolatileWithoutTemps(lir, output);
 }
 
 void CodeGenerator::visitIsCallableO(LIsCallableO* ins) {
@@ -20902,7 +21191,7 @@ void CodeGenerator::visitIsCallableO(LIsCallableO* ins) {
   Register output = ToRegister(ins->output());
 
   auto* ool = new (alloc()) LambdaOutOfLineCode([=, this](OutOfLineCode& ool) {
-    emitIsCallableOOL(object, output);
+    emitIsCallableOOL(ins, object, output);
     masm.jump(ool.rejoin());
   });
   addOutOfLineCode(ool, ins->mir());
@@ -20921,7 +21210,7 @@ void CodeGenerator::visitIsCallableV(LIsCallableV* ins) {
   masm.fallibleUnboxObject(val, temp, &notObject);
 
   auto* ool = new (alloc()) LambdaOutOfLineCode([=, this](OutOfLineCode& ool) {
-    emitIsCallableOOL(temp, output);
+    emitIsCallableOOL(ins, temp, output);
     masm.jump(ool.rejoin());
   });
   addOutOfLineCode(ool, ins->mir());
@@ -20940,13 +21229,13 @@ void CodeGenerator::visitIsConstructor(LIsConstructor* ins) {
   Register output = ToRegister(ins->output());
 
   auto* ool = new (alloc()) LambdaOutOfLineCode([=, this](OutOfLineCode& ool) {
-    saveVolatile(output);
+    saveLiveVolatileWithoutTemps(ins, output);
     using Fn = bool (*)(JSObject* obj);
     masm.setupAlignedABICall();
     masm.passABIArg(object);
     masm.callWithABI<Fn, ObjectIsConstructor>();
     masm.storeCallBoolResult(output);
-    restoreVolatile(output);
+    restoreLiveVolatileWithoutTemps(ins, output);
     masm.jump(ool.rejoin());
   });
   addOutOfLineCode(ool, ins->mir());
@@ -21132,8 +21421,7 @@ void CodeGenerator::visitHasClass(LHasClass* ins) {
   Register output = ToRegister(ins->output());
 
   masm.loadObjClassUnsafe(lhs, output);
-  masm.cmpPtrSet(Assembler::Equal, output, ImmPtr(ins->mir()->getClass()),
-                 output);
+  masm.cmpPtrSet(Assembler::Equal, output, ImmPtr(ins->mir()->clasp()), output);
 }
 
 void CodeGenerator::visitHasShape(LHasShape* ins) {

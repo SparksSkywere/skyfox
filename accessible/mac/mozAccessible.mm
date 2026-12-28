@@ -36,6 +36,7 @@
 #include "nsRect.h"
 #include "nsCocoaUtils.h"
 #include "nsCocoaWindow.h"
+#include "nsContentUtils.h"
 #include "nsCoord.h"
 #include "nsObjCExceptions.h"
 #include "nsWhitespaceTokenizer.h"
@@ -448,10 +449,6 @@ static bool IsNonNativePopover(Accessible* aAccessible) {
   // These are special. They map to roles::NOTHING
   // and are instructed by the ARIA map to use the native host role.
   roleAtom = [self ARIARole];
-
-  if (roleAtom == nsGkAtoms::log) {
-    return @"AXApplicationLog";
-  }
 
   if (roleAtom == nsGkAtoms::timer) {
     return @"AXApplicationTimer";
@@ -984,13 +981,27 @@ static bool ProvidesTitle(const Accessible* aAccessible, nsString& aName) {
     return nil;
   }
 
-  // Rename the Meta and Alt keys to the labels printed on Apple keyboards.
+  // Rename the Meta, Alt, and Enter keys to the localized labels printed on
+  // Apple keyboards.
   nsAutoString platformShortcut;
   auto processAndAppendKey = [&](const nsAString& aKey) {
     if (aKey.LowerCaseEqualsLiteral("meta")) {
-      platformShortcut.AppendLiteral("Command");
+      nsAutoString commandStr;
+      Accessible::TranslateString("a11y-key-command"_ns, commandStr);
+      platformShortcut.Append(commandStr.IsEmpty() ? u"Command"
+                                                   : commandStr.get());
     } else if (aKey.LowerCaseEqualsLiteral("alt")) {
-      platformShortcut.AppendLiteral("Option");
+      nsAutoString optionStr;
+      Accessible::TranslateString("a11y-key-option"_ns, optionStr);
+      platformShortcut.Append(optionStr.IsEmpty() ? u"Option"
+                                                  : optionStr.get());
+    } else if (aKey.LowerCaseEqualsLiteral("enter")) {
+      nsAutoString returnStr;
+      (void)nsContentUtils::FormatFluentString(
+          dom::FluentResourceFile::TOOLKIT_KEYS, "keyboard-key-return"_ns, {},
+          returnStr);
+      platformShortcut.Append(returnStr.IsEmpty() ? u"Return"
+                                                  : returnStr.get());
     } else {
       platformShortcut.Append(aKey);
     }

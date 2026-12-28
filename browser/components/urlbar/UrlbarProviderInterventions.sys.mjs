@@ -445,7 +445,7 @@ export class UrlbarProviderInterventions extends UrlbarProvider {
       !queryContext.searchString ||
       queryContext.searchString.length > UrlbarShared.MAX_TEXT_LENGTH ||
       lazy.UrlUtils.REGEXP_LIKE_PROTOCOL.test(queryContext.searchString) ||
-      !EN_LOCALE_MATCH.test(Services.locale.appLocaleAsBCP47) ||
+      !EN_LOCALE_MATCH.test(Services.locale.appLocale) ||
       !Services.policies.isAllowed("urlbarinterventions") ||
       (await this.queryInstance
         .getProvider(lazy.UrlbarProviderGlobalActions.name)
@@ -747,19 +747,6 @@ function openClearHistoryDialog(window) {
 }
 
 function restartBrowser() {
-  // Notify all windows that an application quit has been requested.
-  let cancelQuit = Cc["@mozilla.org/supports-PRBool;1"].createInstance(
-    Ci.nsISupportsPRBool
-  );
-  Services.obs.notifyObservers(
-    cancelQuit,
-    "quit-application-requested",
-    "restart"
-  );
-  // Something aborted the quit process.
-  if (cancelQuit.data) {
-    return;
-  }
   // If already in safe mode restart in safe mode.
   if (Services.appinfo.inSafeMode) {
     Services.startup.restartInSafeMode(Ci.nsIAppStartup.eAttemptQuit);

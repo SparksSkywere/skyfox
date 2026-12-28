@@ -22,6 +22,7 @@
 #include "mozilla/StaticPrefs_network.h"
 #include "mozilla/StaticPrefs_security.h"
 #include "mozilla/StaticPtr.h"
+#include "mozilla/intl/Localization.h"
 #include "nsXULAppAPI.h"
 
 #include "ExternalHelperAppParent.h"
@@ -57,6 +58,7 @@
 #include "nsUnicodeProperties.h"
 #include "mozilla/Utf16.h"
 #include "mozilla/Utf8.h"
+#include "mozilla/Utf8Iter.h"
 
 // used to access our datastore of user-configured helper applications
 #include "nsIHandlerService.h"
@@ -343,28 +345,17 @@ static Result<nsCOMPtr<nsIFile>, nsresult> GetPreferredDownloadsDirectory(
   MOZ_TRY(NS_GetSpecialDirectory(NS_OS_HOME_DIR, getter_AddRefs(dir)));
 
   // Get the appropriate translation of "Downloads"...
-  nsAutoString downloadLocalized;
-  rv = [&downloadLocalized]() {
-    nsresult rv;
-
-    nsCOMPtr<nsIStringBundleService> bundleService =
-        do_GetService(NS_STRINGBUNDLE_CONTRACTID, &rv);
-    NS_ENSURE_SUCCESS(rv, rv);
-
-    nsCOMPtr<nsIStringBundle> downloadBundle;
-    rv = bundleService->CreateBundle(
-        "chrome://mozapps/locale/downloads/downloads.properties",
-        getter_AddRefs(downloadBundle));
-    NS_ENSURE_SUCCESS(rv, rv);
-
-    return downloadBundle->GetStringFromName("downloadsFolder",
-                                             downloadLocalized);
-  }();
+  MOZ_ASSERT(NS_IsMainThread());
+  nsAutoCString downloadLocalized;
+  nsTArray<nsCString> resIds = {"toolkit/downloads/downloadUI.ftl"_ns};
+  RefPtr<intl::Localization> l10n = intl::Localization::Create(resIds, true);
+  l10n->FormatValueSync("download-ui-downloads-folder-name"_ns,
+                        downloadLocalized, IgnoreErrors());
   // ... or, failing that, just use "Downloads".
-  if (NS_FAILED(rv)) {
+  if (downloadLocalized.IsEmpty()) {
     downloadLocalized.AssignLiteral("Downloads");
   }
-  MOZ_TRY(dir->Append(downloadLocalized));
+  MOZ_TRY(dir->Append(NS_ConvertUTF8toUTF16(downloadLocalized)));
 
   // Cache the result for next time.
   {
@@ -487,6 +478,7 @@ static const nsDefaultMimeTypeEntry defaultMimeEntries[] = {
     {IMAGE_SVG_XML, "svg"},
     {TEXT_HTML, "html"},
     {TEXT_HTML, "htm"},
+    {TEXT_HTML, "shtml"},
     {IMAGE_GIF, "gif"},
     {IMAGE_WEBP, "webp"},
     {APPLICATION_XPINSTALL, "xpi"},
@@ -514,9 +506,6 @@ static const nsDefaultMimeTypeEntry defaultMimeEntries[] = {
     {VIDEO_MP4, "mp4"},
     {AUDIO_MP4, "m4a"},
     {AUDIO_MP3, "mp3"},
-#endif
-#ifdef MOZ_RAW
-    {VIDEO_RAW, "yuv"}
 #endif
 };
 
@@ -3871,12 +3860,17 @@ void nsExternalHelperAppService::SanitizeFileName(nsAString& aFileName,
       aFileName.Append(char(unit.toUint8()));
       continue;
     }
-    Maybe<char32_t> ch = DecodeOneUtf8CodePoint(unit, &cp, endUtf8);
+    char16_t lowSurrogate;
+    Maybe<char16_t> ch =
+        DecodeOneUtf8ScalarToUtf16(unit, &cp, endUtf8, &lowSurrogate);
     if (ch.isNothing()) {
       // Discard a possible broken final character.
       break;
     }
-    AppendUCS4ToUTF16(ch.value(), aFileName);
+    aFileName.Append(ch.value());
+    if (lowSurrogate) {
+      aFileName.Append(lowSurrogate);
+    }
   }
 
   // Trim any trailing space/vowel-separator/dots at the truncation point.

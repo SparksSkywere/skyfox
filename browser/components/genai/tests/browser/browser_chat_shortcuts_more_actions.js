@@ -184,11 +184,17 @@ add_task(async function test_more_actions_uncheck_all_turns_menu_off() {
       BrowserTestUtils.isHidden(notice),
       "No notice with an action left"
     );
+    const turnOff = document.getElementById("more-actions-turn-off");
+    Assert.ok(!turnOff.disabled, "Turn off is enabled with an action left");
 
     const menuWidth = moreActionsPanel.getBoundingClientRect().width;
     await clickToggle("more-actions-ai-toggle");
     await document.l10n.translateElements([notice]);
     Assert.ok(BrowserTestUtils.isVisible(notice), "The notice is shown");
+    Assert.ok(
+      turnOff.disabled,
+      "Turn off is disabled while the notice is shown"
+    );
     Assert.ok(notice.textContent.trim(), "The notice says what will happen");
     Assert.less(
       Math.abs(moreActionsPanel.getBoundingClientRect().width - menuWidth),
@@ -244,6 +250,7 @@ add_task(async function test_more_actions_uncheck_all_turns_menu_off() {
 
     await clickToggle("more-actions-search-toggle");
     Assert.ok(BrowserTestUtils.isHidden(notice), "Turning one on removes it");
+    Assert.ok(!turnOff.disabled, "Turning one on enables Turn off again");
     let menuHidden = BrowserTestUtils.waitForEvent(
       moreActionsPanel,
       "popuphidden"
@@ -359,12 +366,112 @@ add_task(async function test_more_actions_closes_with_bar() {
 });
 
 /**
+ * Check that a long three-dot menu header wraps to the width of the rows
+ * instead of widening the menu.
+ */
+add_task(async function test_more_actions_long_header_wraps() {
+  await SpecialPowers.pushPrefEnv({
+    set: [...MORE_ACTIONS_PREFS, ["browser.ml.chat.provider", ""]],
+  });
+
+  const header = document.getElementById("more-actions-header");
+  await BrowserTestUtils.withNewTab("data:text/plain,hi", async browser => {
+    const panel = await showSelectionMenu(browser);
+    const moreActionsPanel = await openMoreActions();
+    const toggle = document.getElementById("more-actions-copy-toggle");
+    const naturalWidth = toggle.getBoundingClientRect().width;
+
+    const moreActionsHidden = BrowserTestUtils.waitForEvent(
+      moreActionsPanel,
+      "popuphidden"
+    );
+    moreActionsPanel.hidePopup();
+    await moreActionsHidden;
+
+    header.removeAttribute("data-l10n-id");
+    header.textContent =
+      "Show these quick actions in the toolbar that appears whenever you select some text on a page. ".repeat(
+        2
+      );
+    await openMoreActions();
+
+    Assert.lessOrEqual(
+      toggle.getBoundingClientRect().width,
+      naturalWidth + 1,
+      "The header does not widen the menu"
+    );
+    const headerTextRange = document.createRange();
+    headerTextRange.selectNodeContents(header);
+    Assert.greater(
+      headerTextRange.getClientRects().length,
+      1,
+      "The header text wraps onto more than one line"
+    );
+
+    const panelHidden = BrowserTestUtils.waitForEvent(panel, "popuphidden");
+    panel.hide();
+    await panelHidden;
+  });
+
+  document.l10n.setAttributes(header, "genai-more-actions-header");
+  await document.l10n.translateElements([header]);
+  await SpecialPowers.popPrefEnv();
+});
+
+/**
+ * Check that the three-dot menu header stays centered when the menu is wider
+ * than the header text.
+ */
+add_task(async function test_more_actions_header_centered() {
+  await SpecialPowers.pushPrefEnv({
+    set: [...MORE_ACTIONS_PREFS, ["browser.ml.chat.provider", ""]],
+  });
+
+  await BrowserTestUtils.withNewTab("data:text/plain,hi", async browser => {
+    const panel = await showSelectionMenu(browser);
+    const moreActionsPanel = await openMoreActions();
+    const header = document.getElementById("more-actions-header");
+    const toggle = document.getElementById("more-actions-copy-toggle");
+
+    const naturalWidth = header.getBoundingClientRect().width;
+    const panelRect = moreActionsPanel.getBoundingClientRect();
+    moreActionsPanel.sizeTo(panelRect.width + 200, panelRect.height);
+    await TestUtils.waitForCondition(
+      () => header.getBoundingClientRect().width > naturalWidth + 100,
+      "The menu is wider than the header text"
+    );
+
+    const headerTextRange = document.createRange();
+    headerTextRange.selectNodeContents(header);
+    const textRect = headerTextRange.getBoundingClientRect();
+    const toggleRect = toggle.getBoundingClientRect();
+    Assert.less(
+      Math.abs(
+        textRect.left +
+          textRect.width / 2 -
+          (toggleRect.left + toggleRect.width / 2)
+      ),
+      1,
+      "The header text is centered in the menu"
+    );
+
+    const panelHidden = BrowserTestUtils.waitForEvent(panel, "popuphidden");
+    panel.hide();
+    await panelHidden;
+    moreActionsPanel.style.removeProperty("width");
+    moreActionsPanel.style.removeProperty("height");
+  });
+
+  await SpecialPowers.popPrefEnv();
+});
+
+/**
  * Check that the three-dot menu lines up with the bar it opens from, names the
- * chatbot row generically, and ends with a Manage settings row.
+ * chatbot row after the provider, and ends with a Manage settings row.
  */
 add_task(async function test_more_actions_menu_layout() {
   await SpecialPowers.pushPrefEnv({
-    set: [...MORE_ACTIONS_PREFS, ["browser.ml.chat.provider", ""]],
+    set: MORE_ACTIONS_PREFS,
   });
 
   await BrowserTestUtils.withNewTab("data:text/plain,hi", async browser => {
@@ -376,7 +483,11 @@ add_task(async function test_more_actions_menu_layout() {
     const moreActionsPanel = await openMoreActions();
 
     const aiToggle = document.getElementById("more-actions-ai-toggle");
-    Assert.equal(aiToggle.label, "Ask AI", "Chatbot row has a generic name");
+    Assert.equal(
+      aiToggle.label,
+      "Ask localhost",
+      "Chatbot row is named after the provider"
+    );
 
     Assert.ok(
       openSpy.calledWith(
@@ -388,14 +499,51 @@ add_task(async function test_more_actions_menu_layout() {
     openSpy.restore();
 
     const toggles = [
-      aiToggle,
-      document.getElementById("more-actions-search-toggle"),
       document.getElementById("more-actions-copy-toggle"),
+      document.getElementById("more-actions-search-toggle"),
+      aiToggle,
     ];
     const manageSettings = document.getElementById(
       "more-actions-manage-settings"
     );
+    const turnOff = document.getElementById("more-actions-turn-off");
+    const header = document.getElementById("more-actions-header");
     await manageSettings.updateComplete;
+    await turnOff.updateComplete;
+
+    Assert.less(
+      manageSettings.getBoundingClientRect().top,
+      turnOff.getBoundingClientRect().top,
+      "Turn off comes after Manage settings"
+    );
+
+    Assert.deepEqual(
+      [...moreActionsPanel.querySelectorAll("moz-toggle")].map(
+        toggle => toggle.id
+      ),
+      [
+        "more-actions-copy-toggle",
+        "more-actions-search-toggle",
+        "more-actions-ai-toggle",
+      ],
+      "The toggles run Copy, Search, Ask AI"
+    );
+
+    Assert.equal(
+      header.textContent,
+      "Show when you select text:",
+      "The menu has a header"
+    );
+    Assert.lessOrEqual(
+      header.getBoundingClientRect().bottom,
+      toggles[0].getBoundingClientRect().top,
+      "The header sits above the first toggle"
+    );
+    Assert.equal(
+      getComputedStyle(header).fontWeight,
+      "500",
+      "The header text is medium weight"
+    );
 
     const rowInset = parseFloat(getComputedStyle(aiToggle).paddingInlineEnd);
     Assert.greater(rowInset, 0, "Rows are inset from the menu edge");
@@ -466,7 +614,7 @@ add_task(async function test_more_actions_menu_layout() {
       "Manage settings spans the width of the toggle rows"
     );
 
-    for (const row of [...toggles, manageSettings]) {
+    for (const row of [...toggles, manageSettings, turnOff]) {
       const rowRect = row.getBoundingClientRect();
       const iconRect = row.shadowRoot
         .querySelector("img")
@@ -525,7 +673,8 @@ add_task(async function test_more_actions_menu_layout() {
     );
     Assert.lessOrEqual(
       menuContent.height -
-        (manageRect.bottom - toggles[0].getBoundingClientRect().top),
+        (turnOff.getBoundingClientRect().bottom -
+          header.getBoundingClientRect().top),
       20,
       "Little padding sits above the first row and below the last"
     );
@@ -535,7 +684,7 @@ add_task(async function test_more_actions_menu_layout() {
       "Little padding sits beside the rows"
     );
 
-    const copyToggle = toggles[2];
+    const copyToggle = toggles[0];
     EventUtils.synthesizeMouseAtCenter(
       copyToggle,
       { type: "mousemove" },
@@ -595,22 +744,24 @@ add_task(async function test_more_actions_menu_layout() {
     );
 
     for (const [toggle, icon] of [
-      [aiToggle, "highlights.svg"],
+      [document.getElementById("more-actions-copy-toggle"), "edit-copy.svg"],
       [
         document.getElementById("more-actions-search-toggle"),
         "search-glass.svg",
       ],
-      [document.getElementById("more-actions-copy-toggle"), "edit-copy.svg"],
+      [aiToggle, "highlights.svg"],
+      [turnOff, "power.svg"],
     ]) {
       await toggle.updateComplete;
       Assert.ok(
-        toggle.shadowRoot.querySelector("img.icon")?.src.endsWith(icon),
+        toggle.shadowRoot.querySelector("img")?.src.endsWith(icon),
         `${icon} is shown beside its row`
       );
     }
 
     const manage = document.getElementById("more-actions-manage-settings");
     Assert.ok(BrowserTestUtils.isVisible(manage), "Manage settings is shown");
+    Assert.ok(BrowserTestUtils.isVisible(turnOff), "Turn off is shown");
     Assert.ok(
       moreActionsPanel.querySelector("toolbarseparator"),
       "Manage settings is set apart from the toggles"
@@ -624,8 +775,7 @@ add_task(async function test_more_actions_menu_layout() {
       "A thin rule separates the actions from the three-dot button"
     );
     Assert.lessOrEqual(
-      document.getElementById("copy-action-button").getBoundingClientRect()
-        .right,
+      document.getElementById("ai-action-button").getBoundingClientRect().right,
       separatorRect.left,
       "The rule comes after the last action"
     );
@@ -704,4 +854,183 @@ add_task(async function test_more_actions_manage_settings() {
     openPreferencesStub.restore();
     await SpecialPowers.popPrefEnv();
   }
+});
+
+/**
+ * Check that Turn off actions menu switches every action off and shows the
+ * notice, and that the menu then turns itself off once the three-dot menu
+ * closes, as when the last action is switched off by hand.
+ */
+add_task(async function test_more_actions_turn_off() {
+  Services.fog.testResetFOG();
+  await SpecialPowers.pushPrefEnv({ set: MORE_ACTIONS_PREFS });
+
+  await BrowserTestUtils.withNewTab("data:text/plain,hi", async browser => {
+    const panel = await showSelectionMenu(browser);
+    const moreActionsPanel = await openMoreActions();
+    const notice = document.getElementById("more-actions-all-off-notice");
+    const enabledPref = "browser.highlightToSearch.enabled";
+
+    EventUtils.synthesizeMouseAtCenter(
+      document.getElementById("more-actions-turn-off"),
+      {},
+      window
+    );
+    await TestUtils.waitForCondition(
+      () => BrowserTestUtils.isVisible(notice),
+      "The notice is shown"
+    );
+    Assert.ok(
+      document.getElementById("more-actions-turn-off").disabled,
+      "Turn off is disabled once there is nothing left to turn off"
+    );
+
+    for (const id of [
+      "more-actions-copy-toggle",
+      "more-actions-search-toggle",
+      "more-actions-ai-toggle",
+    ]) {
+      Assert.ok(!document.getElementById(id).pressed, `${id} is off`);
+    }
+    for (const pref of [
+      "browser.highlightToSearch.copy.enabled",
+      "browser.highlightToSearch.search.enabled",
+      "browser.ml.chat.shortcuts",
+    ]) {
+      Assert.ok(!Services.prefs.getBoolPref(pref), `${pref} is off`);
+    }
+    Assert.equal(
+      moreActionsPanel.state,
+      "open",
+      "The three-dot menu stays open"
+    );
+    Assert.ok(
+      Services.prefs.getBoolPref(enabledPref),
+      "The actions menu stays on until the three-dot menu closes"
+    );
+
+    const menuHidden = BrowserTestUtils.waitForEvent(
+      moreActionsPanel,
+      "popuphidden"
+    );
+    const panelHidden = BrowserTestUtils.waitForEvent(panel, "popuphidden");
+    EventUtils.synthesizeKey("KEY_Escape", {}, window);
+    await menuHidden;
+    await panelHidden;
+    Assert.ok(
+      !Services.prefs.getBoolPref(enabledPref),
+      "Closing the three-dot menu turns the actions menu off"
+    );
+
+    Assert.deepEqual(
+      Glean.selectionMenu.menuClick.testGetValue()?.map(e => e.extra.item),
+      ["turn_off"],
+      "The click was recorded"
+    );
+    const rows = Glean.selectionMenu.optionToggled
+      .testGetValue()
+      .map(e => [e.extra.action, e.extra.enabled, e.extra.source]);
+    Assert.deepEqual(
+      rows.slice(0, 3).sort(),
+      [
+        ["ai", "false", "menu"],
+        ["copy", "false", "menu"],
+        ["search", "false", "menu"],
+      ],
+      "Each action switched off was recorded"
+    );
+    Assert.deepEqual(
+      rows.slice(3),
+      [["master", "false", "uncheck_all"]],
+      "The actions menu turning itself off was recorded once"
+    );
+  });
+
+  await SpecialPowers.popPrefEnv();
+});
+
+/**
+ * Check that Turn off actions menu only switches off the actions that are on.
+ */
+add_task(
+  async function test_more_actions_turn_off_with_an_action_already_off() {
+    Services.fog.testResetFOG();
+    await SpecialPowers.pushPrefEnv({
+      set: [
+        ...MORE_ACTIONS_PREFS,
+        ["browser.highlightToSearch.search.enabled", false],
+      ],
+    });
+
+    await BrowserTestUtils.withNewTab("data:text/plain,hi", async browser => {
+      const panel = await showSelectionMenu(browser);
+      await openMoreActions();
+      const notice = document.getElementById("more-actions-all-off-notice");
+
+      EventUtils.synthesizeMouseAtCenter(
+        document.getElementById("more-actions-turn-off"),
+        {},
+        window
+      );
+      await TestUtils.waitForCondition(
+        () => BrowserTestUtils.isVisible(notice),
+        "The notice is shown"
+      );
+
+      Assert.deepEqual(
+        Glean.selectionMenu.optionToggled
+          .testGetValue()
+          .map(e => [e.extra.action, e.extra.enabled, e.extra.source])
+          .sort(),
+        [
+          ["ai", "false", "menu"],
+          ["copy", "false", "menu"],
+        ],
+        "Only the actions that were on are recorded"
+      );
+
+      const hidden = BrowserTestUtils.waitForEvent(panel, "popuphidden");
+      panel.hide();
+      await hidden;
+    });
+
+    await SpecialPowers.popPrefEnv();
+  }
+);
+
+/**
+ * Check that activating Turn off actions menu from the keyboard leaves focus in
+ * the three-dot menu once the row disables itself.
+ */
+add_task(async function test_more_actions_turn_off_keeps_keyboard_focus() {
+  await SpecialPowers.pushPrefEnv({ set: MORE_ACTIONS_PREFS });
+
+  await BrowserTestUtils.withNewTab("data:text/plain,hi", async browser => {
+    const panel = await showSelectionMenu(browser);
+    const moreActionsPanel = await openMoreActions();
+    const turnOff = document.getElementById("more-actions-turn-off");
+    const notice = document.getElementById("more-actions-all-off-notice");
+    await turnOff.updateComplete;
+
+    turnOff.focus();
+    Assert.equal(document.activeElement, turnOff, "Turn off has focus");
+    EventUtils.synthesizeKey("KEY_Enter", {}, window);
+    await TestUtils.waitForCondition(
+      () => BrowserTestUtils.isVisible(notice),
+      "The notice is shown"
+    );
+
+    Assert.ok(turnOff.disabled, "Turn off is disabled");
+    Assert.ok(
+      moreActionsPanel.contains(document.activeElement) &&
+        document.activeElement != turnOff,
+      "Focus moved to a control that is still enabled"
+    );
+
+    const hidden = BrowserTestUtils.waitForEvent(panel, "popuphidden");
+    panel.hide();
+    await hidden;
+  });
+
+  await SpecialPowers.popPrefEnv();
 });

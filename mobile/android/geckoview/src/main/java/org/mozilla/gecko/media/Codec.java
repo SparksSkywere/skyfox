@@ -18,6 +18,7 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Queue;
 import org.mozilla.gecko.gfx.GeckoSurface;
 import org.mozilla.gecko.util.HardwareCodecCapabilityUtils;
@@ -25,7 +26,6 @@ import org.mozilla.gecko.util.HardwareCodecCapabilityUtils;
 /* package */ final class Codec extends ICodec.Stub implements IBinder.DeathRecipient {
   private static final String LOGTAG = "GeckoRemoteCodec";
   private static final boolean DEBUG = false;
-  public static final String SW_CODEC_PREFIX = "OMX.google.";
 
   public enum Error {
     DECODE,
@@ -383,6 +383,10 @@ import org.mozilla.gecko.util.HardwareCodecCapabilityUtils;
   private boolean mIsTunneledPlaybackSupported = false;
 
   public synchronized void setCallbacks(final ICodecCallbacks callbacks) throws RemoteException {
+    if (callbacks == null) {
+      Log.e(LOGTAG, "FAIL: null callbacks");
+      return;
+    }
     mCallbacks = callbacks;
     callbacks.asBinder().linkToDeath(this, 0);
   }
@@ -435,8 +439,8 @@ import org.mozilla.gecko.util.HardwareCodecCapabilityUtils;
         Log.w(LOGTAG, "unable to configure " + name + ". Try next.");
         continue;
       }
-      mIsHardwareAccelerated = !name.startsWith(SW_CODEC_PREFIX);
       mCodec = codec;
+      mIsHardwareAccelerated = codec.isHardwareAccelerated();
       // Bug 1789846: Check if the Codec provides stride or height values to use.
       if (flags == MediaCodec.CONFIGURE_FLAG_ENCODE && fmt.containsKey(MediaFormat.KEY_WIDTH)) {
         final MediaFormat inputFormat = mCodec.getInputFormat();
@@ -691,18 +695,31 @@ import org.mozilla.gecko.util.HardwareCodecCapabilityUtils;
     }
     try {
       // In case Codec.stop() is not called yet.
-      mInputProcessor.stop();
-      mOutputProcessor.stop();
-
-      mCodec.release();
+      if (mInputProcessor != null) {
+        mInputProcessor.stop();
+      }
+      if (mOutputProcessor != null) {
+        mOutputProcessor.stop();
+      }
+      if (mCodec != null) {
+        mCodec.release();
+      }
     } catch (final Exception e) {
       reportError(Error.FATAL, e);
     }
     mCodec = null;
-    mSamplePool.reset();
-    mSamplePool = null;
-    mCallbacks.asBinder().unlinkToDeath(this, 0);
-    mCallbacks = null;
+    if (mSamplePool != null) {
+      mSamplePool.reset();
+      mSamplePool = null;
+    }
+    if (mCallbacks != null) {
+      try {
+        mCallbacks.asBinder().unlinkToDeath(this, 0);
+      } catch (final NoSuchElementException e) {
+        Log.w(LOGTAG, "death recipient already released");
+      }
+      mCallbacks = null;
+    }
     if (mSurface != null) {
       mSurface.release();
       mSurface = null;

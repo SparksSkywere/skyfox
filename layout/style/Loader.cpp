@@ -452,26 +452,44 @@ void SheetLoadData::StartPendingLoad() {
                      Loader::TriggeringPendingLoad::Yes);
 }
 
+class SheetLoadAndUnblockEvent final : public AsyncEventDispatcher {
+ public:
+  SheetLoadAndUnblockEvent(nsINode* aTarget, bool aFailed, bool aLoadBlocking)
+      : AsyncEventDispatcher(aTarget, aFailed ? u"error"_ns : u"load"_ns,
+                             CanBubble::eNo, ChromeOnlyDispatch::eNo),
+        mDoc(aTarget->OwnerDoc()),
+        mLoadBlocking(aLoadBlocking) {
+    if (mLoadBlocking) {
+      mDoc->BlockOnload();
+    }
+  }
+
+ private:
+  ~SheetLoadAndUnblockEvent() {
+    // https://html.spec.whatwg.org/#render-blocking-mechanism
+    // Unblock rendering once the sheet loads or fails.
+    if (auto* element = Element::FromEventTarget(*mTarget)) {
+      mDoc->UnblockRendering(*element);
+    }
+    if (mLoadBlocking) {
+      mDoc->UnblockOnload(true);
+    }
+  }
+
+  RefPtr<Document> mDoc;
+  const bool mLoadBlocking;
+};
+
 already_AddRefed<AsyncEventDispatcher>
-SheetLoadData::PrepareLoadEventIfNeeded() {
+SheetLoadData::PrepareLoadEventAndRenderUnblockIfNeeded() {
   nsCOMPtr<nsINode> node = mSheet->GetOwnerNode();
   if (!node) {
     return nullptr;
   }
   MOZ_ASSERT(!RootLoadData().IsLinkRelPreloadOrEarlyHint(),
              "rel=preload handled elsewhere");
-  RefPtr<AsyncEventDispatcher> dispatcher;
-  if (BlocksLoadEvent()) {
-    dispatcher = new LoadBlockingAsyncEventDispatcher(
-        node, mLoadFailed ? u"error"_ns : u"load"_ns, CanBubble::eNo,
-        ChromeOnlyDispatch::eNo);
-  } else {
-    // Fire the load event on the link, but don't block the document load.
-    dispatcher =
-        new AsyncEventDispatcher(node, mLoadFailed ? u"error"_ns : u"load"_ns,
-                                 CanBubble::eNo, ChromeOnlyDispatch::eNo);
-  }
-  return dispatcher.forget();
+  return MakeAndAddRef<SheetLoadAndUnblockEvent>(node, !!mLoadFailed,
+                                                 BlocksLoadEvent());
 }
 
 nsINode* SheetLoadData::GetRequestingNode() const {
@@ -510,6 +528,8 @@ bool LoaderReusableStyleSheets::FindReusableStyleSheet(
 
 Loader::Loader()
     : mDocument(nullptr),
+      mLoaderPrincipal(nsContentUtils::GetSystemPrincipal()),
+      mPartitionedPrincipal(mLoaderPrincipal),
       mDocumentCompatMode(eCompatibility_FullStandards),
       mReporter(new ConsoleReportCollector()) {}
 
@@ -521,17 +541,25 @@ Loader::Loader(Document* aDocument) : Loader() {
   mIsDocumentAssociated = true;
   mDocumentCompatMode = aDocument->GetCompatibilityMode();
   mSheets = SharedStyleSheetCache::Get();
-  RegisterInSheetCache();
+  DidChangePrincipals();
 }
 
 // Note: no real need to revoke our stylesheet loaded events -- they hold strong
 // references to us, so if we're going away that means they're all done.
 Loader::~Loader() = default;
 
-void Loader::RegisterInSheetCache() {
+void Loader::WillChangePrincipals() {
+  if (mSheets) {
+    DeregisterFromSheetCache();
+  }
+}
+
+void Loader::DidChangePrincipals() {
   MOZ_ASSERT(mDocument);
   MOZ_ASSERT(mSheets);
 
+  mLoaderPrincipal = mDocument->NodePrincipal();
+  mPartitionedPrincipal = mDocument->PartitionedPrincipal();
   mSheets->RegisterLoader(*this);
 }
 
@@ -686,29 +714,7 @@ void SheetLoadData::OnStartRequest(nsIRequest* aRequest) {
           mSheet, finalURI,
           nsContentUtils::GetReferrerPolicyFromChannel(channel));
   mSheet->SetURIs(originalURI, finalURI, referrerInfo, principal);
-  mSheet->SetOriginClean([&] {
-    if (mParentData && !mParentData->mSheet->IsOriginClean()) {
-      return false;
-    }
-    if (mSheet->GetCORSMode() != CORS_NONE) {
-      return true;
-    }
-    if (!mLoader->LoaderPrincipal()->Subsumes(mSheet->Principal())) {
-      return false;
-    }
-    if (nsCOMPtr<nsITimedChannel> timedChannel = do_QueryInterface(channel)) {
-      bool allRedirectsSameOrigin = false;
-      bool hadCrossOriginRedirects =
-          NS_SUCCEEDED(timedChannel->GetAllRedirectsSameOriginIgnoringInternal(
-              &allRedirectsSameOrigin)) &&
-          !allRedirectsSameOrigin;
-      if (hadCrossOriginRedirects) {
-        return false;
-      }
-    }
-    return true;
-  }());
-  mFinalURISameOrigin = mLoader->LoaderPrincipal()->IsSameOrigin(finalURI);
+  mFinalURISameOrigin = mLoaderPrincipal->IsSameOrigin(finalURI);
   if (nsCOMPtr<nsIHttpChannel> httpChannel = do_QueryInterface(channel)) {
     nsCString sourceMapURL;
     if (nsContentUtils::GetSourceMapURL(httpChannel, sourceMapURL)) {
@@ -750,6 +756,29 @@ nsresult SheetLoadData::VerifySheetReadyToParse(nsresult aStatus,
     }
   }
 
+  const bool originClean = [&] {
+    if (mParentData && !mParentData->mSheet->IsOriginClean()) {
+      return false;
+    }
+    if (mSheet->GetCORSMode() != CORS_NONE) {
+      return true;
+    }
+    if (!mLoaderPrincipal->Subsumes(mSheet->Principal())) {
+      return false;
+    }
+    if (nsCOMPtr<nsITimedChannel> timedChannel = do_QueryInterface(aChannel)) {
+      bool allRedirectsSameOrigin = false;
+      bool hadCrossOriginRedirects =
+          NS_SUCCEEDED(timedChannel->GetAllRedirectsSameOriginIgnoringInternal(
+              &allRedirectsSameOrigin)) &&
+          !allRedirectsSameOrigin;
+      if (hadCrossOriginRedirects) {
+        return false;
+      }
+    }
+    return true;
+  }();
+
   nsAutoCString contentType;
   aChannel->GetContentType(contentType);
 
@@ -765,7 +794,7 @@ nsresult SheetLoadData::VerifySheetReadyToParse(nsresult aStatus,
       if (mCompatMode != eCompatibility_NavQuirks) {
         return false;
       }
-      if (!mSheet->IsOriginClean()) {
+      if (!originClean) {
         return false;
       }
       if (StaticPrefs::layout_css_quirks_final_uri_check() &&
@@ -803,6 +832,10 @@ nsresult SheetLoadData::VerifySheetReadyToParse(nsresult aStatus,
       return NS_ERROR_SRI_CORRUPT;
     }
   }
+
+  // NOTE(emilio): This can run off the main thread but it is safe since the
+  // sheet isn't yet complete (and we bail before even looking at this bit).
+  mSheet->SetOriginClean(originClean);
   return NS_OK_PARSE_SHEET;
 }
 
@@ -1594,20 +1627,13 @@ void Loader::NotifyObservers(SheetLoadData& aData, nsresult aStatus,
                              bool aCanFireEvents) {
   aData.mSheet->PropagateUseCountersTo(mDocument);
 
-  // https://html.spec.whatwg.org/#render-blocking-mechanism
-  // Unblock rendering once the sheet loads or fails.
-  if (nsINode* owner = aData.mSheet->GetOwnerNode();
-      mDocument && owner && owner->IsElement()) {
-    mDocument->UnblockRendering(*owner->AsElement());
-  }
-
   if (MaybePutIntoLoadsPerformed(aData) &&
       aData.mShouldEmulateNotificationsForCachedLoad) {
     NotifyObserversForCachedSheet(aData);
     AddPerformanceEntryForCachedSheet(aData);
   }
 
-  RefPtr loadDispatcher = aData.PrepareLoadEventIfNeeded();
+  RefPtr loadDispatcher = aData.PrepareLoadEventAndRenderUnblockIfNeeded();
   if (aData.mURI) {
     aData.NotifyStop(aStatus);
     // NOTE(emilio): DecrementOngoingLoadCountAndMaybeUnblockOnload() needs to
@@ -1731,12 +1757,17 @@ static bool BaseURIsArePathCompatible(nsIURI* aA, nsIURI* aB) {
 }
 
 static bool CanReuseInlineSheet(SharedStyleSheetCache::InlineSheetEntry& aEntry,
-                                nsIURI* aNewBaseURI, bool aIsImage) {
+                                nsIURI* aNewBaseURI, bool aIsImage,
+                                bool aIsData) {
   auto dependency = aEntry.mSheet->OriginalContentsUriDependency();
   if (aIsImage != aEntry.mWasLoadedAsImage) {
     // If the document was loaded as an image on one document, but wasn't on
     // another, we can't cache the sheet. Non-local URIs should not load in
     // those, see bug 1982344 and bug 2081280.
+    return false;
+  }
+  if (aIsData != aEntry.mWasLoadedAsData) {
+    // Data documents can't load anything, so their @imports are empty.
     return false;
   }
   if (dependency == StyleNonLocalUriDependency::No) {
@@ -1835,6 +1866,7 @@ Result<Loader::LoadSheetResult, nsresult> Loader::LoadInlineStyle(
   MediaMatched matched;
   mSheets->WithInlineEntryHandle(loadingPrincipal, aBuffer, [&](auto aHandle) {
     const bool asImage = mDocument->IsBeingUsedAsImage();
+    const bool asData = mDocument->IsLoadedAsData();
     if (aHandle) {
       for (auto& candidate : aHandle.Data()) {
         auto* cachedSheet = candidate.mSheet.get();
@@ -1845,7 +1877,7 @@ Result<Loader::LoadSheetResult, nsresult> Loader::LoadInlineStyle(
           // it from the cache. XXX can this happen now that we eagerly clone?
           continue;
         }
-        if (!CanReuseInlineSheet(candidate, baseURI, asImage)) {
+        if (!CanReuseInlineSheet(candidate, baseURI, asImage, asData)) {
           continue;
         }
         sheet = cachedSheet->Clone(nullptr, nullptr);
@@ -1899,7 +1931,7 @@ Result<Loader::LoadSheetResult, nsresult> Loader::LoadInlineStyle(
       if (completed == Completed::Yes) {
         aHandle.OrInsert().AppendElement(
             SharedStyleSheetCache::InlineSheetEntry{data->ValueForCache(),
-                                                    asImage});
+                                                    asImage, asData});
       } else {
         data->mMustNotify = true;
       }
@@ -2395,16 +2427,12 @@ size_t Loader::SizeOfIncludingThis(MallocSizeOf aMallocSizeOf) const {
 
 nsIPrincipal* Loader::LoaderPrincipal() const {
   MOZ_ASSERT(NS_IsMainThread());
-  if (mDocument) {
-    return mDocument->NodePrincipal();
-  }
-  // Loaders without a document do system loads.
-  return nsContentUtils::GetSystemPrincipal();
+  return mLoaderPrincipal;
 }
 
 nsIPrincipal* Loader::PartitionedPrincipal() const {
   MOZ_ASSERT(NS_IsMainThread());
-  return mDocument ? mDocument->PartitionedPrincipal() : LoaderPrincipal();
+  return mPartitionedPrincipal;
 }
 
 bool Loader::ShouldBypassCache() const {

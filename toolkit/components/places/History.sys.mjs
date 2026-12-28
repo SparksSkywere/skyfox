@@ -39,7 +39,7 @@
  *  The name of the site, if any.
  * @property {number} [frecency]
  *  The frecency of the page, if any.
- *  See https://firefox-source-docs.mozilla.org/browser/urlbar/ranking.html.
+ *  See https://source.firefox.dev/docs/browser/urlbar/ranking.html.
  *  Note that this property may not be used to change the actual frecency
  *  score of a page, only to retrieve it. In other words, any `frecency` field
  *  passed as argument to a function of this API will be ignored.
@@ -95,6 +95,7 @@ import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 const lazy = {};
 
 ChromeUtils.defineESModuleGetters(lazy, {
+  PlacesDBUtils: "resource://gre/modules/PlacesDBUtils.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
 });
 
@@ -329,15 +330,17 @@ export var History = Object.freeze({
       throw new TypeError(`onError: ${onError} is not a valid function`);
     }
 
+    let visitCount = 0;
     for (let pageInfo of pageInfos) {
       let info = lazy.PlacesUtils.validatePageInfo(pageInfo);
       infos.push(info);
+      visitCount += info.visits.length;
     }
 
     return lazy.PlacesUtils.withConnectionWrapper(
       "History.sys.mjs: insertMany",
       db => insertMany(db, infos, onResult, onError)
-    );
+    ).finally(() => lazy.PlacesDBUtils.scheduleOptimize(visitCount));
   },
 
   /**
@@ -1884,17 +1887,22 @@ var update = async function (db, pageInfo) {
               : History.ANNOTATION_TYPE_INT64;
           let date = lazy.PlacesUtils.toPRTime(new Date());
 
-          // This will replace the id every time an annotation is updated. This is
-          // not currently an issue as we're not joining on the id field.
+          // Since this data may be written at every visit, avoid rewriting the
+          // existing record if it didn't change.
           await db.execute(
             `
-            INSERT OR REPLACE INTO moz_annos
+            INSERT INTO moz_annos
               (place_id, anno_attribute_id, content, flags,
                expiration, type, dateAdded, lastModified)
             VALUES (:id,
                     (SELECT id FROM moz_anno_attributes WHERE name = :anno_name),
                     :content, 0, :expiration, :type, :date_added,
                     :last_modified)
+            ON CONFLICT(place_id, anno_attribute_id) DO UPDATE
+              SET content = excluded.content,
+                  type = excluded.type,
+                  lastModified = excluded.lastModified
+              WHERE content IS NOT excluded.content OR type <> excluded.type
           `,
             {
               id,

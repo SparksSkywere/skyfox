@@ -26,7 +26,10 @@ class _SearchTestUtils {
   /**
    * The test scope that the test is running in.
    *
-   * @type {object}
+   * @type {{
+   *   registerCleanupFunction: (callback: () => void | Promise<void>) => void,
+   *   ExtensionTestUtils?: typeof import("resource://testing-common/ExtensionXPCShellUtils.sys.mjs").ExtensionTestUtils,
+   * }}
    */
   #testScope = null;
 
@@ -47,7 +50,7 @@ class _SearchTestUtils {
   /**
    * All stubs of remote settings that will be cleaned up by their key.
    *
-   * @type {object}
+   * @type {Map<string, { restore: () => void, returns: (value: object) => void }>}
    */
   #stubs = new Map();
 
@@ -70,7 +73,11 @@ class _SearchTestUtils {
         if (this.#stubs.size) {
           this.#stubs = new Map();
 
-          lazy.SearchService._settings._testResetSettings();
+          try {
+            await lazy.SearchService._settings._testResetSettings();
+          } catch (ex) {
+            testScope.Assert.ok(false, `Failed to reset the settings: ${ex}`);
+          }
           let settingsWritten = SearchTestUtils.promiseSearchNotification(
             "write-settings-to-disk-complete"
           );

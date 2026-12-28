@@ -381,8 +381,10 @@ add_task(async function test_journeys_event_recorded() {
         generation_batches_skipped: 0,
         journeys_generated: 1,
         save_new: 1,
+        journeys_with_followups: 0,
         journeys_eligible_after: 1,
         outcome: "success",
+        inference_backend: "mlpa",
       });
     }
   );
@@ -412,8 +414,10 @@ add_task(async function test_success() {
         generation_batches_skipped: 0,
         journeys_generated: 2,
         save_new: 2,
+        journeys_with_followups: 0,
         journeys_eligible_after: 2,
         outcome: "success",
+        inference_backend: "mlpa",
       });
     }
   );
@@ -456,8 +460,10 @@ add_task(async function test_cap_and_lost_pages() {
         generation_batches_skipped: 0,
         journeys_generated: 5,
         save_new: 5,
+        journeys_with_followups: 0,
         journeys_eligible_after: 5,
         outcome: "success",
+        inference_backend: "mlpa",
       });
     }
   );
@@ -498,8 +504,10 @@ add_task(async function test_partial_save_rejection() {
         generation_batches_skipped: 0,
         journeys_generated: 2,
         save_new: 1, // Rejections show as journeys generated minus saved
+        journeys_with_followups: 0,
         journeys_eligible_after: 1,
         outcome: "success",
+        inference_backend: "mlpa",
       });
     }
   );
@@ -543,8 +551,10 @@ add_task(async function test_eligible_after_skips_suppressed() {
         generation_batches_skipped: 0,
         journeys_generated: 1,
         save_new: 1,
+        journeys_with_followups: 0,
         journeys_eligible_after: 2, // The new journey and the expired snooze
         outcome: "success",
+        inference_backend: "mlpa",
       });
     }
   );
@@ -631,6 +641,7 @@ add_task(async function test_no_candidates() {
           journeys_generated: 0, // Nothing to save, so save_new is absent
           journeys_eligible_after: 0,
           outcome: "no_candidates",
+          inference_backend: "mlpa",
         });
       }
     );
@@ -742,6 +753,7 @@ add_task(async function test_every_batch_skipped() {
         outcome: "error",
         error_stage: "generation",
         error_type: "server_rejected", // Recorded as a server error
+        inference_backend: "mlpa",
       });
       assertMemoriesRunUnaffected();
     }
@@ -778,10 +790,12 @@ add_task(async function test_all_saves_rejected() {
         generation_batches_skipped: 0,
         journeys_generated: 1,
         save_new: 0, // Nothing saved
+        journeys_with_followups: 0,
         journeys_eligible_after: 0,
         outcome: "error",
         error_stage: "save", // Flagged as error in save step
         error_type: "firefox_internal",
+        inference_backend: "mlpa",
       });
       assertMemoriesRunUnaffected();
     }
@@ -899,6 +913,7 @@ add_task(async function test_batch_rate_limited() {
         outcome: "error",
         error_stage: "generation", // Error flagged as happening during journey generation
         error_type: "rate_limited", // Flagged as a rate limit type
+        inference_backend: "mlpa",
       },
       { stats }
     );
@@ -931,7 +946,9 @@ add_task(async function test_one_batch_skipped() {
         generation_batches_skipped: 1, // Skipped 1
         journeys_generated: 1, // Get the results from the successful batch
         save_new: 1,
+        journeys_with_followups: 0,
         outcome: "success",
+        inference_backend: "mlpa",
       },
       { stats }
     );
@@ -965,7 +982,9 @@ add_task(async function test_empty_batch_not_counted() {
         generation_batches_skipped: 0,
         journeys_generated: 1,
         save_new: 1,
+        journeys_with_followups: 0,
         outcome: "success",
+        inference_backend: "mlpa",
       },
       { stats }
     );
@@ -1000,11 +1019,84 @@ add_task(async function test_saves_counted_before_later_failure() {
         generation_batches: 2, // Send in 2 batches
         generation_batches_skipped: 0, // Skip none
         save_new: 1, // Save journeys from the first batch
+        journeys_with_followups: 0,
         outcome: "error",
         error_stage: "generation", // Record the error that happend in the second batch
         error_type: "rate_limited",
+        inference_backend: "mlpa",
       },
       { stats }
     );
+  });
+});
+
+/**
+ * Tests journeys_with_followups counts only saved journeys that have at least
+ * one follow-up.
+ */
+add_task(async function test_journeys_with_followups() {
+  await withGenerationRun({ conversationEnabled: false }, async () => {
+    const now = Date.now();
+    const memories = [];
+    for (const [index, summary] of [
+      "Journey with followups",
+      "Journey without followups",
+      "Rejected journey with followups",
+    ].entries()) {
+      memories.push(
+        await seedJourneyMemory(summary, { createdAt: now - index * MINUTE_MS })
+      );
+    }
+
+    const sandbox = sinon.createSandbox();
+    try {
+      // Saves the first two journeys, then the store rejects the third
+      sandbox
+        .stub(JourneyStore, "addOrUpdateJourney")
+        .callThrough()
+        .onThirdCall()
+        .rejects(new TypeError("Simulated journey store rejection"));
+
+      const stats = {};
+      const run = JourneyManager.generateAndPersistJourneys(memories, {
+        stats,
+      });
+      await respondToJourneyRequest(
+        JSON.stringify([
+          {
+            id: 0,
+            headline: "With followups",
+            status: "In progress",
+            followups: ["Best beginner trail?"],
+          },
+          { id: 1, headline: "Without followups", status: "In progress" },
+          {
+            id: 2,
+            headline: "Rejected",
+            status: "In progress",
+            followups: ["Best trekking poles?"],
+          },
+        ])
+      );
+      await run;
+
+      assertGenerationRunEvent(
+        Glean.smartWindow.journeysGenerationRun,
+        {
+          memories_eligible: 3,
+          journey_memory_candidates: 3,
+          generation_batches: 1,
+          generation_batches_skipped: 0,
+          journeys_generated: 3,
+          save_new: 2,
+          journeys_with_followups: 1, // The rejected journey isn't counted
+          outcome: "success",
+          inference_backend: "mlpa",
+        },
+        { stats }
+      );
+    } finally {
+      sandbox.restore();
+    }
   });
 });

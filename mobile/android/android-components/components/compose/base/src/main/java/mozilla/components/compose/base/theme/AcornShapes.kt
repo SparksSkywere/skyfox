@@ -23,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
-import androidx.compose.ui.unit.dp
 
 internal val AcornShapes =
     Shapes(
@@ -39,7 +38,7 @@ internal val AcornShapes =
 private fun AcornShapesPreview(@PreviewParameter(PreviewThemeProvider::class) theme: Theme) {
     AcornTheme(theme) {
         Surface {
-            Column(modifier = Modifier.padding(16.dp)) {
+            Column(modifier = Modifier.padding(AcornTheme.layout.space.static200)) {
                 ShapeItem("None (0dp)", RoundedCornerShape(AcornCorners.none))
 
                 ShapeItem("Extra Small (4dp)", RoundedCornerShape(AcornCorners.extraSmall))
@@ -67,11 +66,15 @@ private fun AcornShapesPreview(@PreviewParameter(PreviewThemeProvider::class) th
 private fun ShapeItem(label: String, shape: Shape) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(vertical = 8.dp),
+        modifier = Modifier.padding(vertical = AcornTheme.layout.space.static100),
     ) {
-        Box(modifier = Modifier.size(64.dp).background(color = MaterialTheme.colorScheme.primary, shape = shape))
+        Box(
+            modifier =
+                Modifier.size(AcornTheme.layout.size.static800)
+                    .background(color = MaterialTheme.colorScheme.primary, shape = shape)
+        )
 
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(AcornTheme.layout.space.static200))
 
         Text(text = label, style = AcornTheme.typography.body2)
     }

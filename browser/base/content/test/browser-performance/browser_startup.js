@@ -33,8 +33,8 @@ const startupPhases = {
         "moz-src:///browser/components/StartupRecorder.sys.mjs",
         "resource://gre/modules/AppConstants.sys.mjs",
         "resource://gre/modules/ActorManagerParent.sys.mjs",
-        "resource://gre/modules/CustomElementsListener.sys.mjs",
-        "resource://gre/modules/MainProcessSingleton.sys.mjs",
+        "moz-src:///toolkit/components/processsingleton/CustomElementsListener.sys.mjs",
+        "moz-src:///toolkit/components/processsingleton/MainProcessSingleton.sys.mjs",
         "resource://gre/modules/XPCOMUtils.sys.mjs",
       ]),
     },
@@ -116,7 +116,7 @@ if (
     AppConstants.MOZ_DEV_EDITION) // See bug 1979209.
 ) {
   startupPhases["before profile selection"].allowlist.modules.add(
-    "resource://gre/modules/XULStore.sys.mjs"
+    "moz-src:///toolkit/components/xulstore/XULStore.sys.mjs"
   );
 }
 

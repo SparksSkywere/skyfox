@@ -29,15 +29,17 @@ constinit CanvasManagerParent::ManagerSet CanvasManagerParent::sManagers;
 /* static */ void CanvasManagerParent::Init(
     Endpoint<PCanvasManagerParent>&& aEndpoint,
     layers::SharedSurfacesHolder* aSharedSurfacesHolder,
-    const dom::ContentParentId& aContentId) {
+    const dom::ContentParentId& aContentId, GeckoChildID aChildID) {
   MOZ_ASSERT(layers::CompositorThreadHolder::IsInCompositorThread());
-
-  auto manager =
-      MakeRefPtr<CanvasManagerParent>(aSharedSurfacesHolder, aContentId);
 
   nsCOMPtr<nsIThread> owningThread =
       gfx::CanvasRenderThread::GetCanvasRenderThread();
-  MOZ_ASSERT(owningThread);
+  if (NS_WARN_IF(!owningThread)) {
+    return;
+  }
+
+  auto manager = MakeRefPtr<CanvasManagerParent>(aSharedSurfacesHolder,
+                                                 aContentId, aChildID);
 
   owningThread->Dispatch(NewRunnableMethod<Endpoint<PCanvasManagerParent>&&>(
       "CanvasManagerParent::Bind", manager, &CanvasManagerParent::Bind,
@@ -107,8 +109,10 @@ constinit CanvasManagerParent::ManagerSet CanvasManagerParent::sManagers;
 
 CanvasManagerParent::CanvasManagerParent(
     layers::SharedSurfacesHolder* aSharedSurfacesHolder,
-    const dom::ContentParentId& aContentId)
-    : mSharedSurfacesHolder(aSharedSurfacesHolder), mContentId(aContentId) {}
+    const dom::ContentParentId& aContentId, GeckoChildID aChildID)
+    : mSharedSurfacesHolder(aSharedSurfacesHolder),
+      mContentId(aContentId),
+      mChildID(aChildID) {}
 
 CanvasManagerParent::~CanvasManagerParent() = default;
 
@@ -120,8 +124,7 @@ void CanvasManagerParent::Bind(Endpoint<PCanvasManagerParent>&& aEndpoint) {
 
 #ifdef DEBUG
   for (CanvasManagerParent* i : sManagers) {
-    MOZ_ASSERT_IF(i->mContentId == mContentId,
-                  i->OtherChildIDMaybeInvalid() == OtherChildIDMaybeInvalid());
+    MOZ_ASSERT_IF(i->mContentId == mContentId, i->mChildID == mChildID);
   }
 #endif
 
@@ -141,7 +144,8 @@ already_AddRefed<dom::PWebGLParent> CanvasManagerParent::AllocPWebGLParent() {
     return nullptr;
   }
 
-  return MakeAndAddRef<dom::WebGLParent>(mSharedSurfacesHolder, mContentId);
+  return MakeAndAddRef<dom::WebGLParent>(mSharedSurfacesHolder, mContentId,
+                                         mChildID);
 }
 
 already_AddRefed<webgpu::PWebGPUParent>
@@ -158,7 +162,7 @@ CanvasManagerParent::AllocPWebGPUParent() {
     return nullptr;
   }
 
-  return MakeAndAddRef<webgpu::WebGPUParent>(mContentId);
+  return MakeAndAddRef<webgpu::WebGPUParent>(mContentId, mChildID);
 }
 
 mozilla::ipc::IPCResult CanvasManagerParent::RecvInitialize(
@@ -184,7 +188,7 @@ CanvasManagerParent::AllocPCanvasParent() {
     return nullptr;
   }
   return MakeAndAddRef<layers::CanvasTranslator>(mSharedSurfacesHolder,
-                                                 mContentId, mId);
+                                                 mContentId, mChildID, mId);
 }
 
 mozilla::ipc::IPCResult CanvasManagerParent::RecvGetSnapshot(

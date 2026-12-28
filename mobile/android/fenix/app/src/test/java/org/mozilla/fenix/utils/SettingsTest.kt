@@ -39,12 +39,15 @@ import org.junit.runner.RunWith
 import org.mozilla.fenix.R
 import org.mozilla.fenix.browser.browsingmode.BrowsingMode
 import org.mozilla.fenix.components.toolbar.ToolbarPosition
+import org.mozilla.fenix.nimbus.AccountSyncPerDevice
 import org.mozilla.fenix.nimbus.AutomotiveSensitiveData
 import org.mozilla.fenix.nimbus.CustomizableMenu
 import org.mozilla.fenix.nimbus.DefaultBrowserPrompt
 import org.mozilla.fenix.nimbus.FakeNimbusEventStore
 import org.mozilla.fenix.nimbus.FxNimbus
+import org.mozilla.fenix.nimbus.HomepageShortcutsRememberExpanded
 import org.mozilla.fenix.nimbus.PowerSavingMode
+import org.mozilla.fenix.nimbus.TopSitesSuggestions
 import org.mozilla.fenix.settings.PhoneFeature
 import org.mozilla.fenix.settings.ShortcutType
 import org.mozilla.fenix.settings.deletebrowsingdata.DeleteBrowsingDataOnQuitType
@@ -82,6 +85,9 @@ class SettingsTest {
     @After
     fun tearDown() {
         FxNimbus.features.powerSavingMode.withCachedValue(null)
+        FxNimbus.features.topSitesSuggestions.withCachedValue(null)
+        FxNimbus.features.homepageShortcutsRememberExpanded.withCachedValue(null)
+        FxNimbus.features.accountSyncPerDevice.withCachedValue(null)
     }
 
     @Test
@@ -181,19 +187,19 @@ class SettingsTest {
         val settings = Settings(testContext)
         val key = testContext.getString(R.string.pref_key_current_wallpaper)
 
-        settings.preferences.edit().putString(key, "default").apply()
+        settings.preferences.edit { putString(key, "default") }
         assertEquals(Wallpaper.SOLID, settings.currentWallpaperName)
         assertEquals(Wallpaper.SOLID, settings.preferences.getString(key, null))
 
-        settings.preferences.edit().putString(key, "NONE").apply()
+        settings.preferences.edit { putString(key, "NONE") }
         assertEquals(Wallpaper.SOLID, settings.currentWallpaperName)
         assertEquals(Wallpaper.SOLID, settings.preferences.getString(key, null))
 
-        settings.preferences.edit().putString(key, "").apply()
+        settings.preferences.edit { putString(key, "") }
         assertEquals(Wallpaper.SOLID, settings.currentWallpaperName)
         assertEquals(Wallpaper.SOLID, settings.preferences.getString(key, null))
 
-        settings.preferences.edit().putString(key, "edge-to-edge").apply()
+        settings.preferences.edit { putString(key, "edge-to-edge") }
         assertEquals(Wallpaper.GRADIENT, settings.currentWallpaperName)
         assertEquals(Wallpaper.GRADIENT, settings.preferences.getString(key, null))
     }
@@ -1094,7 +1100,7 @@ class SettingsTest {
         val expectedInt = 5
         val oldPrefKey = "pref_key_search_widget_installed"
 
-        settings.preferences.edit().putInt(oldPrefKey, expectedInt).apply()
+        settings.preferences.edit { putInt(oldPrefKey, expectedInt) }
 
         try {
             assertEquals(expectedInt, settings.preferences.getInt(oldPrefKey, 0))
@@ -1109,7 +1115,7 @@ class SettingsTest {
         val expectedInt = 5
         val oldPrefKey = "pref_key_search_widget_installed"
 
-        settings.preferences.edit().putInt(oldPrefKey, expectedInt).apply()
+        settings.preferences.edit { putInt(oldPrefKey, expectedInt) }
 
         assertEquals(expectedInt, settings.preferences.getInt(oldPrefKey, 0))
         assertFalse(settings.searchWidgetInstalled)
@@ -1136,7 +1142,7 @@ class SettingsTest {
     @Test
     fun `GIVEN previously stored pref_key_search_widget_installed value is Boolean WHEN calling migrateSearchWidgetInstalledIfNeeded THEN crash should not happen`() {
         val oldPrefKey = "pref_key_search_widget_installed"
-        settings.preferences.edit().putBoolean(oldPrefKey, false).apply()
+        settings.preferences.edit { putBoolean(oldPrefKey, false) }
 
         settings.migrateSearchWidgetInstalledPrefIfNeeded()
         assertFalse(settings.searchWidgetInstalled)
@@ -1278,6 +1284,48 @@ class SettingsTest {
         every { settings.shouldUseExpandedToolbar } returns true
 
         assertEquals(64, settings.getBrowserToolbarHeight(testContext))
+    }
+
+    @Test
+    fun `GIVEN the secret setting is not set WHEN checking shortcut suggestions THEN follow the Nimbus feature`() {
+        FxNimbus.features.topSitesSuggestions.withCachedValue(TopSitesSuggestions(enabled = false))
+        assertFalse(settings.shouldShowShortcutSuggestions)
+
+        FxNimbus.features.topSitesSuggestions.withCachedValue(TopSitesSuggestions(enabled = true))
+        assertTrue(settings.shouldShowShortcutSuggestions)
+    }
+
+    @Test
+    fun `GIVEN the secret setting is set WHEN checking shortcut suggestions THEN ignore the Nimbus feature`() {
+        FxNimbus.features.topSitesSuggestions.withCachedValue(TopSitesSuggestions(enabled = true))
+        settings.shouldShowShortcutSuggestions = false
+
+        assertFalse(settings.shouldShowShortcutSuggestions)
+    }
+
+    @Test
+    fun `GIVEN the shortcuts were never expanded WHEN checking shouldExpandTopSites THEN it is false`() {
+        assertFalse(settings.shouldExpandTopSites)
+    }
+
+    @Test
+    fun `GIVEN the shortcuts were left expanded and the feature is enabled WHEN checking shouldExpandTopSites THEN it is true`() {
+        FxNimbus.features.homepageShortcutsRememberExpanded.withCachedValue(
+            HomepageShortcutsRememberExpanded(enabled = true)
+        )
+        settings.topSitesExpanded = true
+
+        assertTrue(settings.shouldExpandTopSites)
+    }
+
+    @Test
+    fun `GIVEN the shortcuts were left expanded and the feature is disabled WHEN checking shouldExpandTopSites THEN it is false`() {
+        FxNimbus.features.homepageShortcutsRememberExpanded.withCachedValue(
+            HomepageShortcutsRememberExpanded(enabled = false)
+        )
+        settings.topSitesExpanded = true
+
+        assertFalse(settings.shouldExpandTopSites)
     }
 
     @Test
@@ -1916,6 +1964,37 @@ class SettingsTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
+    fun `WHEN showPrivacyReportFeature changes THEN showPrivacyReportFeatureFlow emits the new value`() = runTest {
+        settings.showPrivacyReportFeature = true
+        val values = mutableListOf<Boolean>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            settings.showPrivacyReportFeatureFlow.toList(values)
+        }
+
+        settings.showPrivacyReportFeature = false
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals(listOf(true, false), values)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `WHEN showPrivacyReportInTabManager changes THEN showPrivacyReportInTabManagerFlow emits the new value`() =
+        runTest {
+            settings.showPrivacyReportInTabManager = true
+            val values = mutableListOf<Boolean>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                settings.showPrivacyReportInTabManagerFlow.toList(values)
+            }
+
+            settings.showPrivacyReportInTabManager = false
+            shadowOf(Looper.getMainLooper()).idle()
+
+            assertEquals(listOf(true, false), values)
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
     fun `WHEN isDefaultBrowser changes THEN isDefaultBrowserFlow emits the new value`() = runTest {
         settings.isDefaultBrowser = false
         val values = mutableListOf<Boolean>()
@@ -1927,5 +2006,80 @@ class SettingsTest {
         shadowOf(Looper.getMainLooper()).idle()
 
         assertEquals(listOf(false, true), values)
+    }
+
+    @Test
+    fun `GIVEN the user has not set the Wrexham widget visibility THEN it defaults to whether the user is eligible`() {
+        assertFalse(settings.showHomepageWrexhamWidget)
+
+        settings.isWrexhamWidgetDefaultOn = true
+
+        assertTrue(settings.showHomepageWrexhamWidget)
+    }
+
+    @Test
+    fun `GIVEN the user has hidden the Wrexham widget WHEN the user is eligible THEN the widget stays hidden`() {
+        settings.showHomepageWrexhamWidget = false
+        settings.isWrexhamWidgetDefaultOn = true
+
+        assertFalse(settings.showHomepageWrexhamWidget)
+    }
+
+    @Test
+    fun `GIVEN the Wrexham onboarding should not be shown WHEN the Wrexham widget should be on by default THEN onboarding is shown`() {
+        assertFalse(settings.shouldShowWrexhamWidgetOnboarding)
+
+        settings.isWrexhamWidgetDefaultOn = true
+
+        assertTrue(settings.shouldShowWrexhamWidgetOnboarding)
+    }
+
+    @Test
+    fun `GIVEN per-device-notice-enabled flag is false WHEN reading perDeviceSyncNoticeEnabled THEN it returns false`() {
+        FxNimbus.features.accountSyncPerDevice.withCachedValue(AccountSyncPerDevice(perDeviceNoticeEnabled = false))
+
+        assertFalse(settings.perDeviceSyncNoticeEnabled)
+    }
+
+    @Test
+    fun `GIVEN per-device-notice-enabled flag is true WHEN reading perDeviceSyncNoticeEnabled THEN it returns true`() {
+        FxNimbus.features.accountSyncPerDevice.withCachedValue(AccountSyncPerDevice(perDeviceNoticeEnabled = true))
+
+        assertTrue(settings.perDeviceSyncNoticeEnabled)
+    }
+
+    @Test
+    fun `GIVEN per-device-notice-enabled flag is false WHEN perDeviceSyncNoticeEnabled is set manually THEN it returns the manual value`() {
+        FxNimbus.features.accountSyncPerDevice.withCachedValue(AccountSyncPerDevice(perDeviceNoticeEnabled = false))
+
+        assertFalse(settings.perDeviceSyncNoticeEnabled)
+
+        settings.perDeviceSyncNoticeEnabled = true
+
+        assertTrue(settings.perDeviceSyncNoticeEnabled)
+    }
+
+    @Test
+    fun `GIVEN only per-device-notice-enabled flag is true WHEN reading syncPerDeviceEnabled THEN it returns false`() {
+        FxNimbus.features.accountSyncPerDevice.withCachedValue(
+            AccountSyncPerDevice(
+                enabled = false,
+                perDeviceNoticeEnabled = true,
+            )
+        )
+
+        assertFalse(settings.syncPerDeviceEnabled)
+    }
+
+    @Test
+    fun `GIVEN no value has been set WHEN reading shouldShowPerDeviceSyncNotice THEN it defaults to true`() {
+        assertTrue(settings.shouldShowPerDeviceSyncNotice)
+    }
+
+    @Test
+    fun `GIVEN the per-device-notice was dismissed WHEN reading shouldShowPerDeviceSyncNotice THEN it returns false`() {
+        settings.shouldShowPerDeviceSyncNotice = false
+
+        assertFalse(settings.shouldShowPerDeviceSyncNotice)
     }
 }

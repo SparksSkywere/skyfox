@@ -46,9 +46,9 @@
 
   /* Keep `--urlbarview-top-pick-icon-size` in sync with `UrlbarShared.TOP_PICK_ICON_SIZE` */
   --urlbarview-top-pick-icon-size: 58px;
-  --urlbarview-top-pick-icon-border-radius: calc(
-    var(--urlbarview-row-border-radius) - min(var(--urlbarview-row-padding-block), var(--urlbarview-row-padding-inline))
-  );
+  --urlbarview-top-pick-icon-border-radius: var(--border-radius-large);
+  --urlbarview-large-top-pick-outline: var(--border-width) solid var(--border-color-deemphasized);
+  --urlbarview-large-top-pick-outline-offset: calc(-1 * var(--border-width));
 
   /* Icon margin-end not taking into account the size of the icon */
   --urlbarview-icon-margin-end-base: calc(var(--urlbar-icon-padding) + var(--identity-box-margin-inline));
@@ -67,6 +67,9 @@
     --urlbarview-row-padding-inline: var(--urlbar-icon-padding);
     --urlbarview-favicon-size: var(--icon-size);
     --urlbarview-row-icon-column-width: var(--urlbarview-rich-search-suggestion-icon-size);
+    --urlbarview-top-pick-icon-border-radius: calc(
+      var(--urlbarview-row-border-radius) - min(var(--urlbarview-row-padding-block), var(--urlbarview-row-padding-inline))
+    );
   }
 
   /* The flex-basis of the URL and no-wrap are set such that the title can take up
@@ -91,6 +94,7 @@
   --urlbarview-labeled-row-margin-top: calc(1.46em + 4px);
   --urlbarview-labeled-row-label-top: calc(-1.27em - 2px);
   --urlbarview-labeled-tip-margin-top-extra: 8px;
+  --urlbarview-labeled-row-label-color: var(--text-color-deemphasized);
 
   --urlbarview-tail150-overlay-background: var(--color-violet-90);
   --urlbarview-tail150-overlay-color: var(--color-gray-0);
@@ -181,8 +185,10 @@
      block outside the scrollport would leave those boxes behind. */
   position: relative;
 
-  /* Must hide the overflowing rows while the view is updating */
   &[hidden] {
+    /* Hides the overflowing rows while the view updates. Needed because this
+     * sheet is also loaded into ai-window's shadow root, which the base sheet's
+     * [hidden] rule doesn't reach. */
     display: none !important;
   }
 
@@ -275,6 +281,61 @@
   }
 }
 
+.urlbarView-row[type$="_adm_sponsored"][top-pick-type="large"] > .urlbarView-row-inner > .urlbarView-row-body {
+  > .urlbarView-row-body-top {
+    white-space: nowrap;
+
+    > :is(.urlbarView-row-body-top-no-wrap, .urlbarView-row-body-top-secondary) {
+      flex: none;
+      max-width: none;
+    }
+  }
+
+  > :is(.urlbarView-row-body-top, .urlbarView-row-body-description) {
+    overflow: hidden;
+    mask-image: linear-gradient(to left, transparent, black 2em);
+
+    .urlbarView:dir(rtl) & {
+      mask-image: linear-gradient(to right, transparent, black 2em);
+    }
+  }
+
+  > .urlbarView-row-body-top > .urlbarView-row-body-top-no-wrap > .urlbarView-title {
+    font-weight: var(--font-weight-semibold);
+  }
+
+  > .urlbarView-row-body-description {
+    font-size: inherit;
+    white-space: nowrap;
+  }
+
+  @media not -moz-pref("browser.urlbar.uiImprovements2098337.featureGate") {
+    > .urlbarView-row-body-top {
+      white-space: unset;
+
+      > .urlbarView-row-body-top-no-wrap {
+        flex: 1 1 calc(100% - var(--urlbarview-url-flex-basis));
+        max-width: max-content;
+      }
+
+      > .urlbarView-row-body-top-secondary {
+        flex: 1 1 var(--urlbarview-url-flex-basis);
+        max-width: none;
+      }
+    }
+
+    > :is(.urlbarView-row-body-top, .urlbarView-row-body-description) {
+      overflow: visible;
+      mask-image: none;
+    }
+
+    > .urlbarView-row-body-description {
+      font-size: var(--urlbarview-small-font-size);
+      white-space: normal;
+    }
+  }
+}
+
 /* For rows that show a URL: Row width and wrapping */
 
 @media screen and (min-height: 600px) {
@@ -282,38 +343,62 @@
      but not too short, since wrapping in that case would cause fewer rows to be
      shown. Wrap the URL under the title and other no-wrap elements. */
   .urlbarView-results[wrap]
-    > .urlbarView-row[has-url]:not([type="switchtab"], [type="remotetab"], [sponsored], [restyled-search])
+    > .urlbarView-row:is([has-url], [has-reason], [type="rich-search"]):not(
+      [type="switchtab"],
+      [type="remotetab"],
+      [sponsored],
+      [restyled-search],
+      :where([type$="_adm_sponsored"][top-pick-type="large"])
+    )
     > .urlbarView-row-inner
     > .urlbarView-row-body
     > .urlbarView-row-body-top {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 0;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
-      "title title"
-      "url   explanation";
-
-    @container (width >= 450px) {
-      grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
-    }
+      "primary"
+      "secondary";
 
     > .urlbarView-row-body-top-no-wrap {
-      grid-area: title;
+      grid-area: primary;
       max-width: 100%;
       /* The title has dir="auto", so stretching it across the row would push an
          LTR title to the left edge in an RTL locale. */
       justify-self: start;
+    }
 
-      > .urlbarView-title-separator {
-        display: none;
+    > .urlbarView-row-body-top-secondary {
+      grid-area: secondary;
+    }
+  }
+
+  .urlbarView-results[wrap]
+    > .urlbarView-row:is([has-url], [has-reason]):not(
+      [type="switchtab"],
+      [type="remotetab"],
+      [sponsored],
+      [restyled-search],
+      :where([type$="_adm_sponsored"][top-pick-type="large"])
+    )
+    > .urlbarView-row-inner
+    > .urlbarView-row-body
+    > .urlbarView-row-body-top
+    > .urlbarView-row-body-top-no-wrap
+    > .urlbarView-title-separator {
+    display: none;
+  }
+
+  @media not -moz-pref("browser.urlbar.uiImprovements2098337.featureGate") {
+    .urlbarView-results[wrap]
+      > .urlbarView-row[type="rich-search"]:not([type="switchtab"], [type="remotetab"], [sponsored], [restyled-search])
+      > .urlbarView-row-inner
+      > .urlbarView-row-body
+      > .urlbarView-row-body-top {
+      display: flex;
+
+      > .urlbarView-row-body-top-no-wrap {
+        max-width: max-content;
       }
-    }
-
-    > .urlbarView-url {
-      grid-area: url;
-    }
-
-    > .urlbarView-explanation {
-      grid-area: explanation;
     }
   }
 }
@@ -639,13 +724,32 @@
        measured from the row's padding box, hence the gutter. */
     top: calc(var(--urlbarview-row-gutter) + var(--urlbarview-labeled-row-label-top));
     margin-inline-start: var(--urlbarview-row-padding-inline);
+    anchor-name: --urlbarview-row-label;
     font-size: 0.8em;
-    /* The color and opacity of labels is the same as the "This time, search with"
-       text in the search shortcuts. See `.search-panel-header > label` in
-       searchbar.css. */
-    color: var(--toolbar-field-text-color-focus);
-    opacity: 0.6;
+    color: var(--urlbarview-labeled-row-label-color);
     pointer-events: none;
+  }
+
+  &:not([feedback-acknowledgment])::after {
+    content: "";
+    position: absolute;
+    position-anchor: --urlbarview-row-label;
+    inset-inline-start: calc(anchor(end) + var(--space-small));
+    inset-inline-end: calc(var(--urlbarview-row-gutter) + var(--urlbarview-row-padding-inline));
+    /* anchor(center) aligns this element's top edge with the anchor's centre,
+       so subtracting half of the line's height would centre the line on the
+       label's line box. Add 1px to that so it reads as centred on the text,
+       which sits lower in the line box. */
+    inset-block-start: calc(anchor(center) + 0.5px);
+    height: 1px;
+    background-color: var(--urlbarview-separator-color);
+    pointer-events: none;
+  }
+
+  @media not -moz-pref("browser.urlbar.uiImprovements2098337.featureGate") {
+    &:not([feedback-acknowledgment])::after {
+      display: none;
+    }
   }
 
   /* For tips with row labels, the entire row is moved down by an additional
@@ -659,8 +763,7 @@
   }
 
   :root[lwt-toolbar-field-focus="dark"] &::before {
-    /* Same as `.search-panel-header > label` in searchbar.css */
-    opacity: 1;
+    color: inherit;
   }
 }
 
@@ -693,7 +796,23 @@
   /* Explicitly set line-height to avoid excessively tall rows if the title triggers use of
      fallback fonts with extreme metrics. */
   line-height: 1.4;
-  flex: 1;
+  flex: 0 1 auto;
+
+  @media not -moz-pref("browser.urlbar.uiImprovements2098337.featureGate") {
+    flex: 1;
+  }
+}
+
+.urlbarView-subtitle {
+  flex: 1 1 0;
+
+  .urlbarView-row[type="rich-search"] & {
+    font-size: var(--urlbarview-small-font-size);
+  }
+
+  .urlbarView-row[type="rich-search"]:not([selected]) & {
+    color: var(--urlbarview-text-color-secondary);
+  }
 }
 
 /* Tail suggestions */
@@ -718,17 +837,19 @@
 
 /* Title separator */
 
-.urlbarView-title-separator {
-  &::before {
-    content: var(--urlbarview-separator-char);
-    margin: 0 var(--urlbarview-separator-margin-inline);
-    opacity: 0.6;
-  }
+.urlbarView-title-separator::before,
+.urlbarView-subtitle:not(:empty)::before,
+.urlbarView-row[has-url]:is([selected], :hover, [menu-trigger], :not([show-url-on-hover])) .urlbarView-reason:not(:empty)::after {
+  content: var(--urlbarview-separator-char);
+  margin: 0 var(--urlbarview-separator-margin-inline);
+  opacity: 0.6;
+}
 
-  .urlbarView-row:not([has-url], [has-action], [restyled-search], [show-action-text]) &,
+.urlbarView-title-separator {
+  .urlbarView-row:not([has-url], [has-reason], [has-action], [restyled-search], [show-action-text]) &,
   .urlbarView:not([action-override]) .urlbarView-row[type="switchtab"] &,
   .urlbarView-row[type="clipboard"] &,
-  .urlbarView-title:empty + .urlbarView-tags:empty + & {
+  .urlbarView-title:empty + .urlbarView-tags:empty + .urlbarView-subtitle:empty + & {
     &::before {
       content: var(--urlbarview-separator-char-hidden);
       margin: 0;
@@ -845,6 +966,7 @@
 /* URLs and result explanations */
 
 .urlbarView-url,
+.urlbarView-reason,
 .urlbarView-explanation {
   font-size: var(--urlbarview-small-font-size);
   /* Increase line-height to avoid cutting overhanging glyphs due to masking on
@@ -865,7 +987,8 @@
 
   .urlbarView-row:not([has-url]) &,
   .urlbarView:not([action-override]) .urlbarView-row[type="switchtab"] &,
-  .urlbarView-row[restyled-search] & {
+  .urlbarView-row[restyled-search] &,
+  .urlbarView-row[show-url-on-hover]:not([selected], :hover, [menu-trigger]) & {
     visibility: collapse;
   }
 }
@@ -988,7 +1111,7 @@
       }
     }
 
-    > .urlbarView-row-body > .urlbarView-row-body-top > .urlbarView-url {
+    > .urlbarView-row-body > .urlbarView-row-body-top > .urlbarView-row-body-top-secondary > .urlbarView-url {
       display: none;
     }
 
@@ -1063,6 +1186,30 @@
 .urlbarView-row[top-pick-type="large"] {
   --urlbarview-icon-size: var(--urlbarview-top-pick-icon-size);
   --urlbarview-icon-border-radius: var(--urlbarview-top-pick-icon-border-radius);
+  --urlbarview-row-border-radius: var(--border-radius-large);
+  border-radius: calc(var(--urlbarview-row-border-radius) + var(--urlbarview-row-gutter));
+
+  &:not([type$="_important_dates"]) > .urlbarView-row-inner {
+    padding-block: 0;
+
+    > .urlbarView-favicon {
+      outline: var(--urlbarview-large-top-pick-outline);
+      outline-offset: var(--urlbarview-large-top-pick-outline-offset);
+    }
+  }
+
+  @media not -moz-pref("browser.urlbar.uiImprovements2098337.featureGate") {
+    --urlbarview-row-border-radius: var(--urlbarview-border-radius);
+    border-radius: var(--urlbarview-row-border-radius);
+
+    &:not([type$="_important_dates"]) > .urlbarView-row-inner:not(.urlbarView-realtime-root) {
+      padding-block: calc(var(--urlbarview-row-padding-block) + var(--urlbarview-row-extra-padding-block));
+    }
+
+    &:not([type$="_important_dates"]) > .urlbarView-row-inner > .urlbarView-favicon {
+      outline: none;
+    }
+  }
 }
 
 .urlbarView-row[type$="_amo"] {
@@ -1359,13 +1506,15 @@
     /* Inline spacing between multiple items in a row */
     margin-inline-end: var(--space-small);
 
-    /* Except in compact mode, the block and inline-start padding should match the
-       normal inner inline padding we removed above, in order to keep the first
-       item's image aligned with the text and images in other rows. */
-    :root:not([uidensity="compact"]) & {
-      padding: var(--urlbarview-row-padding-inline);
-    }
     padding-inline-end: var(--space-large);
+    @media not -moz-pref("browser.urlbar.uiImprovements2098337.featureGate") {
+      /* Except in compact mode, the block and inline-start padding should match the
+         normal inner inline padding we removed above, in order to keep the first
+         item's image aligned with the text and images in other rows. */
+      :root:not([uidensity="compact"]) & {
+        padding: var(--urlbarview-row-padding-inline);
+      }
+    }
 
     .urlbarView-realtime-root:not([selectable]) > &:not([selected]):hover {
       background-color: var(--urlbarview-background-color-hover);
@@ -1459,6 +1608,15 @@
 
 /* Market suggestions specific */
 
+.urlbarView-realtime-root > .urlbarView-realtime-item > .urlbarView-realtime-image-container {
+  outline: var(--urlbarview-large-top-pick-outline);
+  outline-offset: var(--urlbarview-large-top-pick-outline-offset);
+
+  @media not -moz-pref("browser.urlbar.uiImprovements2098337.featureGate") {
+    outline: none;
+  }
+}
+
 .urlbarView-row[dynamicType="realtime-market"] > .urlbarView-realtime-root > .urlbarView-realtime-item {
   --market-image-bg-color: var(--urlbar-box-background-color-focus);
   --market-image-down-bg-color: light-dark(var(--color-red-0), var(--color-red-90));
@@ -1468,18 +1626,24 @@
     background-color: var(--market-image-bg-color);
 
     &[is-arrow] {
-      padding: 0;
-      border: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+      --market-arrow-border-color: color-mix(in srgb, var(--market-arrow-color, currentColor) 10%, transparent);
 
       .urlbarView-realtime-item[change="down"] > & {
+        --market-arrow-color: var(--red-status-color);
         fill: var(--red-status-color);
-        border-color: color-mix(in srgb, var(--red-status-color) 10%, transparent);
+        outline-color: var(--market-arrow-border-color);
         background-color: var(--market-image-down-bg-color);
       }
       .urlbarView-realtime-item[change="up"] > & {
+        --market-arrow-color: var(--green-status-color);
         fill: var(--green-status-color);
-        border-color: color-mix(in srgb, var(--green-status-color) 10%, transparent);
+        outline-color: var(--market-arrow-border-color);
         background-color: var(--market-image-up-bg-color);
+      }
+
+      @media not -moz-pref("browser.urlbar.uiImprovements2098337.featureGate") {
+        padding: 0;
+        border: 1px solid var(--market-arrow-border-color);
       }
 
       > .urlbarView-realtime-image {
@@ -1886,6 +2050,29 @@
   fill-opacity: var(--urlbar-icon-fill-opacity);
 }
 
+.urlbarView-row-body-top-secondary {
+  display: flex;
+  align-items: baseline;
+  flex: 1 1 var(--urlbarview-url-flex-basis);
+  min-width: 0;
+
+  .urlbarView-row:not([has-url], [has-reason], [has-explanation]) &,
+  .urlbarView-row:is([type="remotetab"], [sponsored]):not([selected], :hover, [menu-trigger]) &,
+  .urlbarView:not([action-override]) .urlbarView-row[type="switchtab"] & {
+    visibility: collapse;
+  }
+}
+
+.urlbarView-reason {
+  .urlbarView-row:not([selected]) & {
+    color: var(--urlbarview-text-color-secondary);
+
+    &::after {
+      color: var(--toolbar-field-text-color-focus);
+    }
+  }
+}
+
 /* Rows with the URL at the bottom */
 
 .urlbarView-row.with-bottom-url {
@@ -2044,8 +2231,10 @@
        the element size */
     visibility: hidden;
 
-    .urlbarView-row:not([dynamicType^="realtime-"]) > .urlbarView-row-buttons > & {
-      display: none;
+    @media not -moz-pref("browser.urlbar.uiImprovements2098337.featureGate") {
+      .urlbarView-row:not([dynamicType^="realtime-"]) > .urlbarView-row-buttons > & {
+        display: none;
+      }
     }
   }
 

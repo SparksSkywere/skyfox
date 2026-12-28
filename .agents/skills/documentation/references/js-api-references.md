@@ -102,16 +102,25 @@ is parsed, and can come out differently from what TypeScript reads:
         expression, so `/** @type {X} */ (aTab.documentGlobal)` written twice
         in one file collides at `aTab.documentGlobal`.
         `docs/jsdoc-plugins/skip-type-casts.mjs` covers it.
-    -   A doc comment on a function-local variable or constant, even a lone
-        `@type`, yields an `<anonymous>~name` doclet, so same-named locals in
-        different functions of one file collide.
-        `docs/jsdoc-plugins/skip-anonymous-locals.mjs` covers it, but not a
-        documented local function, an arrow function assigned to a `const`
-        included, which still collides with a same-named one in the file.
+    -   A doc comment on a local variable, constant or function of a class
+        method or callback, even a lone `@type`, yields an `<anonymous>~name`
+        doclet, and one on a local nested in such a function an
+        `<anonymous>~name~inner` doclet, so same-named locals in two such
+        functions of one file collide. `docs/jsdoc-plugins/skip-anonymous-locals.mjs` covers it.
+-   **A static method and an instance method with the same name fail the
+    build once both have JSDoc**, with `WARNING: duplicate function
+    description of <Class>.<name>`. Listing the name in `:exclude-members:`
+    hides both methods, so rename one of them instead, e.g. make the instance
+    method `#`-private, which `docs/jsdoc-plugins/skip-private-members.mjs`
+    keeps off the page.
 -   **A `@typedef` gets no entry of its own, and a record type renders as
     `Object`.** `js:autoclass` renders members only, so a typedef's name shows
-    as plain text and its `@property` rows appear nowhere. Name the keys in the
-    parameter's description when a reader of the page needs them.
+    as plain text. `docs/jsdoc-plugins/expand-typedef-params.mjs` copies the
+    `@property` rows of a `@typedef` onto each parameter of that type
+    as nested `name.key` rows, but only where the typedef is defined in the
+    function's own file; a typedef from another file, or a shape declared in a
+    `.ts` file, renders as its name alone, so name the keys in the parameter's
+    description when a reader of the page needs them.
 -   **A subclass page shows only the subclass's own members.** sphinx-js does
     not pull inherited members in, so a thin subclass of a documented base
     renders an empty class. Document the base under its own name, with a

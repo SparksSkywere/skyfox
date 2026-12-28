@@ -193,6 +193,15 @@ const CALLOUT_CARET = {
 };
 const CALLOUT_CARET_ROOM = 16;
 
+/**
+ * Web progress only holds weak references to its listeners, so this keeps the
+ * sidebar auto-submit progress listener alive as long as its browser, until
+ * the listener removes itself.
+ *
+ * @type {WeakMap<Browser, object>}
+ */
+const gSidebarAutoSubmitListeners = new WeakMap();
+
 function calloutCardRadius(callout) {
   const body = callout.querySelector(".panel-subview-body");
   return parseFloat(
@@ -417,14 +426,21 @@ export const GenAI = {
    * @returns {bool} can show
    */
   get canShowChatEntrypoint() {
-    return this.canOfferChatbot && lazy.chatProvider != "";
+    return this.canOfferChatbot && this.hasEngagedWithAI;
+  },
+
+  /**
+   * @returns {bool} whether the user has chosen a chatbot provider
+   */
+  get hasEngagedWithAI() {
+    return lazy.chatProvider != "";
   },
 
   /**
    * @returns {bool} can show
    */
   get canShowAIAction() {
-    return this.canOfferChatbot && lazy.chatShortcuts;
+    return this.canShowChatEntrypoint && lazy.chatShortcuts;
   },
 
   /**
@@ -510,6 +526,23 @@ export const GenAI = {
 
   markSelectionCalloutSeen,
 
+  turnOffSelectionMenuWithoutActions() {
+    if (
+      lazy.highlightToSearchFeatureGate &&
+      lazy.highlightToSearchEnabled &&
+      !this.canShowAIAction &&
+      !lazy.highlightToSearchSearchEnabled &&
+      !lazy.highlightToSearchCopyEnabled
+    ) {
+      Services.prefs.setBoolPref("browser.highlightToSearch.enabled", false);
+      Glean.selectionMenu.optionToggled.record({
+        action: "master",
+        enabled: false,
+        source: "uncheck_all",
+      });
+    }
+  },
+
   /**
    * Handle startup tasks like telemetry, adding listeners.
    */
@@ -572,6 +605,8 @@ export const GenAI = {
         Services.prefs.setBoolPref("sidebar.notification.badge.aichat", true);
       }
     });
+
+    this.turnOffSelectionMenuWithoutActions();
 
     // Record glean metrics after applying nimbus prefs
     Glean.genaiChatbot.badges.set(
@@ -855,7 +890,7 @@ export const GenAI = {
     const isCalloutOpen = () =>
       !!calloutPanel && calloutPanel.state != "closed";
     const calloutTarget = () =>
-      [searchActionButton, aiActionButton, copyActionButton].find(
+      [searchActionButton, copyActionButton, aiActionButton].find(
         button => !button.hidden
       ) ?? moreActionsButton;
 
@@ -1038,6 +1073,14 @@ export const GenAI = {
         panel.hide();
       }
     });
+    document.defaultView.gBrowser.tabContainer.addEventListener(
+      "TabSelect",
+      () => {
+        if (lazy.highlightToSearchFeatureGate && panel.state != "closed") {
+          panel.hide();
+        }
+      }
+    );
     panel.startDisplay = smartWindow => {
       panel.display = {
         start: ChromeUtils.now(),
@@ -1086,33 +1129,35 @@ export const GenAI = {
     });
     chatShortcutsOptionsPanel.firstChild.id = "ask-chat-shortcuts";
 
-    const aiToggle = document.getElementById("more-actions-ai-toggle");
-    const searchToggle = document.getElementById("more-actions-search-toggle");
     const copyToggle = document.getElementById("more-actions-copy-toggle");
+    const searchToggle = document.getElementById("more-actions-search-toggle");
+    const aiToggle = document.getElementById("more-actions-ai-toggle");
     const moreActionToggles = [
-      { toggle: aiToggle, action: "ai", pref: "browser.ml.chat.shortcuts" },
-      {
-        toggle: searchToggle,
-        action: "search",
-        pref: "browser.highlightToSearch.search.enabled",
-      },
       {
         toggle: copyToggle,
         action: "copy",
         pref: "browser.highlightToSearch.copy.enabled",
       },
+      {
+        toggle: searchToggle,
+        action: "search",
+        pref: "browser.highlightToSearch.search.enabled",
+      },
+      { toggle: aiToggle, action: "ai", pref: "browser.ml.chat.shortcuts" },
     ];
 
-    aiToggle.iconSrc = "chrome://global/skin/icons/highlights.svg";
-    searchToggle.iconSrc = "chrome://global/skin/icons/search-glass.svg";
     copyToggle.iconSrc = "chrome://global/skin/icons/edit-copy.svg";
+    searchToggle.iconSrc = "chrome://global/skin/icons/search-glass.svg";
+    aiToggle.iconSrc = "chrome://global/skin/icons/highlights.svg";
 
     const allOffNotice = document.getElementById("more-actions-all-off-notice");
+    const turnOffButton = document.getElementById("more-actions-turn-off");
     let turnOffWhenClosed = false;
 
     const renderMoreActions = () => {
-      // The chatbot row is absent, not unchecked, while the chatbot is blocked.
-      aiToggle.hidden = !this.canOfferChatbot;
+      // The chatbot row is absent, not unchecked, while the chatbot is blocked
+      // or no provider is chosen.
+      aiToggle.hidden = !this.canShowChatEntrypoint;
       const providerName = this.chatProviders.get(lazy.chatProvider)?.name;
       document.l10n.setAttributes(
         aiToggle,
@@ -1125,6 +1170,7 @@ export const GenAI = {
       searchToggle.pressed = lazy.highlightToSearchSearchEnabled;
       copyToggle.pressed = lazy.highlightToSearchCopyEnabled;
       allOffNotice.hidden = true;
+      turnOffButton.disabled = !hasEnabledAction();
       turnOffWhenClosed = false;
     };
 
@@ -1154,6 +1200,12 @@ export const GenAI = {
         });
         turnOffWhenClosed = !hasEnabledAction();
         allOffNotice.hidden = !turnOffWhenClosed;
+        if (turnOffWhenClosed && document.activeElement == turnOffButton) {
+          moreActionToggles
+            .find(({ toggle: other }) => !other.hidden)
+            .toggle.buttonEl.focus();
+        }
+        turnOffButton.disabled = turnOffWhenClosed;
         // Re-render the bar in place rather than waiting for the next
         // selection.
         panel.updateActions(
@@ -1171,6 +1223,16 @@ export const GenAI = {
       Glean.selectionMenu.menuClick.record({ item: "settings" });
       document.defaultView.openPreferences("general-highlight-to-search");
       panel.hide();
+    });
+
+    turnOffButton.iconSrc = "chrome://global/skin/icons/power.svg";
+    turnOffButton.addEventListener("click", () => {
+      Glean.selectionMenu.menuClick.record({ item: "turn_off" });
+      for (const { toggle } of moreActionToggles) {
+        if (toggle.pressed && !toggle.hidden) {
+          toggle.buttonEl.click();
+        }
+      }
     });
 
     moreActionsButton.setAttribute("type", buttonDefaultState);
@@ -1391,12 +1453,16 @@ export const GenAI = {
       });
     };
 
-    // ask popup shows on mouseover only in the first two times
+    // With the Highlight to Search gate off, the ask popup shows on mouseover
+    // only in the first two times
     const hasMouseoverOnPopup = () => {
       const mouseoverCounter = lazy.shortcutMouseoverCount;
       const maxMouseoverCount = 2;
 
-      if (mouseoverCounter >= maxMouseoverCount || isCalloutOpen()) {
+      if (
+        lazy.highlightToSearchFeatureGate ||
+        mouseoverCounter >= maxMouseoverCount
+      ) {
         return;
       }
 
@@ -1567,6 +1633,7 @@ export const GenAI = {
           const fitsBelow =
             screenYBase + menuHeight <= browser.screenY + viewportHeight;
           const fitsAbove = selectionTop - menuHeight >= browser.screenY;
+          browser.constrainPopup(shortcutPanel);
           shortcutPanel.openPopupAtScreenRect(
             fitsBelow ? "after_start" : "before_start",
             screenX,
@@ -1575,7 +1642,6 @@ export const GenAI = {
             0,
             false
           );
-          keepPanelInBrowser(shortcutPanel, browser);
           break;
         }
 
@@ -2260,11 +2326,11 @@ export const GenAI = {
 
     if (lazy.chatSidebar) {
       const injector = {
-        async onStateChange(_wp, _req, flags) {
+        async onStateChange(_wp, _req, flags, status) {
           const stopDoc =
             flags & Ci.nsIWebProgressListener.STATE_STOP &&
             flags & Ci.nsIWebProgressListener.STATE_IS_DOCUMENT;
-          if (!stopDoc) {
+          if (!stopDoc || !Components.isSuccessCode(status)) {
             return;
           }
 
@@ -2273,9 +2339,8 @@ export const GenAI = {
             return;
           }
 
-          try {
-            browser.webProgress?.removeProgressListener(injector);
-          } catch {}
+          browser.webProgress.removeProgressListener(injector);
+          gSidebarAutoSubmitListeners.delete(browser);
           await sendAutoSubmit(browser, prompt);
         },
         QueryInterface: ChromeUtils.generateQI([
@@ -2284,7 +2349,12 @@ export const GenAI = {
         ]),
       };
 
-      browser.webProgress?.addProgressListener(
+      const previousInjector = gSidebarAutoSubmitListeners.get(browser);
+      if (previousInjector) {
+        browser.webProgress.removeProgressListener(previousInjector);
+      }
+      gSidebarAutoSubmitListeners.set(browser, injector);
+      browser.webProgress.addProgressListener(
         injector,
         Ci.nsIWebProgress.NOTIFY_STATE_DOCUMENT
       );
@@ -2555,6 +2625,8 @@ function onChatProviderChange(value) {
   lazy.EveryWindow.readyWindows.forEach(window => {
     window.SidebarController.addOrUpdateExtension("viewGenaiChatSidebar", {});
   });
+
+  GenAI.turnOffSelectionMenuWithoutActions();
 }
 
 /**
@@ -2614,31 +2686,6 @@ function updateIgnoredSites() {
     .split(",")
     .map(site => site.trim().toLowerCase())
     .filter(site => site);
-}
-
-/**
- * Once the panel is showing, move it back into the page area if its width put
- * it over a sidebar or past the window edge.
- *
- * @param {XULPopupElement} panel
- * @param {MozBrowser} browser
- */
-function keepPanelInBrowser(panel, browser) {
-  const abort = new AbortController();
-  panel.addEventListener(
-    "popupshown",
-    () => {
-      const outer = panel.getOuterScreenRect();
-      const left = browser.screenX;
-      const right = left + browser.getBoundingClientRect().width;
-      const x = Math.max(left, Math.min(outer.x, right - outer.width));
-      if (x != outer.x) {
-        panel.moveTo(x, outer.y);
-      }
-    },
-    { once: true, signal: abort.signal }
-  );
-  panel.addEventListener("popuphidden", () => abort.abort(), { once: true });
 }
 
 /**

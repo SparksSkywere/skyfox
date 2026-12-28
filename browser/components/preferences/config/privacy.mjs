@@ -6,17 +6,15 @@
 
 import { ADDITIONAL_LOCATIONS_AVAILABLE } from "chrome://browser/content/ipprotection/ipprotection-constants.mjs";
 import { DefaultBrowserHelper } from "chrome://browser/content/preferences/DefaultBrowserHelper.mjs";
+import { PRIVATE_BROWSING_AUTO_START_PREF } from "chrome://browser/content/preferences/settings/privateBrowsing.mjs";
+import { DEFAULT_BROWSER_SETTING_ID } from "chrome://browser/content/preferences/settings/default-browser-state.mjs";
 import { SettingGroupManager } from "chrome://browser/content/preferences/config/SettingGroupManager.mjs";
+import { SAVE_PASSWORDS } from "chrome://browser/content/preferences/settings/passwords.mjs";
+import {
+  POPUP_POLICY,
+  WARN_ADDON_INSTALL,
+} from "chrome://browser/content/preferences/settings/permissions.mjs";
 import { Preferences } from "chrome://global/content/preferences/Preferences.mjs";
-
-// These register preferences and settings that privacy settings depend on,
-// such as savePasswords and the prefs behind the configuration warnings.
-for (let uri of [
-  "chrome://browser/content/preferences/config/permissions-data.mjs",
-  "chrome://browser/content/preferences/config/passwords-autofill.mjs",
-]) {
-  ChromeUtils.importESModule(uri, { global: "current" });
-}
 
 const XPCOMUtils = ChromeUtils.importESModule(
   "resource://gre/modules/XPCOMUtils.sys.mjs"
@@ -384,7 +382,6 @@ Preferences.addAll([
   { id: "browser.ipProtection.features.siteInclusions", type: "bool" },
   { id: "browser.ipProtection.features.autoStart", type: "bool" },
   { id: "browser.ipProtection.autoStartEnabled", type: "bool" },
-  { id: "browser.ipProtection.autoStartPrivateEnabled", type: "bool" },
   { id: "browser.ipProtection.bandwidth.enabled", type: "bool" },
   { id: "browser.ipProtection.usageCache", type: "string" },
   { id: "browser.ipProtection.upgradeNotAvailable", type: "bool" },
@@ -1357,23 +1354,6 @@ SettingGroupManager.registerGroups({
         loadPane: "vpnSiteRules",
       },
       {
-        id: "ipProtectionAutoStart",
-        l10nId: "ip-protection-autostart",
-        control: "moz-fieldset",
-        items: [
-          {
-            id: "ipProtectionAutoStartCheckbox",
-            l10nId: "ip-protection-autostart-checkbox",
-            control: "moz-checkbox",
-          },
-          {
-            id: "ipProtectionAutoStartPrivateCheckbox",
-            l10nId: "ip-protection-autostart-private-checkbox",
-            control: "moz-checkbox",
-          },
-        ],
-      },
-      {
         id: "ipProtectionBandwidthSection",
         control: "moz-box-item",
         items: [{ id: "ipProtectionBandwidth", control: "bandwidth-usage" }],
@@ -1436,6 +1416,17 @@ SettingGroupManager.registerGroups({
       },
     ],
   },
+  vpnBrowserRules: {
+    headingLevel: 2,
+    l10nId: "ip-protection-browser-rules-section",
+    items: [
+      {
+        id: "ipProtectionAutoStart",
+        l10nId: "ip-protection-auto-on-toggle",
+        control: "moz-toggle",
+      },
+    ],
+  },
   privacyPanel: {
     iconSrc: "chrome://devtools/skin/images/globe.svg",
     l10nId: "privacy-panel-settings-header",
@@ -1491,9 +1482,10 @@ class WarningSettingConfig {
    *
    * @param {string} id - The unique setting ID for the setting created by this config
    * @param {{[key: string]: string}} prefMapping - A map from member name (to be used in the
-   * `problematic` arg's arg) to pref string, containing all of the preferences this Setting
-   * relies upon. On setup, this object will create properties for each entry here, where the
-   * value is the result of Preferences.get(key).
+   * `problematic` arg's arg) to pref string or setting ID, containing all of the preferences
+   * this Setting relies upon. On setup, this object will create properties for each entry
+   * here, where the value is the Preference of that setting if the entry is a registered
+   * setting ID, or the result of Preferences.get(key) otherwise.
    * @param {problematicCallback} problematic - How we determine whether or not to show this
    * setting initially
    * @param {boolean} isDismissable - A boolean indicating whether or not we should support dismissing
@@ -1560,8 +1552,10 @@ class WarningSettingConfig {
    * @returns {() => any} a function that cleans up the state from this Setting, namely pref change listeners.
    */
   setup(emitChange) {
-    for (let [getter, prefId] of Object.entries(this.prefMapping)) {
-      this[getter] = Preferences.get(prefId);
+    for (let [getter, prefOrSettingId] of Object.entries(this.prefMapping)) {
+      this[getter] =
+        Preferences.getSetting(prefOrSettingId)?.pref ??
+        Preferences.get(prefOrSettingId);
       this[getter].on("change", emitChange);
     }
 
@@ -1667,7 +1661,7 @@ if (SECURITY_PRIVACY_STATUS_CARD_ENABLED) {
     new WarningSettingConfig(
       "warningPasswordManager",
       {
-        enabled: "signon.rememberSignons",
+        enabled: SAVE_PASSWORDS,
       },
       ({ enabled }) => !enabled.value && !enabled.locked,
       true,
@@ -1679,7 +1673,7 @@ if (SECURITY_PRIVACY_STATUS_CARD_ENABLED) {
     new WarningSettingConfig(
       "warningPopupBlocker",
       {
-        enabled: "dom.disable_open_during_load",
+        enabled: POPUP_POLICY,
       },
       ({ enabled }) => !enabled.value && !enabled.locked,
       true
@@ -1690,7 +1684,7 @@ if (SECURITY_PRIVACY_STATUS_CARD_ENABLED) {
     new WarningSettingConfig(
       "warningExtensionInstall",
       {
-        blockInstalls: "xpinstall.whitelist.required",
+        blockInstalls: WARN_ADDON_INSTALL,
       },
       ({ blockInstalls }) => !blockInstalls.value && !blockInstalls.locked,
       true
@@ -1983,17 +1977,6 @@ Preferences.addSetting({
   visible: ipProtectionNotOptedInVisible(true),
   onUserClick: enrollFromIPProtectionSettings,
 });
-Preferences.addSetting({
-  id: "ipProtectionIsDefaultBrowser",
-  setup: emitChange => {
-    if (!DefaultBrowserHelper.canCheck) {
-      return undefined;
-    }
-    return DefaultBrowserHelper.pollForDefaultChanges(emitChange);
-  },
-  get: () =>
-    DefaultBrowserHelper.canCheck && DefaultBrowserHelper.isBrowserDefault,
-});
 /**
  * Returns setting config members that record promo_seen the first time the
  * promo is at least half on screen. An IntersectionObserver is used because the
@@ -2041,7 +2024,7 @@ Preferences.addSetting({
     "ipProtectionNotOptedIn",
     "ipProtectionSubscribedToVpn",
     "ipProtectionUpgradeNotAvailable",
-    "ipProtectionIsDefaultBrowser",
+    DEFAULT_BROWSER_SETTING_ID,
   ],
   ...recordPromoSeenWhenOnScreen("mozillavpn"),
   visible: ({
@@ -2049,13 +2032,13 @@ Preferences.addSetting({
     ipProtectionNotOptedIn,
     ipProtectionSubscribedToVpn,
     ipProtectionUpgradeNotAvailable,
-    ipProtectionIsDefaultBrowser,
+    isDefaultBrowser,
   }) =>
     ipProtectionVisible.value &&
     !ipProtectionNotOptedIn.value &&
     !ipProtectionSubscribedToVpn.value &&
     !ipProtectionUpgradeNotAvailable.value &&
-    (!DefaultBrowserHelper.canCheck || ipProtectionIsDefaultBrowser.value),
+    (!DefaultBrowserHelper.canCheck || isDefaultBrowser.value === true),
 });
 Preferences.addSetting({
   id: "ipProtectionSetToDefaultPromo",
@@ -2063,20 +2046,20 @@ Preferences.addSetting({
     "ipProtectionVisible",
     "ipProtectionNotOptedIn",
     "ipProtectionSubscribedToVpn",
-    "ipProtectionIsDefaultBrowser",
+    DEFAULT_BROWSER_SETTING_ID,
   ],
   ...recordPromoSeenWhenOnScreen("defaultbrowser"),
   visible: ({
     ipProtectionVisible,
     ipProtectionNotOptedIn,
     ipProtectionSubscribedToVpn,
-    ipProtectionIsDefaultBrowser,
+    isDefaultBrowser,
   }) =>
     ipProtectionVisible.value &&
     !ipProtectionNotOptedIn.value &&
     !ipProtectionSubscribedToVpn.value &&
     DefaultBrowserHelper.canCheck &&
-    !ipProtectionIsDefaultBrowser.value &&
+    isDefaultBrowser.value === false &&
     Services.policies.isAllowed("setDefaultBrowser") &&
     !Services.prefs.prefIsLocked("pref.general.disable_button.default_browser"),
 });
@@ -2095,15 +2078,12 @@ Preferences.addSetting({
 });
 Preferences.addSetting({
   id: "setToDefaultPromoButton",
-  deps: ["ipProtectionIsDefaultBrowser"],
-  onUserClick(_, { ipProtectionIsDefaultBrowser }) {
+  onUserClick() {
     Glean.ipprotection.promoClicked.record({
       promo: "defaultbrowser",
       entrypoint: "settings",
     });
-    DefaultBrowserHelper.setDefaultBrowser().then(
-      ipProtectionIsDefaultBrowser.onChange
-    );
+    DefaultBrowserHelper.setDefaultBrowser();
   },
 });
 
@@ -2231,6 +2211,7 @@ Preferences.addSetting({
     "ipProtectionSiteInclusionsFeatureEnabled",
     "ipProtectionNotOptedIn",
     "settingsRedesignEnabled",
+    "ipProtectionAutoStartFeatureEnabled",
   ],
   visible: ({
     ipProtectionVisible,
@@ -2242,6 +2223,14 @@ Preferences.addSetting({
     ipProtectionSiteInclusionsFeatureEnabled.value &&
     !ipProtectionNotOptedIn.value &&
     settingsRedesignEnabled.value,
+  getControlConfig(config, { ipProtectionAutoStartFeatureEnabled }) {
+    return {
+      ...config,
+      l10nId: ipProtectionAutoStartFeatureEnabled.value
+        ? "ip-protection-site-rules-button-2"
+        : "ip-protection-site-rules-button-1",
+    };
+  },
   onUserClick(e) {
     e.preventDefault();
     Glean.ipprotection.rulesPageOpened.record({ entrypoint: "settings" });
@@ -2358,6 +2347,7 @@ Preferences.addSetting({
 });
 Preferences.addSetting({
   id: "ipProtectionAutoStart",
+  pref: "browser.ipProtection.autoStartEnabled",
   deps: [
     "ipProtectionVisible",
     "ipProtectionAutoStartFeatureEnabled",
@@ -2371,28 +2361,6 @@ Preferences.addSetting({
     ipProtectionVisible.value &&
     ipProtectionAutoStartFeatureEnabled.value &&
     !ipProtectionNotOptedIn.value,
-});
-Preferences.addSetting({
-  id: "ipProtectionAutoStartCheckbox",
-  pref: "browser.ipProtection.autoStartEnabled",
-  deps: [
-    "ipProtectionVisible",
-    "ipProtectionAutoStart",
-    "ipProtectionNotOptedIn",
-  ],
-  visible: ({ ipProtectionVisible, ipProtectionNotOptedIn }) =>
-    ipProtectionVisible.value && !ipProtectionNotOptedIn.value,
-});
-Preferences.addSetting({
-  id: "ipProtectionAutoStartPrivateCheckbox",
-  pref: "browser.ipProtection.autoStartPrivateEnabled",
-  deps: [
-    "ipProtectionVisible",
-    "ipProtectionAutoStart",
-    "ipProtectionNotOptedIn",
-  ],
-  visible: ({ ipProtectionVisible, ipProtectionNotOptedIn }) =>
-    ipProtectionVisible.value && !ipProtectionNotOptedIn.value,
 });
 Preferences.addSetting({
   id: "ipProtectionBandwidthVisible",
@@ -2483,7 +2451,7 @@ Preferences.addSetting({
 });
 Preferences.addSetting({
   id: "relayIntegration",
-  deps: ["savePasswords", "relayFeature"],
+  deps: [SAVE_PASSWORDS, "relayFeature"],
   visible: () => {
     return lazy.FirefoxRelay.isAvailable;
   },
@@ -2808,6 +2776,26 @@ Preferences.addSetting(
   })
 );
 
+// Registered before the settings that depend on it, since some of them resolve
+// their deps as soon as they are created.
+Preferences.addSetting({
+  id: "privateBrowsingAutoStart",
+  pref: PRIVATE_BROWSING_AUTO_START_PREF,
+  deps: ["historyMode"],
+  onUserChange(value, _, setting) {
+    onChangePrivateBrowsingAutoStart(value, () => {
+      // User cancelled the action, revert the setting.
+      setting.value = !value;
+    });
+  },
+  visible({ historyMode }) {
+    return PrivateBrowsingUtils.enabled && historyMode.value == "custom";
+  },
+  disabled({ historyMode }) {
+    return historyMode.disabled;
+  },
+});
+
 Preferences.addSetting({
   id: "deleteOnCloseInfo",
   deps: ["privateBrowsingAutoStart"],
@@ -2995,10 +2983,17 @@ Preferences.addSetting({
     // overwriting prefs
     lazy.Sanitizer.maybeMigratePrefs("clearOnShutdown");
   },
-  disabled({ privateBrowsingAutoStart, cookieBehavior }) {
+  disabled({
+    privateBrowsingAutoStart,
+    cookieBehavior,
+    clearOnCloseCookies,
+    clearOnCloseCache,
+  }) {
     return (
       privateBrowsingAutoStart.value ||
-      cookieBehavior.value == Ci.nsICookieService.BEHAVIOR_REJECT
+      cookieBehavior.value == Ci.nsICookieService.BEHAVIOR_REJECT ||
+      clearOnCloseCookies.locked ||
+      clearOnCloseCache.locked
     );
   },
   get(_, { privateBrowsingAutoStart }) {
@@ -3058,7 +3053,9 @@ async function onChangePrivateBrowsingAutoStart(value, revertFn) {
   // User accepts, restart the browser.
   if (buttonIndex == CONFIRM_RESTART_PROMPT_RESTART_NOW) {
     Services.startup.quit(
-      Ci.nsIAppStartup.eAttemptQuit | Ci.nsIAppStartup.eRestart
+      Ci.nsIAppStartup.eAttemptQuit |
+        Ci.nsIAppStartup.eRestart |
+        Ci.nsIAppStartup.eSkipQuitRequest
     );
     return false;
   }
@@ -3198,23 +3195,6 @@ Preferences.addSetting({
 });
 
 Preferences.addSetting({
-  id: "privateBrowsingAutoStart",
-  pref: "browser.privatebrowsing.autostart",
-  deps: ["historyMode"],
-  onUserChange(value, _, setting) {
-    onChangePrivateBrowsingAutoStart(value, () => {
-      // User cancelled the action, revert the setting.
-      setting.value = !value;
-    });
-  },
-  visible({ historyMode }) {
-    return PrivateBrowsingUtils.enabled && historyMode.value == "custom";
-  },
-  disabled({ historyMode }) {
-    return historyMode.disabled;
-  },
-});
-Preferences.addSetting({
   id: "rememberHistory",
   pref: "places.history.enabled",
   deps: ["historyMode", "privateBrowsingAutoStart"],
@@ -3298,6 +3278,19 @@ Preferences.addSetting({
         permissionType: "persist-data-on-shutdown",
       }
     );
+  },
+});
+
+Preferences.addSetting({
+  id: "connectionSettings",
+  onUserClick: () =>
+    gSubDialog.open(
+      "chrome://browser/content/preferences/dialogs/connection.xhtml"
+    ),
+  controllingExtensionInfo: {
+    storeId: "proxy.settings",
+    l10nId: "extension-controlling-proxy-config-noicon",
+    allowControl: true,
   },
 });
 
@@ -3947,8 +3940,6 @@ Preferences.addSetting({
   // which levels to disable.
   controllingExtensionInfo: {
     storeId: "websites.trackingProtectionMode",
-    l10nId:
-      "extension-controlling-websites-content-blocking-all-trackers-noicon",
     allowControl: true,
   },
   getControlConfig(config, _, setting) {
@@ -4295,8 +4286,6 @@ Preferences.addSetting({
   ],
   controllingExtensionInfo: {
     storeId: "websites.trackingProtectionMode",
-    l10nId:
-      "extension-controlling-websites-content-blocking-all-trackers-noicon",
   },
   disabled: ({ trackingProtectionEnabled, trackingProtectionEnabledPBM }) => {
     return (

@@ -26,7 +26,6 @@ add_task(async function test_signed_out_shows_prompt() {
   const button = prompt.querySelector("#sign-in-button");
   const learnMore = prompt.querySelector("#sign-in-learn-more");
   const description = prompt.querySelector("#sign-in-description");
-  const exampleHeading = prompt.querySelector("#sign-in-example-heading");
   const kit = prompt.querySelector("#sign-in-kit");
   await TestUtils.waitForCondition(
     () => kit.complete && kit.naturalWidth > 0,
@@ -43,10 +42,14 @@ add_task(async function test_signed_out_shows_prompt() {
     "Build helpful tools for your homepage or sidebar.",
     "The description is translated"
   );
+  ok(
+    !prompt.querySelector("#sign-in-example-heading"),
+    "There is no heading above the example prompt"
+  );
   is(
-    exampleHeading.textContent,
-    "Describe your widget. Watch it appear.",
-    "The example heading is translated"
+    prompt.querySelector("#sign-in-example-prompt").textContent.trim(),
+    "A habit tracker with a calendar",
+    "The example prompt is translated"
   );
   is(
     prompt.querySelector("#sign-in-calendar strong").textContent,
@@ -74,8 +77,8 @@ add_task(async function test_signed_out_shows_prompt() {
     "The learn-more link opens the custom widgets support page"
   );
   ok(
-    panel.shadowRoot.querySelector("slot"),
-    "The slot stays for existing widgets"
+    panel.shadowRoot.querySelector(".widgets"),
+    "The widget area stays for existing widgets"
   );
   SidebarController.hide();
 });
@@ -108,7 +111,7 @@ add_task(async function test_prompt_follows_sign_in_state() {
     !panel.shadowRoot.querySelector("#sign-in-prompt"),
     "Signed-in users see no sign-in prompt"
   );
-  ok(panel.shadowRoot.querySelector("slot"), "The slot is rendered");
+  ok(panel.shadowRoot.querySelector(".widgets"), "The widget area is rendered");
 
   setSignedIn(false);
   await panel.updateComplete;
@@ -224,7 +227,10 @@ add_task(async function test_startup_shows_nothing_until_status_known() {
     ok(!panel.shadowRoot.querySelector("#sign-in-prompt"), "No prompt yet");
     ok(!panel.composer && !panel.composeButton, "No composer yet");
     ok(SidebarController.panelHeader.closeButton, "The close button shows");
-    ok(panel.shadowRoot.querySelector("slot"), "The slot is rendered");
+    ok(
+      panel.shadowRoot.querySelector(".widgets"),
+      "The widget area is rendered"
+    );
 
     Services.obs.notifyObservers(null, UIState.ON_UPDATE);
     await panel.updateComplete;

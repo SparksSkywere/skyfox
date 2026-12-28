@@ -258,6 +258,30 @@ void MacroAssembler::loadFromTypedBigIntArray(Scalar::Type arrayType,
   tagValue(JSVAL_TYPE_BIGINT, bigInt, dest);
 }
 
+void MacroAssembler::maybeSleepForConcurrentMarkingMutatorDelays(
+    LiveRegisterSet save, Register temp) {
+#ifdef JS_GC_ZEAL
+  Label done;
+  const uint32_t* ptrZealModeBits = runtime()->addressOfGCZealModeBits();
+  branchTest32(
+      Assembler::Zero, AbsoluteAddress(ptrZealModeBits),
+      Imm32(1 << uint32_t(gc::ZealMode::ConcurrentMarkingMutatorDelays)),
+      &done);
+
+  save.addUnchecked(temp);
+  PushRegsInMask(save);
+
+  using Fn = void (*)(JSContext* cx);
+  setupUnalignedABICall(temp);
+  loadJSContext(temp);
+  passABIArg(temp);
+  callWithABI<Fn, MaybeSleepForConcurrentMarkingMutatorDelays>();
+
+  PopRegsInMask(save);
+  bind(&done);
+#endif
+}
+
 // Inlined version of gc::CheckAllocatorState that checks the bare essentials
 // and bails for anything that cannot be handled with our jit allocators.
 void MacroAssembler::checkAllocatorState(Register temp, gc::AllocKind allocKind,
@@ -1390,7 +1414,7 @@ void MacroAssembler::compareStringChars(JSOp op, Register stringChars,
 
     // Falls through if both strings are equal.
 
-    Label done;
+    NearLabel done;
     move32(Imm32(op == JSOp::Eq || op == JSOp::StrictEq), output);
     jump(&done);
 
@@ -1407,7 +1431,7 @@ void MacroAssembler::compareStrings(JSOp op, Register left, Register right,
   MOZ_ASSERT(right != result);
   MOZ_ASSERT(IsEqualityOp(op) || IsRelationalOp(op));
 
-  Label notPointerEqual;
+  NearLabel notPointerEqual;
   // If operands point to the same instance, the strings are trivially equal.
   branchPtr(Assembler::NotEqual, left, right,
             IsEqualityOp(op) ? &notPointerEqual : fail);
@@ -1421,8 +1445,8 @@ void MacroAssembler::compareStrings(JSOp op, Register left, Register right,
 
     bind(&notPointerEqual);
 
-    Label leftIsNotAtom;
-    Label setNotEqualResult;
+    NearLabel leftIsNotAtom;
+    NearLabel setNotEqualResult;
     // Atoms cannot be equal to each other if they point to different strings.
     Imm32 atomBit(StringFlags::ATOM_BIT);
     branchTest32(Assembler::Zero, Address(left, JSString::offsetOfFlags()),
@@ -2018,10 +2042,12 @@ void MacroAssembler::lookupStaticString(Register ch1, Register ch2,
   MOZ_ASSERT(ch1 != dest);
   MOZ_ASSERT(ch2 != dest);
 
-  branch32(Assembler::AboveOrEqual, ch1,
-           Imm32(StaticStrings::SMALL_CHAR_TABLE_SIZE), fail);
-  branch32(Assembler::AboveOrEqual, ch2,
-           Imm32(StaticStrings::SMALL_CHAR_TABLE_SIZE), fail);
+  // x86 encodes 127, but not 128, as a sign-extended 8-bit immediate.
+  static_assert(StaticStrings::SMALL_CHAR_TABLE_SIZE == 128);
+  branch32(Assembler::Above, ch1,
+           Imm32(StaticStrings::SMALL_CHAR_TABLE_SIZE - 1), fail);
+  branch32(Assembler::Above, ch2,
+           Imm32(StaticStrings::SMALL_CHAR_TABLE_SIZE - 1), fail);
 
   movePtr(ImmPtr(&StaticStrings::toSmallCharTable.storage), dest);
   load8ZeroExtend(BaseIndex(dest, ch1, Scale::TimesOne), ch1);
@@ -2211,6 +2237,29 @@ void MacroAssembler::loadInt32ToStringWithBase(
     loadLengthTwoString(scratch1, scratch2, dest, staticStrings);
   }
   bind(&done);
+}
+
+void MacroAssembler::unboxObjectChain(Register obj, int32_t offset,
+                                      unsigned hops) {
+  Address link(obj, offset);
+#ifdef JS_CODEGEN_X64
+  // Without the tag pool, each unbox needs the object tag in the scratch
+  // register, because the source address uses the destination. Load it once
+  // for the whole walk.
+  if (hops > 1 && !tagPoolAllowed()) {
+    ScratchRegisterScope scratch(*this);
+    MOZ_ASSERT(obj != scratch);
+    movePtr(ImmShiftedTag(JSVAL_TYPE_OBJECT), scratch);
+    for (; hops; hops--) {
+      loadPtr(link, obj);
+      xorPtr(scratch, obj);
+    }
+    return;
+  }
+#endif
+  for (; hops; hops--) {
+    unboxObject(link, obj);
+  }
 }
 
 void MacroAssembler::loadBigIntDigits(Register bigInt, Register digits) {
@@ -2806,6 +2855,30 @@ MacroAssembler::ContextFieldAddress MacroAssembler::contextField(
 #endif
 }
 
+Register MacroAssembler::wasmJSContext(Register instance, Register scratch) {
+  MOZ_ASSERT(instance != scratch);
+#ifdef JS_USE_CONTEXT_REGISTER
+#  ifdef DEBUG
+  Label ok;
+  loadPtr(Address(instance, wasm::Instance::offsetOfCx()), scratch);
+  branchPtr(Assembler::Equal, scratch, ContextReg, &ok);
+  crash();
+  bind(&ok);
+#  endif
+  return ContextReg;
+#else
+  loadPtr(Address(instance, wasm::Instance::offsetOfCx()), scratch);
+  return scratch;
+#endif
+}
+
+void MacroAssembler::loadWasmJSContext(Register instance, Register dest) {
+  Register cx = wasmJSContext(instance, dest);
+  if (cx != dest) {
+    movePtr(cx, dest);
+  }
+}
+
 void MacroAssembler::loadGlobalObjectData(Register dest) {
   loadPtr(contextField(JSContext::offsetOfRealm()), dest);
   loadPtr(Address(dest, Realm::offsetOfActiveGlobal()), dest);
@@ -2857,9 +2930,9 @@ void MacroAssembler::switchToBaselineFrameRealm(Register scratch) {
 
 void MacroAssembler::switchToWasmInstanceRealm(Register scratch1,
                                                Register scratch2) {
-  loadPtr(Address(InstanceReg, wasm::Instance::offsetOfCx()), scratch1);
+  Register cx = wasmJSContext(InstanceReg, scratch1);
   loadPtr(Address(InstanceReg, wasm::Instance::offsetOfRealm()), scratch2);
-  storePtr(scratch2, Address(scratch1, JSContext::offsetOfRealm()));
+  storePtr(scratch2, Address(cx, JSContext::offsetOfRealm()));
 }
 
 template <typename ValueType>
@@ -2998,7 +3071,7 @@ void MacroAssembler::tryFastAtomize(Register str, Register scratch,
 }
 
 void MacroAssembler::loadAtomHash(Register id, Register outHash, Label* done) {
-  Label doneInner, fatInline;
+  NearLabel doneInner, fatInline;
   if (!done) {
     done = &doneInner;
   }
@@ -4901,7 +4974,7 @@ void MacroAssembler::alignJitStackBasedOnNArgs(Register nargs,
   Assembler::Condition condition =
       (staticArgs % 2) == 0 ? Assembler::NonZero : Assembler::Zero;
 
-  Label alignmentIsOffset, end;
+  NearLabel alignmentIsOffset, end;
   branchTestPtr(condition, nargs, Imm32(1), &alignmentIsOffset);
 
   // |argN| should be aligned to 16 bytes.
@@ -5274,13 +5347,6 @@ void MacroAssembler::setupABICallHelper(ABIKind kind) {
 
   // Reinitialize the ABIArg generator.
   abiArgs_ = ABIArgGenerator(kind);
-
-#if defined(JS_CODEGEN_ARM)
-  if (kind != ABIKind::Wasm) {
-    // On ARM, we need to know what ABI we are using.
-    abiArgs_.setUseHardFp(ARMFlags::UseHardFpABI());
-  }
-#endif
 }
 
 void MacroAssembler::setupNativeABICall() {
@@ -5308,21 +5374,18 @@ void MacroAssembler::setupAlignedABICall() {
 #ifdef JS_CHECK_UNSAFE_CALL_WITH_ABI
 void MacroAssembler::wasmCheckUnsafeCallWithABIPre() {
   // Set the JSContext::inUnsafeCallWithABI flag.
-  loadPtr(Address(InstanceReg, wasm::Instance::offsetOfCx()),
-          ABINonArgReturnReg0);
-  Address flagAddr(ABINonArgReturnReg0,
-                   JSContext::offsetOfInUnsafeCallWithABI());
+  Register cx = wasmJSContext(InstanceReg, ABINonArgReturnReg0);
+  Address flagAddr(cx, JSContext::offsetOfInUnsafeCallWithABI());
   store32(Imm32(1), flagAddr);
 }
 
 void MacroAssembler::wasmCheckUnsafeCallWithABIPost() {
   // Check JSContext::inUnsafeCallWithABI was cleared as expected.
   Label ok;
-  // InstanceReg is invariant in the system ABI, so we can use it here.
-  loadPtr(Address(InstanceReg, wasm::Instance::offsetOfCx()),
-          ABINonArgReturnReg0);
-  Address flagAddr(ABINonArgReturnReg0,
-                   JSContext::offsetOfInUnsafeCallWithABI());
+  // InstanceReg and the context register, where there is one, are invariant
+  // in the system ABI, so we can use them here.
+  Register cx = wasmJSContext(InstanceReg, ABINonArgReturnReg0);
+  Address flagAddr(cx, JSContext::offsetOfInUnsafeCallWithABI());
   branch32(Assembler::Equal, flagAddr, Imm32(0), &ok);
   assumeUnreachable("callWithABI: callee did not use AutoUnsafeCallWithABI");
   bind(&ok);
@@ -6029,6 +6092,51 @@ void MacroAssembler::loadAndClearRegExpSearcherLastLimit(Register result,
 #endif
 }
 
+#ifdef NIGHTLY_BUILD
+void MacroAssembler::maybeAcquireGlobalRegExpCache(Register flags,
+                                                   Register output,
+                                                   Register scratch) {
+  MOZ_ASSERT(flags != output);
+  MOZ_ASSERT(flags != scratch);
+  MOZ_ASSERT(output != scratch);
+
+  // Mirrors js::MaybeAcquireGlobalRegExpCache. The pref check is done when the
+  // IC is attached, so only the flags and the in-use bit are tested here.
+  Label unavailable, done;
+  branchTest32(Assembler::NonZero, flags,
+               Imm32(JS::RegExpFlag::Unicode | JS::RegExpFlag::UnicodeSets),
+               &unavailable);
+
+  using CacheData = JSContext::RegExpGlobalCacheData;
+  static_assert(sizeof(CacheData::inUse) == 1);
+  movePtr(ImmPtr(runtime()->addressOfRegExpGlobalCacheData()), scratch);
+  Address inUse(scratch, offsetof(CacheData, inUse));
+  branch8(Assembler::NotEqual, inUse, Imm32(0), &unavailable);
+
+  // Claim the cache and reset its state for a new search.
+  store8(Imm32(1), inUse);
+  store32(Imm32(0), Address(scratch, offsetof(CacheData, reachedEnd)));
+  store32(Imm32(0), Address(scratch, offsetof(CacheData, currentMatch)));
+  store32(Imm32(0), Address(scratch, offsetof(CacheData, successfulMatches)));
+  store32(Imm32(0), Address(scratch, offsetof(CacheData, pairsPerMatch)));
+  move32(Imm32(1), output);
+  jump(&done);
+
+  bind(&unavailable);
+  move32(Imm32(0), output);
+  bind(&done);
+}
+
+void MacroAssembler::releaseRegExpGlobalCache(Register scratch) {
+  // Clear cx->regExpGlobalCacheData.inUse. The remaining cache state is reset
+  // by MaybeAcquireGlobalRegExpCache before the cache is next used.
+  using CacheData = JSContext::RegExpGlobalCacheData;
+  static_assert(sizeof(CacheData::inUse) == 1);
+  movePtr(ImmPtr(runtime()->addressOfRegExpGlobalCacheData()), scratch);
+  store8(Imm32(0), Address(scratch, offsetof(CacheData, inUse)));
+}
+#endif
+
 void MacroAssembler::loadParsedRegExpShared(Register regexp, Register result,
                                             Label* unparsed) {
   Address sharedSlot(regexp, RegExpObject::offsetOfShared());
@@ -6171,7 +6279,7 @@ void MacroAssembler::branchTestObjShapeListImpl(
     Label* fail) {
   bool needSpectreMitigations = spectreScratch != InvalidReg;
 
-  Label done;
+  NearLabel done;
 
   // Load the object's shape pointer into shapeScratch, and prepare to compare
   // it with the shapes in the list. The shapes are stored as private values so
@@ -6421,7 +6529,9 @@ FaultingCodeRange MacroAssembler::wasmTrap(
 uint32_t MacroAssembler::wasmReserveStackChecked(uint32_t amount, Label* fail) {
   Register scratch1 = ABINonArgReg0;
   Register scratch2 = ABINonArgReg1;
-  loadPtr(Address(InstanceReg, wasm::Instance::offsetOfCx()), scratch2);
+  Register cx = wasmJSContext(InstanceReg, scratch2);
+  Address stackLimit(
+      cx, JSContext::offsetOfWasm() + wasm::Context::offsetOfStackLimit());
 
   if (amount > MAX_UNCHECKED_LEAF_FRAME_SIZE) {
     // The frame is large.  Don't bump sp until after the stack limit check so
@@ -6429,20 +6539,14 @@ uint32_t MacroAssembler::wasmReserveStackChecked(uint32_t amount, Label* fail) {
     moveStackPtrTo(scratch1);
     branchPtr(Assembler::Below, scratch1, Imm32(amount), fail);
     subPtr(Imm32(amount), scratch1);
-    branchPtr(Assembler::AboveOrEqual,
-              Address(scratch2, JSContext::offsetOfWasm() +
-                                    wasm::Context::offsetOfStackLimit()),
-              scratch1, fail);
+    branchPtr(Assembler::AboveOrEqual, stackLimit, scratch1, fail);
     reserveStack(amount);
     // The stack amount was reserved after branching to the fail label.
     return 0;
   }
 
   reserveStack(amount);
-  branchStackPtrRhs(Assembler::AboveOrEqual,
-                    Address(scratch2, JSContext::offsetOfWasm() +
-                                          wasm::Context::offsetOfStackLimit()),
-                    fail);
+  branchStackPtrRhs(Assembler::AboveOrEqual, stackLimit, fail);
   // The stack amount was reserved before branching to the fail label.
   return amount;
 }
@@ -6687,8 +6791,8 @@ CodeOffset MacroAssembler::wasmCallImport(const wasm::CallSiteDesc& desc,
                                instanceDataOffset +
                                offsetof(wasm::FuncImportInstanceData, realm))),
       ABINonArgReg1);
-  loadPtr(Address(InstanceReg, wasm::Instance::offsetOfCx()), ABINonArgReg2);
-  storePtr(ABINonArgReg1, Address(ABINonArgReg2, JSContext::offsetOfRealm()));
+  Register cx = wasmJSContext(InstanceReg, ABINonArgReg2);
+  storePtr(ABINonArgReg1, Address(cx, JSContext::offsetOfRealm()));
 
   // Switch to the callee's instance and pinned registers and make the call.
   loadPtr(Address(InstanceReg,
@@ -6729,8 +6833,8 @@ void MacroAssembler::wasmReturnCallImport(
                                instanceDataOffset +
                                offsetof(wasm::FuncImportInstanceData, realm))),
       ABINonArgReg1);
-  loadPtr(Address(InstanceReg, wasm::Instance::offsetOfCx()), ABINonArgReg2);
-  storePtr(ABINonArgReg1, Address(ABINonArgReg2, JSContext::offsetOfRealm()));
+  Register cx = wasmJSContext(InstanceReg, ABINonArgReg2);
+  storePtr(ABINonArgReg1, Address(cx, JSContext::offsetOfRealm()));
 
   // Switch to the callee's instance and pinned registers and make the call.
   loadPtr(Address(InstanceReg,
@@ -6803,7 +6907,7 @@ void MacroAssembler::wasmCallBuiltinInstanceMethod(
 CodeOffset MacroAssembler::wasmTrapOnFailedInstanceCall(
     Register resultRegister, wasm::FailureMode failureMode,
     wasm::Trap failureTrap, const wasm::TrapSiteDesc& trapSiteDesc) {
-  Label noTrap;
+  NearLabel noTrap;
   switch (failureMode) {
     case wasm::FailureMode::Infallible:
       MOZ_ASSERT(failureTrap == wasm::Trap::Limit);
@@ -6825,6 +6929,13 @@ CodeOffset MacroAssembler::wasmTrapOnFailedInstanceCall(
                 ImmWord(uintptr_t(wasm::AnyRef::invalid().forCompiledCode())),
                 &noTrap);
       break;
+    case wasm::FailureMode::FailOnInstanceFlag: {
+      Address builtinFailed(InstanceReg,
+                            wasm::Instance::offsetOfBuiltinFailed());
+      branch32(Assembler::Equal, builtinFailed, Imm32(0), &noTrap);
+      store32(Imm32(0), builtinFailed);
+      break;
+    }
   }
   FaultingCodeRange fcr = wasmTrap(failureTrap, trapSiteDesc);
   bind(&noTrap);
@@ -6891,7 +7002,7 @@ FaultingCodeRange MacroAssembler::wasmCallIndirect(
   // slow path.
 
   Label fastCall;
-  Label done;
+  NearLabel done;
   const Register newInstanceTemp = WasmTableCallScratchReg1;
   loadPtr(Address(calleeScratch, offsetof(wasm::FunctionTableElem, instance)),
           newInstanceTemp);
@@ -6926,8 +7037,10 @@ FaultingCodeRange MacroAssembler::wasmCallIndirect(
 #endif
   switchToWasmInstanceRealm(index, WasmTableCallScratchReg1);
 
-  loadPtr(Address(calleeScratch, offsetof(wasm::FunctionTableElem, code)),
-          calleeScratch);
+  loadPtr(
+      Address(calleeScratch, offsetof(wasm::FunctionTableElem, jumpTableEntry)),
+      calleeScratch);
+  loadPtr(Address(calleeScratch, 0), calleeScratch);
 
   *slowCallOffset = wasmMarkedSlowCall(desc, calleeScratch);
 
@@ -6948,8 +7061,10 @@ FaultingCodeRange MacroAssembler::wasmCallIndirect(
 
   bind(&fastCall);
 
-  loadPtr(Address(calleeScratch, offsetof(wasm::FunctionTableElem, code)),
-          calleeScratch);
+  loadPtr(
+      Address(calleeScratch, offsetof(wasm::FunctionTableElem, jumpTableEntry)),
+      calleeScratch);
+  loadPtr(Address(calleeScratch, 0), calleeScratch);
 
   // We use a different type of call site for the fast call since the instance
   // slots in the frame do not have valid values.
@@ -7036,8 +7151,10 @@ FaultingCodeRange MacroAssembler::wasmReturnCallIndirect(
 #endif
   switchToWasmInstanceRealm(index, WasmTableCallScratchReg1);
 
-  loadPtr(Address(calleeScratch, offsetof(wasm::FunctionTableElem, code)),
-          calleeScratch);
+  loadPtr(
+      Address(calleeScratch, offsetof(wasm::FunctionTableElem, jumpTableEntry)),
+      calleeScratch);
+  loadPtr(Address(calleeScratch, 0), calleeScratch);
 
   wasmCrossInstanceReturnCall(desc, calleeScratch, retCallInfo,
                               retCallFallback);
@@ -7046,8 +7163,10 @@ FaultingCodeRange MacroAssembler::wasmReturnCallIndirect(
 
   bind(&fastCall);
 
-  loadPtr(Address(calleeScratch, offsetof(wasm::FunctionTableElem, code)),
-          calleeScratch);
+  loadPtr(
+      Address(calleeScratch, offsetof(wasm::FunctionTableElem, jumpTableEntry)),
+      calleeScratch);
+  loadPtr(Address(calleeScratch, 0), calleeScratch);
 
   wasmCollapseFrameFast(retCallInfo);
   tailJump(calleeScratch);
@@ -7072,7 +7191,7 @@ void MacroAssembler::wasmCallRef(const wasm::CallSiteDesc& desc,
   // instruction to be source of a trap -- null pointer check.
 
   Label fastCall;
-  Label done;
+  NearLabel done;
   const Register newInstanceTemp = WasmCallRefCallScratchReg1;
   size_t instanceSlotOffset = FunctionExtended::offsetOfExtendedSlot(
       FunctionExtended::WASM_INSTANCE_SLOT);
@@ -7195,8 +7314,8 @@ void MacroAssembler::wasmReturnCallRef(
 FaultingCodeRange MacroAssembler::wasmBoundsCheckRange32(
     Register index, Register length, Register limit, Register tmp,
     const wasm::TrapSiteDesc& trapSiteDesc) {
-  Label ok;
-  Label fail;
+  NearLabel ok;
+  NearLabel fail;
 
   mov(index, tmp);
   branchAdd32(Assembler::CarrySet, length, tmp, &fail);
@@ -7614,7 +7733,7 @@ void MacroAssembler::branchWasmSTVIsSubtype(Register subSTV, Register superSTV,
   MOZ_ASSERT((destType->subTypingDepth() >= wasm::MinSuperTypeVectorLength) ==
              (scratch != Register::Invalid()));
 
-  Label fallthrough;
+  NearLabel fallthrough;
   Label* successLabel = onSuccess ? label : &fallthrough;
   Label* failLabel = onSuccess ? &fallthrough : label;
 
@@ -8229,12 +8348,12 @@ void MacroAssembler::wasmBumpPointerAllocateDynamic(
   // Replaces MOZ_ASSERT(size >= gc::MinCellSize);
   Label ok1;
   branch32(Assembler::AboveOrEqual, size, Imm32(gc::MinCellSize), &ok1);
-  breakpoint();
+  crash();
   bind(&ok1);
 
   Label ok2;
   branch32(Assembler::BelowOrEqual, size, Imm32(JSObject::MAX_BYTE_SIZE), &ok2);
-  breakpoint();
+  crash();
   bind(&ok2);
 #endif
 
@@ -8691,7 +8810,7 @@ void MacroAssembler::debugAssertCanonicalInt32(Register r) {
 #    if defined(JS_CODEGEN_X64) || defined(JS_CODEGEN_ARM64)
     Label ok;
     branchPtr(Assembler::BelowOrEqual, r, ImmWord(UINT32_MAX), &ok);
-    breakpoint();
+    crash();
     bind(&ok);
 #    elif defined(JS_CODEGEN_MIPS64) || defined(JS_CODEGEN_LOONG64) || \
         defined(JS_CODEGEN_RISCV64)
@@ -8700,7 +8819,7 @@ void MacroAssembler::debugAssertCanonicalInt32(Register r) {
     Register scratch = temps.Acquire();
     move32SignExtendToPtr(r, scratch);
     branchPtr(Assembler::Equal, r, scratch, &ok);
-    breakpoint();
+    crash();
     bind(&ok);
 #    else
     MOZ_CRASH("IMPLEMENT ME");
@@ -9968,7 +10087,7 @@ void MacroAssembler::maybeLoadIteratorFromShape(Register obj, Register dest,
     branchIfNativeIteratorNotReusable(nativeIterator, failure);
   }
 
-  Label skipIndices;
+  NearLabel skipIndices;
   load32(Address(nativeIterator, NativeIterator::offsetOfPropertyCount()),
          temp3);
   branchTest32(Assembler::Zero,
@@ -10035,7 +10154,7 @@ void MacroAssembler::maybeLoadIteratorFromShape(Register obj, Register dest,
 
 void MacroAssembler::iteratorMore(Register obj, ValueOperand output,
                                   Register temp) {
-  Label done;
+  NearLabel done;
   Register outputScratch = output.scratchReg();
   LoadNativeIterator(*this, obj, outputScratch);
 
@@ -10169,10 +10288,11 @@ void MacroAssembler::registerIterator(Register enumeratorsList, Register iter,
   storePtr(iter, Address(enumeratorsList, NativeIterator::offsetOfPrev()));
 }
 
-void MacroAssembler::prepareOOBStoreElement(Register object, Register index,
-                                            Register elements,
-                                            Register maybeTemp, Label* failure,
-                                            LiveRegisterSet volatileLiveRegs) {
+void MacroAssembler::storeOOBElement(Register object, Register index,
+                                     Register elements,
+                                     const ConstantOrRegister& value,
+                                     Register maybeTemp, Label* failure,
+                                     LiveRegisterSet volatileLiveRegs) {
   Address length(elements, ObjectElements::offsetOfLength());
   Address initLength(elements, ObjectElements::offsetOfInitializedLength());
   Address capacity(elements, ObjectElements::offsetOfCapacity());
@@ -10238,6 +10358,14 @@ void MacroAssembler::prepareOOBStoreElement(Register object, Register index,
   branch32(Assembler::NotEqual, temp, index, &loop);
 
   bind(&noHoles);
+
+  // Store the value before updating initLength so that concurrent marking
+  // cannot observe an uninitialized element.
+  storeConstantOrRegister(value, BaseObjectElementIndex(elements, index));
+
+  LiveRegisterSet delaySave = volatileLiveRegs;
+  delaySave.addUnchecked(temp);
+  maybeSleepForConcurrentMarkingMutatorDelays(delaySave, elements);
 
   // The new initLength is index + 1. Update it.
   add32(Imm32(1), temp);

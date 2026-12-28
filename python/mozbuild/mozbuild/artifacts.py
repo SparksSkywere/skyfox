@@ -44,6 +44,7 @@ import stat
 import subprocess
 import tarfile
 import tempfile
+import threading
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
@@ -81,6 +82,9 @@ NUM_REVISIONS_TO_QUERY = 500
 
 MAX_CACHED_TASKS = 400  # Number of pushheads to cache Task Cluster task data for.
 
+# Number of (tree, pushhead) candidates to look up in the index concurrently.
+MAX_CONCURRENT_ARTIFACT_FINDS = 8
+
 # Downloaded artifacts are cached, and a subset of their contents extracted for
 # easy installation.  This is most noticeable on Mac OS X: since mounting and
 # copying from DMG files is very slow, we extract the desired binaries to a
@@ -102,6 +106,43 @@ def _future_result(future):
             return future.result(timeout=0.1)
         except FutureTimeoutError:
             pass
+
+
+@contextmanager
+def _open_tar_stream(filename):
+    """Open a tar archive for sequential reading.
+
+    An xz archive is decompressed by the xz tool when it is available: it
+    decompresses the blocks of multi-block archives, such as the ones automation
+    produces, on several cores, and runs in parallel with the reading.
+    """
+    xz = shutil.which("xz") if filename.endswith(".xz") else None
+    if not xz:
+        with tarfile.open(filename, mode="r|*", bufsize=1024 * 1024) as reader:
+            yield reader
+        return
+
+    proc = subprocess.Popen(
+        [xz, "--decompress", "--stdout", "--threads=0", filename],
+        stdout=subprocess.PIPE,
+    )
+    try:
+        with tarfile.open(
+            fileobj=proc.stdout, mode="r|", bufsize=1024 * 1024
+        ) as reader:
+            yield reader
+        # Read the padding after the end of the archive, so that xz exits
+        # normally.
+        while proc.stdout.read(1024 * 1024):
+            pass
+    except BaseException:
+        proc.kill()
+        raise
+    finally:
+        proc.stdout.close()
+        returncode = proc.wait()
+    if returncode:
+        raise subprocess.CalledProcessError(returncode, proc.args)
 
 
 def _dmg_tools(log):
@@ -745,6 +786,7 @@ class LinuxArtifactJob(ArtifactJob):
         "{product}/plugin-container",
         "{product}/updater",
         "{product}/gfxtest",
+        "{product}/llvm-symbolizer",
         "{product}/**/*.so",
         # Preserve signatures when present.
         "{product}/**/*.sig",
@@ -761,7 +803,7 @@ class LinuxArtifactJob(ArtifactJob):
         with self.get_writer(file=processed_filename, compress=False) as writer:
             # None of the files we want are inside jars, so read the archive
             # sequentially, which only requires decompressing it once.
-            with tarfile.open(filename, mode="r|*", bufsize=1024 * 1024) as reader:
+            with _open_tar_stream(filename) as reader:
                 for info in reader:
                     if not info.isfile() or not any(
                         mozpath.match(info.name, pat) for pat in patterns
@@ -846,6 +888,7 @@ class MacArtifactJob(ArtifactJob):
                 "{product}",
                 "{product}-bin",
                 "*.dylib",
+                "llvm-symbolizer",
                 "nmhproxy",
                 "pingsender",
                 "plugin-container.app/Contents/MacOS/plugin-container",
@@ -995,31 +1038,49 @@ class WinArtifactJob(ArtifactJob):
     )
 
     def process_package_artifact(self, filename, processed_filename):
-        added_entry = False
-        with self.get_writer(file=processed_filename, compress=False) as writer:
-            for p, f in UnpackFinder(JarFinder(filename, JarReader(filename))):
-                if not any(
-                    mozpath.match(p, pat) for pat in self.package_artifact_patterns
-                ):
-                    continue
+        reader = JarReader(filename)
+        patterns = self.package_artifact_patterns
+        # None of the files we want are inside jars.
+        names = [
+            name
+            for name in reader.entries
+            if any(mozpath.match(name, pat) for pat in patterns)
+        ]
+        if not names:
+            raise ValueError(
+                f'Archive format changed! No pattern from "{patterns}" '
+                "matched an archive path."
+            )
 
-                # strip off the relative "firefox/" bit from the path:
-                basename = mozpath.relpath(p, self.product)
-                basename = mozpath.join("bin", basename)
+        def extract(name):
+            # strip off the relative "firefox/" bit from the path:
+            basename = mozpath.join("bin", mozpath.relpath(name, self.product))
+            with build_marker("ArtifactExtract", basename, log=self.log):
+                return basename, reader[name].read()
+
+        # zlib releases the GIL while inflating, so the members are
+        # extracted on several cores. The largest ones, which take the longest,
+        # start first; the processed archive keeps the original order.
+        with self.get_writer(
+            file=processed_filename, compress=False
+        ) as writer, ThreadPoolExecutor() as executor:
+            futures = {
+                name: executor.submit(extract, name)
+                for name in sorted(
+                    names,
+                    key=lambda name: reader.entries[name]["compressed_size"],
+                    reverse=True,
+                )
+            }
+            for name in names:
+                basename, data = _future_result(futures.pop(name))
                 self.log(
                     logging.DEBUG,
                     "artifact",
                     {"basename": basename},
                     "Adding {basename} to processed archive",
                 )
-                writer.add(basename.encode("utf-8"), f.open(), mode=f.mode)
-                added_entry = True
-
-        if not added_entry:
-            raise ValueError(
-                f'Archive format changed! No pattern from "{self.artifact_patterns}"'
-                "matched an archive path."
-            )
+                writer.add(basename.encode("utf-8"), data)
 
 
 class UnfilteredProjectPackageArtifactJob(ArtifactJob):
@@ -1106,9 +1167,10 @@ JOB_CLASSES = {
 }
 
 
-def cachedmethod(cachefunc):
+def cachedmethod(cachefunc, lockfunc):
     """Decorator to wrap a class or instance method with a memoizing callable that
-    saves results in a (possibly shared) cache.
+    saves results in a (possibly shared) cache. `lockfunc` returns the lock
+    guarding accesses to that cache.
     """
 
     def decorator(method):
@@ -1116,14 +1178,16 @@ def cachedmethod(cachefunc):
             mapping = cachefunc(self)
             if mapping is None:
                 return method(self, *args, **kwargs)
+            lock = lockfunc(self)
             key = (method.__name__, args, tuple(sorted(kwargs.items())))
-            try:
-                value = mapping[key]
-                return value
-            except KeyError:
-                pass
+            with lock:
+                try:
+                    return mapping[key]
+                except KeyError:
+                    pass
             result = method(self, *args, **kwargs)
-            mapping[key] = result
+            with lock:
+                mapping[key] = result
             return result
 
         return functools.update_wrapper(wrapper, method)
@@ -1150,6 +1214,7 @@ class CacheManager:
     ):
         self._skip_cache = skip_cache
         self._cache = pylru.lrucache(cache_size, callback=cache_callback)
+        self._cache_lock = threading.Lock()
         self._cache_filename = mozpath.join(cache_dir, cache_name + "-cache.pickle")
         self._log = log
         mkdir(cache_dir, not_indexed=True)
@@ -1226,7 +1291,7 @@ class PushheadCache(CacheManager):
             skip_cache=skip_cache,
         )
 
-    @cachedmethod(operator.attrgetter("_cache"))
+    @cachedmethod(operator.attrgetter("_cache"), operator.attrgetter("_cache_lock"))
     def parent_push(self, tree, revision):
         """Return the id and head revision of the push containing ``revision``
         on ``tree``."""
@@ -1244,11 +1309,11 @@ class PushheadCache(CacheManager):
         [(found_pushid, push)] = result["pushes"].items()
         return int(found_pushid), push["changesets"][-1]
 
-    @cachedmethod(operator.attrgetter("_cache"))
+    @cachedmethod(operator.attrgetter("_cache"), operator.attrgetter("_cache_lock"))
     def parent_pushhead_id(self, tree, revision):
         return self.parent_push(tree, revision)[0]
 
-    @cachedmethod(operator.attrgetter("_cache"))
+    @cachedmethod(operator.attrgetter("_cache"), operator.attrgetter("_cache_lock"))
     def pushid_range(self, tree, start, end):
         pushid_url_tmpl = (
             "https://hg.mozilla.org/{tree}/json-pushes?"
@@ -1299,7 +1364,7 @@ class TaskCache(CacheManager):
             skip_cache=skip_cache,
         )
 
-    @cachedmethod(operator.attrgetter("_cache"))
+    @cachedmethod(operator.attrgetter("_cache"), operator.attrgetter("_cache_lock"))
     def artifacts(self, tree, job, job_configuration, rev):
         from taskcluster.exceptions import TaskclusterRestFailure
 
@@ -1331,7 +1396,7 @@ class TaskCache(CacheManager):
 class Artifacts:
     """Maintain state to efficiently fetch build artifacts from a Firefox tree."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         tree,
         substs,
@@ -1685,7 +1750,7 @@ class Artifacts:
 There are no public revisions.
 This can happen if the repository is created from bundle file and never pulled
 from remote.  Please run `hg pull` and build again.
-https://firefox-source-docs.mozilla.org/contributing/vcs/mercurial_bundles.html
+https://source.firefox.dev/docs/contributing/vcs/mercurial_bundles.html
 """
             )
 
@@ -1780,7 +1845,7 @@ https://firefox-source-docs.mozilla.org/contributing/vcs/mercurial_bundles.html
             raise Exception(
                 f"Could not find any candidate pushheads in the last {NUM_PUSHHEADS_TO_QUERY_PER_PARENT} revisions.\n"
                 f"Search started with {last_revs[0]}, which must be known to Mozilla automation.\n\n"
-                f"see https://firefox-source-docs.mozilla.org/contributing/build/artifact_builds.html"
+                f"see https://source.firefox.dev/docs/contributing/build/artifact_builds.html"
             )
 
     def find_pushhead_artifacts(self, task_cache, job, tree, pushhead):
@@ -1958,26 +2023,53 @@ https://firefox-source-docs.mozilla.org/contributing/vcs/mercurial_bundles.html
         install from each.
         """
 
-        urls = None
+        candidates = (
+            (tree, hg_hash) for trees, hg_hash in hg_pushheads for tree in trees
+        )
+        pending = collections.deque()
         count = 0
-        # with blocks handle handle persistence.
-        with self._task_cache as task_cache:
-            for trees, hg_hash in hg_pushheads:
-                for tree in trees:
-                    count += 1
-                    self.log(
-                        logging.DEBUG,
-                        "artifact",
-                        {"hg_hash": hg_hash, "tree": tree},
-                        # XXXgijs this log is now correct (these are git revs);
-                        # Updating the variable naming is bug 1993477.
-                        "Trying to find artifacts for git revision {hg_hash} on tree {tree}.",
-                    )
-                    urls = self.find_pushhead_artifacts(
-                        task_cache, self._job, tree, hg_hash
-                    )
-                    if urls:
+
+        def submit_next():
+            nonlocal count
+            candidate = next(candidates, None)
+            if candidate is None:
+                return False
+            tree, hg_hash = candidate
+            count += 1
+            self.log(
+                logging.DEBUG,
+                "artifact",
+                {"hg_hash": hg_hash, "tree": tree},
+                # XXXgijs this log is now correct (these are git revs);
+                # Updating the variable naming is bug 1993477.
+                "Trying to find artifacts for git revision {hg_hash} on tree {tree}.",
+            )
+            pending.append(
+                executor.submit(
+                    self.find_pushhead_artifacts, task_cache, self._job, tree, hg_hash
+                )
+            )
+            return True
+
+        # Look candidates up concurrently, but consume the results in order so
+        # that the most recent pushhead with artifacts wins. The executor is
+        # exited before the task cache, which persists it.
+        with self._task_cache as task_cache, ThreadPoolExecutor(
+            max_workers=MAX_CONCURRENT_ARTIFACT_FINDS
+        ) as executor:
+            try:
+                while len(pending) < MAX_CONCURRENT_ARTIFACT_FINDS and submit_next():
+                    pass
+                while pending:
+                    if urls := _future_result(pending.popleft()):
+                        for future in pending:
+                            future.cancel()
                         return self.install_from_urls(urls, distdir)
+                    submit_next()
+            except BaseException:
+                for future in pending:
+                    future.cancel()
+                raise
 
         self.log(
             logging.ERROR,

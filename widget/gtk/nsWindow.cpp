@@ -408,7 +408,6 @@ nsWindow::nsWindow()
       mHandleTouchEvent(false),
       mIsDragPopup(false),
       mCompositedScreen(gdk_screen_is_composited(gdk_screen_get_default())),
-      mIsAccelerated(false),
       mIsAlert(false),
       mWindowShouldStartDragging(false),
       mHasMappedToplevel(false),
@@ -575,13 +574,7 @@ void nsWindow::Destroy() {
     }
   }
 
-  nsIRollupListener* rollupListener = nsIWidget::GetActiveRollupListener();
-  if (rollupListener) {
-    nsCOMPtr<nsIWidget> rollupWidget = rollupListener->GetRollupWidget();
-    if (static_cast<nsIWidget*>(this) == rollupWidget) {
-      rollupListener->Rollup({});
-    }
-  }
+  RollupOurPopups();
 
   NativeShow(false);
 
@@ -646,6 +639,18 @@ void nsWindow::Destroy() {
   OnDestroy();
 }
 
+void nsWindow::RollupOurPopups() {
+  nsIRollupListener* rollupListener = GetActiveRollupListener();
+  if (!rollupListener) {
+    return;
+  }
+  nsCOMPtr<nsIWidget> rollupWidget = rollupListener->GetRollupWidget();
+  if (rollupWidget &&
+      (rollupWidget == this || rollupWidget->GetTopLevelWidget() == this)) {
+    rollupListener->Rollup({});
+  }
+}
+
 double nsWindow::GetDefaultScaleInternal() { return FractionalScaleFactor(); }
 
 DesktopToLayoutDeviceScale nsWindow::GetDesktopToDeviceScale() const {
@@ -675,7 +680,9 @@ bool nsWindow::WidgetTypeSupportsNativeCompositing() {
   if (IsDragPopup()) {
     return false;
   }
-  return mIsAccelerated;
+  // Don't cache this. It changes after a fallback to software, and windows must
+  // agree on it for tabs to move between them.
+  return WidgetTypeSupportsAcceleration() && ComputeShouldAccelerate();
 }
 
 static bool IsPenEvent(GdkEvent* aEvent, bool* isEraser) {
@@ -936,8 +943,12 @@ void nsWindow::Show(bool aState) {
     return;
   }
 
-  // If someone is hiding this widget, clear any needing show flag.
-  if (!aState) mNeedsShow = false;
+  if (!aState) {
+    // If someone is hiding this widget, clear any needing show flag.
+    mNeedsShow = false;
+    // Roll up our popups while they can still fire their events.
+    RollupOurPopups();
+  }
 
 #ifdef ACCESSIBILITY
   if (aState && a11y::ShouldA11yBeEnabled()) {
@@ -1119,6 +1130,11 @@ void nsWindow::SetSizeMode(nsSizeMode aMode) {
   if (!mShell) {
     LOG("    no shell");
     return;
+  }
+
+  // Gamescope has no window management, so a normal window fills the output.
+  if (aMode == nsSizeMode_Normal && IsGamescopeSession()) {
+    aMode = nsSizeMode_Maximized;
   }
 
   if (mSizeMode == aMode && mLastSizeModeRequest == aMode) {
@@ -4158,11 +4174,11 @@ nsresult nsWindow::Create(nsIWidget* aParent, const LayoutDeviceIntRect& aRect,
   }
 
   bool isGLVisualSet = false;
-  mIsAccelerated =
+  const bool isAccelerated =
       WidgetTypeSupportsAcceleration() && ComputeShouldAccelerate();
-  LOG("  accelerated [%d]", mIsAccelerated);
+  LOG("  accelerated [%d]", isAccelerated);
 #ifdef MOZ_X11
-  isGLVisualSet = mIsAccelerated && AsX11() && AsX11()->ConfigureX11GLVisual();
+  isGLVisualSet = isAccelerated && AsX11() && AsX11()->ConfigureX11GLVisual();
 #endif
   if (!isGLVisualSet && (popupNeedsAlphaVisual || toplevelNeedsAlphaVisual)) {
     // We're running on composited screen so we can use alpha visual
@@ -4342,7 +4358,7 @@ nsresult nsWindow::Create(nsIWidget* aParent, const LayoutDeviceIntRect& aRect,
   }
 #endif
 #ifdef MOZ_WAYLAND
-  if (GdkIsWaylandDisplay() && mIsAccelerated) {
+  if (GdkIsWaylandDisplay() && isAccelerated) {
     mEGLWindow = mSurface->GetEGLWindow(mClientArea.Size());
   }
 #endif
@@ -6550,6 +6566,28 @@ void nsWindow::DestroyCompositor() {
   nsIWidget::DestroyCompositor();
 }
 
+void nsWindow::NotifyCompositorSessionLost(
+    mozilla::layers::CompositorSession* aSession) {
+  nsIWidget::NotifyCompositorSessionLost(aSession);
+
+  if (!mIsMapped) {
+    return;
+  }
+
+  // The new compositor has no display list for this window until the parent
+  // paints it again. Invalidate the window.
+  if (NS_IsMainThread()) {
+    gdk_window_invalidate_rect(mGdkWindow, nullptr, FALSE);
+  } else {
+    NS_DispatchToMainThread(NS_NewRunnableFunction(
+        "gdk_window_invalidate_rect()", [self = RefPtr(this), this]() {
+          if (mIsMapped) {
+            gdk_window_invalidate_rect(mGdkWindow, nullptr, FALSE);
+          }
+        }));
+  }
+}
+
 #ifdef MOZ_WAYLAND
 void nsWindow::CloseNativeLayerRootRemoteWaylandParent() {
   // The call to Bind was done on the compositor thread, so we need to close
@@ -6720,6 +6758,10 @@ void nsWindow::SetCustomTitlebar(bool aState) {
   // Recompute the input region (which should generally be null, but this is
   // enough to work around bug 1844497, which is probably a gtk bug).
   SetInputRegion(mInputRegion);
+  auto toggleClass =
+      aState ? gtk_style_context_add_class : gtk_style_context_remove_class;
+  toggleClass(gtk_widget_get_style_context(GTK_WIDGET(mShell)),
+              "moz-custom-titlebar");
 }
 
 GtkWindow* nsWindow::GetCurrentTopmostWindow() const {
@@ -7653,12 +7695,12 @@ void nsWindow::InsertEmoji(RefPtr<nsWindow> aToplevelWindow) {
 }
 
 already_AddRefed<nsIGtkIMETester> nsWindow::AttachGtkIMEEmulator(
-    nsIGtkIMContextEmulator* aEmulator) {
+    nsIGtkIMContextEmulator* aEmulator, JSContext* aCx) {
   MOZ_ASSERT(aEmulator);
   if (NS_WARN_IF(!mIMContext)) {
     return nullptr;
   }
-  return mIMContext->AttachEmulator(*aEmulator);
+  return mIMContext->AttachEmulator(*aEmulator, aCx);
 }
 void nsWindow::DetachGtkIMEEmulator(nsIGtkIMContextEmulator* aEmulator) {
   MOZ_ASSERT(aEmulator);

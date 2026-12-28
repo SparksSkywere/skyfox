@@ -12,10 +12,8 @@ import mozilla.components.feature.top.sites.TopSite
 import mozilla.components.lib.state.State
 import org.mozilla.focus.autocomplete.AutocompleteAddFragment
 import org.mozilla.focus.autocomplete.AutocompleteListFragment
-import org.mozilla.focus.autocomplete.AutocompleteRemoveFragment
 import org.mozilla.focus.autocomplete.AutocompleteSettingsFragment
 import org.mozilla.focus.exceptions.ExceptionsListFragment
-import org.mozilla.focus.exceptions.ExceptionsRemoveFragment
 import org.mozilla.focus.fragment.CrashListFragment
 import org.mozilla.focus.fragment.about.AboutFragment
 import org.mozilla.focus.locale.screen.LanguageFragment
@@ -137,7 +135,6 @@ sealed class Screen {
             Licenses(AboutLibrariesFragment::class.java),
             Locale(LanguageFragment::class.java),
             PrivacyExceptions(ExceptionsListFragment::class.java),
-            PrivacyExceptionsRemove(ExceptionsRemoveFragment::class.java),
             SitePermissions(SitePermissionsFragment::class.java),
             SecretSettings(SecretSettingsFragment::class.java),
             SearchList(InstalledSearchEnginesSettingsFragment::class.java),
@@ -146,7 +143,6 @@ sealed class Screen {
             SearchAutocomplete(AutocompleteSettingsFragment::class.java),
             SearchAutocompleteList(AutocompleteListFragment::class.java),
             SearchAutocompleteAdd(AutocompleteAddFragment::class.java),
-            SearchAutocompleteRemove(AutocompleteRemoveFragment::class.java),
             CrashList(CrashListFragment::class.java),
             Accessibility(AccessibilityFragment::class.java),
         }

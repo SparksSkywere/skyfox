@@ -4,6 +4,7 @@
 
 package org.mozilla.fenix.helpers
 
+import android.annotation.SuppressLint
 import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.runBlocking
@@ -38,6 +39,8 @@ class TestSetupRule : ExternalResource() {
     lateinit var browserStore: BrowserStore
         private set
 
+    // No public API to change this device setting from a test.
+    @SuppressLint("DiscouragedApi")
     override fun before() {
         Log.i(TAG, "TestSetupRule: Starting before()")
 
@@ -54,9 +57,11 @@ class TestSetupRule : ExternalResource() {
             // This will only work in case of a RetryTestRule execution.
             clearDownloadsFolder()
 
-            // Currently disabled due to network connection problems encountered on Firebase
-            // despite having all UI tests that interact with network connection settings disabled
-            // AppAndSystemHelper.setNetworkEnabled(true)
+            // Recover connectivity a prior network-toggling test may have left disabled. No-op when the
+            // device is already online (the common case, so it does not churn the connection on every
+            // test -- which is what caused the earlier Firebase network problems) and never throws, so a
+            // flaky connection fails a test on its own network step rather than this shared setup.
+            AppAndSystemHelper.ensureNetworkConnected()
 
             enableDataSaverSystemSetting(enabled = false)
             // Clear bookmarks left after a failed test, before a retry.

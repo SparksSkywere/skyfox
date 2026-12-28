@@ -13,22 +13,25 @@ import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.mozilla.fenix.customannotations.Converted
-import org.mozilla.fenix.customannotations.SmokeTest
+import org.mozilla.fenix.customannotations.Critical
 import org.mozilla.fenix.helpers.AppAndSystemHelper.assertNativeAppOpens
 import org.mozilla.fenix.helpers.AppAndSystemHelper.deleteDownloadedFileOnStorage
 import org.mozilla.fenix.helpers.AppAndSystemHelper.setNetworkEnabled
 import org.mozilla.fenix.helpers.Constants.PackageName.GMAIL_APP
 import org.mozilla.fenix.helpers.FenixTestRule
 import org.mozilla.fenix.helpers.HomeActivityTestRule
+import org.mozilla.fenix.helpers.MatcherHelper.assertUIObjectExists
+import org.mozilla.fenix.helpers.MatcherHelper.itemContainingText
 import org.mozilla.fenix.helpers.TestAssetHelper.downloadPageAsset
+import org.mozilla.fenix.helpers.TestAssetHelper.waitingTimeLong
 import org.mozilla.fenix.helpers.TestHelper.appName
 import org.mozilla.fenix.helpers.TestHelper.clickSnackbarButton
 import org.mozilla.fenix.helpers.TestHelper.mDevice
-import org.mozilla.fenix.helpers.TestHelper.verifySnackBarText
 import org.mozilla.fenix.helpers.perf.DetectMemoryLeaksRule
 import org.mozilla.fenix.ui.robots.browserScreen
 import org.mozilla.fenix.ui.robots.downloadRobot
 import org.mozilla.fenix.ui.robots.homeScreen
+import org.mozilla.fenix.ui.robots.navigationToolbar
 import org.mozilla.fenix.ui.robots.notificationShade
 
 /**
@@ -69,13 +72,27 @@ class DownloadTest {
     }
 
     // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/2299405
-    @Ignore("Failing, see https://bugzilla.mozilla.org/show_bug.cgi?id=1987355")
+    @Converted(
+        replacedBy = ["org.mozilla.fenix.ui.efficiency.tests.DownloadTest#verifyTheDownloadFailedNotificationsTest"],
+        bug = 2106862,
+        since = "2026-12",
+    )
+    @Critical
     @Test
     fun verifyTheDownloadFailedNotificationsTest() {
-        downloadRobot(composeTestRule) {
-                openPageAndDownloadFile(url = downloadTestPage.toUri(), downloadFile = "1GB.zip")
+        downloadFile = "1GB.zip"
+
+        navigationToolbar(composeTestRule) {}
+            .enterURLAndEnterToBrowser(downloadTestPage.toUri()) {
+                waitForPageToLoad(pageLoadWaitingTime = waitingTimeLong)
+                assertUIObjectExists(itemContainingText(downloadFile))
+            }
+            .clickDownloadLink(downloadFile) {
                 setNetworkEnabled(enabled = false)
-                verifyDownloadFailedSnackbar(fileName = "1GB.zip")
+                verifyDownloadPrompt(composeTestRule)
+            }
+            .clickDownload(composeTestRule) {
+                verifyDownloadFailedSnackbar(fileName = downloadFile)
                 clickSnackbarButton(composeTestRule, "DETAILS")
             }
             .openNotificationShade {
@@ -83,48 +100,18 @@ class DownloadTest {
             }
             .closeNotificationTray(composeTestRule) {}
         downloadRobot(composeTestRule) {
-            verifyDownloadFileFailedMessage("1GB.zip")
+            verifyDownloadFileFailedMessage(downloadFile)
             setNetworkEnabled(enabled = true)
             clickTryAgainDownloadMenuButton()
             verifyPauseDownloadMenuButtonButton()
         }
         downloadRobot(composeTestRule) {}
             .openNotificationShade {
-                expandNotificationMessage("1GB.zip")
+                expandNotificationMessage(downloadFile)
                 clickDownloadNotificationControlButton("CANCEL")
-                verifySystemNotificationDoesNotExist("1GB.zip")
+                verifySystemNotificationDoesNotExist(downloadFile)
             }
-    }
-
-    // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/451563
-    @Converted(
-        replacedBy = ["org.mozilla.fenix.ui.efficiency.tests.DownloadTest#pauseResumeCancelDownloadTest"],
-        bug = 2063195,
-        since = "2026-08",
-    )
-    @SmokeTest
-    @Test
-    fun pauseResumeCancelDownloadTest() {
-        downloadRobot(composeTestRule) {
-            openPageAndDownloadFile(url = downloadTestPage.toUri(), downloadFile = "3GB.zip")
-            verifySnackBarText("Download in progress")
-            waitUntilDownloadSnackbarGone()
-        }
-        mDevice.openNotification()
-        notificationShade {
-            expandNotificationMessage("3GB.zip")
-            clickDownloadNotificationControlButton("PAUSE")
-            verifySystemNotificationExists("Download paused")
-            clickDownloadNotificationControlButton("RESUME")
-            clickDownloadNotificationControlButton("CANCEL")
-            verifySystemNotificationDoesNotExist("3GB.zip")
-            mDevice.pressBack()
-        }
-        browserScreen(composeTestRule) {}
-            .openThreeDotMenu {}
-            .clickDownloadsButton {
-                verifyEmptyDownloadsListAfterCancel()
-            }
+            .closeNotificationTray(composeTestRule) {}
     }
 
     // TestRail link: https://mozilla.testrail.io/index.php?/cases/view/2301474

@@ -143,11 +143,15 @@ extern mozilla::LazyLogModule gSHIPBFCacheLog;
 template <typename F>
 static void NotifyListeners(nsAutoTObserverArray<nsWeakPtr, 2>& aListeners,
                             F&& f) {
-  for (const nsWeakPtr& weakPtr : aListeners.EndLimitedRange()) {
-    nsCOMPtr<nsISHistoryListener> listener = do_QueryReferent(weakPtr);
-    if (listener) {
-      f(listener);
+  nsAutoTObserverArray<nsWeakPtr, 2>::EndLimitedIterator iter(aListeners);
+  while (iter.HasMore()) {
+    nsCOMPtr<nsISHistoryListener> listener = do_QueryReferent(iter.GetNext());
+    if (!listener) {
+      NS_WARNING("Removing destroyed session history listener");
+      iter.Remove();
+      continue;
     }
+    f(listener);
   }
 }
 
@@ -1261,16 +1265,12 @@ NS_IMETHODIMP
 nsSHistory::NotifyOnHistoryReload(bool* aCanReload) {
   *aCanReload = true;
 
-  for (const nsWeakPtr& weakPtr : mListeners.EndLimitedRange()) {
-    nsCOMPtr<nsISHistoryListener> listener = do_QueryReferent(weakPtr);
-    if (listener) {
-      bool retval = true;
-
-      if (NS_SUCCEEDED(listener->OnHistoryReload(&retval)) && !retval) {
-        *aCanReload = false;
-      }
+  NotifyListeners(mListeners, [aCanReload](auto listener) {
+    bool retval = true;
+    if (NS_SUCCEEDED(listener->OnHistoryReload(&retval)) && !retval) {
+      *aCanReload = false;
     }
-  }
+  });
 
   return NS_OK;
 }
@@ -1477,9 +1477,7 @@ static void FinishRestore(CanonicalBrowsingContext* aBrowsingContext,
     }
     loadingBC->HistoryCommitIndexAndLength();
 
-    // ResetSHEntryHasUserInteractionCache(); ?
-    // browser.navigation.requireUserInteraction is still
-    // disabled everywhere.
+    loadingBC->ResetSHEntryHasUserInteractionCache();
 
     bool layersChanged = frameLoaderOwner->RestoreFrameLoaderFromBFCache(
         aFrameLoader, aViewTransitionCaptured);
@@ -2747,6 +2745,34 @@ mozilla::dom::SessionHistoryEntry* nsSHistory::FindAdjacentEntryFor(
   }
 
   return nullptr;
+}
+
+void nsSHistory::ForEachReplicatedEntryOf(
+    SessionHistoryEntry* aEntry,
+    const std::function<void(SessionHistoryEntry*)>& aCallback) {
+  int32_t rootIndex = GetRootIndexOfEntry(aEntry);
+  if (rootIndex < 0) {
+    return;
+  }
+
+  AutoTArray<RefPtr<SessionHistoryEntry>, 8> copies;
+
+  const auto addEntriesNextTo = [&](SearchDirection aDir) {
+    int32_t index = rootIndex;
+    for (SessionHistoryEntry* copy = FindAdjacentEntryFor(aEntry, aDir, &index);
+         copy && copy->GetID() == aEntry->GetID();
+         copy = FindAdjacentEntryFor(copy, aDir, &index)) {
+      copies.AppendElement(copy);
+    }
+  };
+
+  addEntriesNextTo(SearchDirection::Left);
+  copies.AppendElement(aEntry);
+  addEntriesNextTo(SearchDirection::Right);
+
+  for (SessionHistoryEntry* copy : copies) {
+    aCallback(copy);
+  }
 }
 
 mozilla::dom::SessionHistoryEntry*

@@ -285,7 +285,7 @@ class DefaultTopSiteController(
             )
         )
 
-        topSite.id?.let { TopSites.contileTileId.set(it) }
+        topSite.id?.let { TopSites.contileTileId.set(it.toULong()) }
         topSite.title?.let { TopSites.contileAdvertiser.set(it.lowercase()) }
 
         Pings.topsitesImpression.submit()
@@ -301,7 +301,7 @@ class DefaultTopSiteController(
             )
         )
 
-        topSite.id?.let { TopSites.contileTileId.set(it) }
+        topSite.id?.let { TopSites.contileTileId.set(it.toULong()) }
         topSite.title?.let { TopSites.contileAdvertiser.set(it.lowercase()) }
 
         Pings.topsitesImpression.submit()
@@ -345,6 +345,8 @@ class DefaultTopSiteController(
     }
 
     override fun handleExpandToggleClicked(isExpanded: Boolean) {
+        settings.topSitesExpanded = isExpanded
+
         if (isExpanded) {
             TopSites.showMore.record(NoExtras())
         } else {

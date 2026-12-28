@@ -131,6 +131,8 @@ static_assert(MADV_GUARD_REMOVE == 103);
 // Added in 4.14
 #ifndef MFD_HUGETLB
 #  define MFD_HUGETLB 4U
+#endif
+#ifndef MFD_HUGE_MASK
 #  define MFD_HUGE_MASK MAP_HUGE_MASK
 #  define MFD_HUGE_SHIFT MAP_HUGE_SHIFT
 #else
@@ -795,7 +797,7 @@ class SandboxPolicyCommon : public SandboxPolicyBase {
     static const int flags_optional = CLONE_DETACHED;
 
     return If((flags & ~flags_optional) == flags_required, Allow())
-        .Else(failPolicy);
+        .Else(std::move(failPolicy));
   }
 
   virtual ResultExpr PrctlPolicy() const {
@@ -1875,10 +1877,12 @@ class GMPSandboxPolicy : public SandboxPolicyCommon {
     }
     auto* buf = reinterpret_cast<statstruct*>(aArgs.args[1]);
 #  ifdef __NR_fstat64
-    return DoSyscall(__NR_fstat64, fd, buf);
+    intptr_t rv = DoSyscall(__NR_fstat64, fd, buf);
 #  else
-    return DoSyscall(__NR_fstat, fd, buf);
+    intptr_t rv = DoSyscall(__NR_fstat, fd, buf);
 #  endif
+    close(fd);
+    return rv;
   }
 #endif
 

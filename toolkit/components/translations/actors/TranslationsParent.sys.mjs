@@ -428,9 +428,18 @@ XPCOMUtils.defineLazyServiceGetters(lazy, {
   BrowserHandler: ["@mozilla.org/browser/clh;1", Ci.nsIBrowserHandler],
 });
 
+XPCOMUtils.defineLazyPreferenceGetter(
+  lazy,
+  "storePageLanguage",
+  "places.pageLanguage.featureGate",
+  false
+);
+
 ChromeUtils.defineESModuleGetters(lazy, {
   LanguageDetector:
     "moz-src:///toolkit/components/translations/LanguageDetector.sys.mjs",
+  PlacesPageLanguage:
+    "moz-src:///toolkit/components/places/PlacesPageLanguage.sys.mjs",
   RemoteSettings: "resource://services-settings/remote-settings.sys.mjs",
   setTimeout: "resource://gre/modules/Timer.sys.mjs",
   TranslationsFeature:
@@ -714,7 +723,7 @@ export class TranslationsParent extends JSWindowActorParent {
    * as "2.0", "2.1", etc will not be downloaded.
    *
    * Release docs:
-   * https://firefox-source-docs.mozilla.org/toolkit/components/translations/resources/03_bergamot.html
+   * https://source.firefox.dev/docs/toolkit/components/translations/resources/03_bergamot.html
    *
    * Release History:
    *
@@ -2345,6 +2354,28 @@ export class TranslationsParent extends JSWindowActorParent {
   static mockedPlatform = null;
 
   /**
+   * Returns whether the website language list was saved as empty
+   * so that Translations can fall back to the app locale.
+   *
+   * @returns {boolean}
+   */
+  static #hasClearedWebsiteLanguages() {
+    // Clearing the list writes an empty string to the pref.
+    return Services.prefs.getStringPref(ACCEPT_LANGUAGES_PREF, "und") === "";
+  }
+
+  /**
+   * Returns whether the website language pref has its default value so that
+   * Translations can ignore default English fallbacks in non-English app locales.
+   *
+   * @returns {boolean}
+   */
+  static #usesDefaultWebsiteLanguages() {
+    // The raw pref uses "und" for the default website languages.
+    return Services.prefs.getStringPref(ACCEPT_LANGUAGES_PREF, "und") === "und";
+  }
+
+  /**
    * The "Accept-Language" values that the localizer or user has indicated for
    * the preferences for the web. https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Accept-Language
    *
@@ -2355,37 +2386,41 @@ export class TranslationsParent extends JSWindowActorParent {
    */
   static getWebContentLanguages() {
     if (!TranslationsParent.#webContentLanguages) {
-      const values = Services.locale.acceptLanguages.split(/\s*,\s*/g);
-
       TranslationsParent.#webContentLanguages = new Set();
 
-      for (const locale of values) {
-        try {
-          // Wrap this in a try statement since users can manually edit this pref.
-          TranslationsParent.#webContentLanguages.add(
-            new Intl.Locale(locale).baseName
-          );
-        } catch {
-          // The locale was invalid, discard it.
-        }
+      // LocaleService returns the defaults when the pref has been cleared to empty.
+      // In this situation, Translations should explicitly fall back to the app locale,
+      // rather than using the default list returned by LocaleService.
+      const locales = TranslationsParent.#hasClearedWebsiteLanguages()
+        ? []
+        : Services.locale.acceptLanguages;
+
+      for (const locale of locales) {
+        TranslationsParent.#webContentLanguages.add(
+          new Intl.Locale(locale).baseName
+        );
       }
 
+      const appLocale = Services.locale.appLocale;
       if (
-        !Services.prefs.prefHasUserValue(ACCEPT_LANGUAGES_PREF) &&
-        Services.locale.appLocaleAsBCP47 !== "en" &&
-        !Services.locale.appLocaleAsBCP47.startsWith("en-")
+        TranslationsParent.#usesDefaultWebsiteLanguages() &&
+        appLocale !== "en" &&
+        !appLocale.startsWith("en-")
       ) {
         // The user hasn't customized their accept languages, this means that English
         // is always provided as a fallback language, even if it is not available.
-        TranslationsParent.#webContentLanguages.delete("en");
-        TranslationsParent.#webContentLanguages.delete("en-US");
+        for (const locale of TranslationsParent.#webContentLanguages) {
+          if (locale === "en" || locale.startsWith("en-")) {
+            TranslationsParent.#webContentLanguages.delete(locale);
+          }
+        }
       }
 
       if (TranslationsParent.#webContentLanguages.size === 0) {
         // The user has removed all of their web content languages, default to the
         // app locale.
         TranslationsParent.#webContentLanguages.add(
-          new Intl.Locale(Services.locale.appLocaleAsBCP47).baseName
+          new Intl.Locale(appLocale).baseName
         );
       }
     }
@@ -2455,7 +2490,7 @@ export class TranslationsParent extends JSWindowActorParent {
     // Combine the locales together.
     const userSettingsLocales = new Set([
       ...TranslationsParent.getWebContentLanguages(),
-      ...Services.locale.appLocalesAsBCP47,
+      ...Services.locale.appLocales,
       ...systemLocales,
     ]);
 
@@ -2487,15 +2522,7 @@ export class TranslationsParent extends JSWindowActorParent {
     }
 
     /**
-     * This one pref is special and requires its own observer.
-     * through Services.prefs.
-     *
-     * We cannot make a lazy pref getter for this pref, because
-     * it needs to be retrieved using Ci.nsIPrefLocalizedString
-     * which defineLazyPreferenceGetter does not currently support.
-     *
-     * Retrieving the pref with Ci.nsIPrefLocalizedString allows
-     * its default value to be pulled from a properties file.
+     * Observe the website language pref to invalidate the cached languages.
      *
      * @see {TranslationsParent.getWebContentLanguages}
      */
@@ -3195,7 +3222,7 @@ export class TranslationsParent extends JSWindowActorParent {
       }
     }
 
-    const appLangTag = Services.locale.appLocaleAsBCP47;
+    const appLangTag = Services.locale.appLocale;
     for (const langTag of displayNames.keys()) {
       if (lazy.TranslationsUtils.langTagsMatch(langTag, appLangTag)) {
         displayNames.delete(langTag);
@@ -3236,7 +3263,7 @@ export class TranslationsParent extends JSWindowActorParent {
     fallback = "code",
     languageDisplay = "standard",
   } = {}) {
-    return new Services.intl.DisplayNames(Services.locale.appLocaleAsBCP47, {
+    return new Services.intl.DisplayNames(Services.locale.appLocale, {
       type: "language",
       languageDisplay,
       fallback,
@@ -4019,7 +4046,7 @@ export class TranslationsParent extends JSWindowActorParent {
   static async deleteLanguageFiles(language) {
     return TranslationsParent.deleteLanguageFilesToAndFromPair(
       language,
-      Services.locale.appLocaleAsBCP47,
+      Services.locale.appLocale,
       /* deletePivots */ false
     );
   }
@@ -4338,7 +4365,7 @@ export class TranslationsParent extends JSWindowActorParent {
   ) {
     return TranslationsParent.getRecordsForTranslatingToAndFromPair(
       requestedLanguage,
-      Services.locale.appLocaleAsBCP47,
+      Services.locale.appLocale,
       includePivotRecords
     );
   }
@@ -5333,12 +5360,40 @@ export class TranslationsParent extends JSWindowActorParent {
         return null;
       }
       this.languageState.detectedLanguages = langTags;
+      this.#maybeStorePageLanguage(langTags);
       return langTags;
     } finally {
       if (this.#langTagsPromise === langTagsPromise) {
         this.#langTagsPromise = null;
       }
     }
+  }
+
+  /**
+   * Records the identified language of a top-level page in history, when the
+   * identification is confident.
+   *
+   * @param {LangTags} langTags
+   */
+  #maybeStorePageLanguage(langTags) {
+    const { language, confident } = langTags.identified ?? {};
+    if (
+      !AppConstants.MOZ_PLACES ||
+      !lazy.storePageLanguage ||
+      !confident ||
+      !language ||
+      !this.isTopLevelActor() ||
+      this.browsingContext.usePrivateBrowsing
+    ) {
+      return;
+    }
+    const documentURI = this.manager?.documentURI;
+    if (!documentURI?.schemeIs("http") && !documentURI?.schemeIs("https")) {
+      return;
+    }
+    lazy.PlacesPageLanguage.setPageLanguage(documentURI, language).catch(
+      error => lazy.console.error("Failed to store the page language.", error)
+    );
   }
 
   /**

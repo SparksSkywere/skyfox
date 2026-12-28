@@ -208,6 +208,11 @@ class Image : public imgIContainer {
   virtual void SetProgressTracker(ProgressTracker* aProgressTracker) {}
 
   /**
+   * True only for MultipartImage.  Wrappers don't forward this.
+   */
+  virtual bool IsMultipart() const { return false; }
+
+  /**
    * The size, in bytes, occupied by the compressed source data of the image.
    * If MallocSizeOf does not work on this platform, uses a fallback approach to
    * ensure that something reasonable is always returned.
@@ -388,6 +393,7 @@ class ImageResource : public Image {
     explicit AutoProfilerImagePaintMarker(ImageResource* self) {
       if (self->mURI && profiler_thread_is_being_profiled_for_markers()) {
         mStartTime = TimeStamp::Now();
+        mInnerWindowId = self->InnerWindowID();
         static const size_t sMaxTruncatedLength = 1024;
         mSpec = nsContentUtils::TruncatedURLForDisplay(self->mURI,
                                                        sMaxTruncatedLength);
@@ -396,14 +402,17 @@ class ImageResource : public Image {
 
     ~AutoProfilerImagePaintMarker() {
       if (!mSpec.IsEmpty()) {
-        PROFILER_MARKER_TEXT("Image Paint", GRAPHICS,
-                             MarkerTiming::IntervalUntilNowFrom(mStartTime),
-                             mSpec);
+        PROFILER_MARKER_TEXT(
+            "Image Paint", GRAPHICS,
+            MarkerOptions(MarkerTiming::IntervalUntilNowFrom(mStartTime),
+                          MarkerInnerWindowId(mInnerWindowId)),
+            mSpec);
       }
     }
 
    protected:
     TimeStamp mStartTime;
+    uint64_t mInnerWindowId = 0;
     nsAutoCString mSpec;
   };
 

@@ -31,7 +31,6 @@ const DBG_STRINGS_URI = [
   "devtools/client/locales/sourceeditor.properties",
   // These are used in the AppErrorBoundary component
   "devtools/client/locales/startup.properties",
-  "devtools/client/locales/components.properties",
   // Used by SourceMapLoader
   "devtools/client/locales/toolbox.properties",
 ];
@@ -66,7 +65,10 @@ class DebuggerPanel {
   async open() {
     // whypaused-* strings are in devtools/shared as they're used in the PausedDebuggerOverlay as well
     const fluentL10n = new FluentL10n();
-    await fluentL10n.init(["devtools/shared/debugger-paused-reasons.ftl"]);
+    await fluentL10n.init([
+      "devtools/shared/debugger-paused-reasons.ftl",
+      "devtools/client/debugger.ftl",
+    ]);
 
     // Ensure loading all debugger modules via the Browser Loader
     // in order to prevent loading duplicated instances of them,

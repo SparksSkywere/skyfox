@@ -6,11 +6,14 @@ package org.mozilla.fenix.components.appstate.blockedtrackers
 
 import mozilla.components.feature.protection.dashboard.TrackerCategory
 import mozilla.components.feature.protection.dashboard.TrackersBlockedCategory
+import mozilla.components.ui.icons.R as iconsR
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import org.mozilla.fenix.components.appstate.AppAction.BlockedTrackersAction.UpdateEarliestTrackingDate
+import org.mozilla.fenix.R
+import org.mozilla.fenix.components.appstate.AppAction.BlockedTrackersAction.ClearTrackerCategoryHosts
+import org.mozilla.fenix.components.appstate.AppAction.BlockedTrackersAction.UpdateTrackerCategoryHosts
 import org.mozilla.fenix.components.appstate.AppAction.BlockedTrackersAction.UpdateTrackersBlockedCount
-import org.mozilla.fenix.components.appstate.AppAction.BlockedTrackersAction.UpdateTrackersBlockedThisWeek
+import org.mozilla.fenix.components.appstate.AppAction.BlockedTrackersAction.UpdateTrackersBlockedLast30Days
 import org.mozilla.fenix.components.appstate.AppState
 
 class BlockedTrackersStateReducerTest {
@@ -29,29 +32,69 @@ class BlockedTrackersStateReducerTest {
     }
 
     @Test
-    fun `WHEN the number of trackers blocked this week is updated THEN update the state`() {
+    fun `WHEN the number of trackers blocked in the last 30 days is updated THEN update the state`() {
         val initialState = AppState()
         val newTrackersBlocked: List<TrackersBlockedCategory> =
-            listOf(TrackersBlockedCategory(1, 1, 2, TrackerCategory.CROSS_SITE_COOKIES))
+            listOf(
+                TrackersBlockedCategory(
+                    iconsR.drawable.mozac_ic_cookies_24,
+                    R.plurals.trackers_blocked_panel_num_cross_site_cookies,
+                    2,
+                    TrackerCategory.CROSS_SITE_COOKIES,
+                ),
+                TrackersBlockedCategory(
+                    iconsR.drawable.mozac_ic_image_24,
+                    R.plurals.trackers_blocked_panel_num_trackers_2,
+                    5,
+                    TrackerCategory.TRACKING_CONTENT,
+                ),
+            )
 
         val updatedState =
-            BlockedTrackersStateReducer.reduce(initialState, UpdateTrackersBlockedThisWeek(newTrackersBlocked))
+            BlockedTrackersStateReducer.reduce(initialState, UpdateTrackersBlockedLast30Days(newTrackersBlocked))
 
         assertEquals(
-            BlockedTrackersState(trackersBlockedThisWeek = newTrackersBlocked),
+            BlockedTrackersState(trackersBlockedLast30Days = newTrackersBlocked),
+            updatedState.blockedTrackersState,
+        )
+        assertEquals(7, updatedState.blockedTrackersState.trackersBlockedLast30DaysCount)
+    }
+
+    @Test
+    fun `WHEN tracker category hosts are updated THEN update the state`() {
+        val initialState = AppState()
+        val hosts =
+            TrackerCategoryHosts(
+                category = TrackerCategory.CROSS_SITE_COOKIES,
+                hosts = listOf("doubleclick.net", "facebook.net"),
+            )
+
+        val updatedState = BlockedTrackersStateReducer.reduce(initialState, UpdateTrackerCategoryHosts(hosts))
+
+        assertEquals(
+            BlockedTrackersState(trackerCategoryHosts = hosts),
             updatedState.blockedTrackersState,
         )
     }
 
     @Test
-    fun `WHEN the earliest date from when we have tracking information is updated THEN update the state`() {
-        val initialState = AppState()
-        val newDate = 7L
+    fun `WHEN tracker category hosts are cleared THEN set them to null`() {
+        val initialState =
+            AppState(
+                blockedTrackersState =
+                    BlockedTrackersState(
+                        trackerCategoryHosts =
+                            TrackerCategoryHosts(
+                                category = TrackerCategory.TRACKING_CONTENT,
+                                hosts = listOf("tracker.example"),
+                            )
+                    )
+            )
 
-        val updatedState = BlockedTrackersStateReducer.reduce(initialState, UpdateEarliestTrackingDate(newDate))
+        val updatedState = BlockedTrackersStateReducer.reduce(initialState, ClearTrackerCategoryHosts)
 
         assertEquals(
-            BlockedTrackersState(earliestTrackingDate = newDate),
+            BlockedTrackersState(trackerCategoryHosts = null),
             updatedState.blockedTrackersState,
         )
     }

@@ -307,6 +307,17 @@ class Settings(
             default = { homescreenSections[HomeScreenSection.TOP_SITES] == true },
         )
 
+    /** Indicates whether the user last left the homepage shortcuts expanded. */
+    var topSitesExpanded by
+        booleanPreference(
+            appContext.getPreferenceKey(R.string.pref_key_top_sites_expanded),
+            default = false,
+        )
+
+    /** Indicates whether the homepage shortcuts should start expanded. */
+    val shouldExpandTopSites: Boolean
+        get() = FxNimbus.features.homepageShortcutsRememberExpanded.value().enabled && topSitesExpanded
+
     /** Indicates whether or not the top frecent sites are shown along with the pinned top sites. */
     var showTopFrecentSites by
         booleanPreference(
@@ -321,12 +332,40 @@ class Settings(
             default = { homescreenSections[HomeScreenSection.PRIVACY_REPORT] == true },
         )
 
+    /** [showPrivacyReportFeature], emitting its current value and then every change. */
+    val showPrivacyReportFeatureFlow: Flow<Boolean> = callbackFlow {
+        val key = appContext.getPreferenceKey(R.string.pref_key_privacy_report)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changedKey ->
+            if (changedKey == null || changedKey == key) {
+                trySend(showPrivacyReportFeature)
+            }
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        send(showPrivacyReportFeature)
+        awaitClose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+        .distinctUntilChanged()
+
     /** Indicates whether or not the privacy report should be shown in the tab manager. */
     var showPrivacyReportInTabManager by
         booleanPreference(
             appContext.getPreferenceKey(R.string.pref_key_privacy_report_tab_manager),
             default = true,
         )
+
+    /** [showPrivacyReportInTabManager], emitting its current value and then every change. */
+    val showPrivacyReportInTabManagerFlow: Flow<Boolean> = callbackFlow {
+        val key = appContext.getPreferenceKey(R.string.pref_key_privacy_report_tab_manager)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, changedKey ->
+            if (changedKey == null || changedKey == key) {
+                trySend(showPrivacyReportInTabManager)
+            }
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        send(showPrivacyReportInTabManager)
+        awaitClose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+        .distinctUntilChanged()
 
     private val homescreenSections: Map<HomeScreenSection, Boolean>
         get() = FxNimbus.features.homescreen.value().sectionsEnabled
@@ -1829,6 +1868,13 @@ class Settings(
             default = true,
         )
 
+    /** Indicates if shortcut suggestions should be shown when searching from a website. */
+    var shouldShowShortcutSuggestions by
+        booleanPreference(
+            key = appContext.getPreferenceKey(R.string.pref_key_enable_search_shortcut_suggestions),
+            default = { FxNimbus.features.topSitesSuggestions.value().enabled },
+        )
+
     var showSearchSuggestionsInPrivateOnboardingFinished by
         booleanPreference(
             appContext.getPreferenceKey(R.string.pref_key_show_search_suggestions_in_private_onboarding),
@@ -2796,6 +2842,13 @@ class Settings(
     var showHomepageWrexhamWidget by
         booleanPreference(
             key = appContext.getPreferenceKey(R.string.pref_key_show_homepage_wrexham_widget),
+            default = { isWrexhamWidgetDefaultOn },
+        )
+
+    /** Indicates if the user should have the Homepage Wrexham Widget shown by default. */
+    var isWrexhamWidgetDefaultOn by
+        booleanPreference(
+            key = appContext.getPreferenceKey(R.string.pref_key_wrexham_widget_default_on),
             default = false,
         )
 
@@ -3564,13 +3617,6 @@ class Settings(
             default = { FxNimbus.features.uninstallSurvey.value().enabled },
         )
 
-    /** Indicates if Homepage Customization is enabled. */
-    var enableHomepageCustomization by
-        booleanPreference(
-            key = appContext.getPreferenceKey(R.string.pref_key_enable_homepage_customization),
-            default = { FxNimbus.features.homepageCustomization.value().enabled },
-        )
-
     /** Indicates if trending and recent searches are shown on the Homepage Search. */
     var enableHomepageTrendingRecentSearch by
         booleanPreference(
@@ -3597,6 +3643,53 @@ class Settings(
         booleanPreference(
             key = appContext.getPreferenceKey(R.string.pref_key_enable_sync_decoupling),
             default = { FxNimbus.features.accountSyncDecouple.value().enabled },
+        )
+
+    /** Whether or not to show the Wrexham Widget onboarding. */
+    var shouldShowWrexhamWidgetOnboarding by
+        booleanPreference(
+            key = appContext.getPreferenceKey(R.string.pref_key_should_show_wrexham_onboarding),
+            default = { isWrexhamWidgetDefaultOn },
+        )
+
+    /**
+     * Whether per-device sync semantics are enabled. Once enabled, by Nimbus or the secret setting, they stay enabled,
+     * as going back could change the sync choices of other devices on the account, so setting `false` is ignored.
+     */
+    var syncPerDeviceEnabled: Boolean
+        get() {
+            if (!syncPerDeviceStored && FxNimbus.features.accountSyncPerDevice.value().enabled) {
+                syncPerDeviceStored = true
+            }
+            return syncPerDeviceStored
+        }
+        set(value) {
+            if (value) {
+                syncPerDeviceStored = true
+            }
+        }
+
+    private var syncPerDeviceStored by
+        booleanPreference(
+            key = appContext.getPreferenceKey(R.string.pref_key_sync_per_device_enabled),
+            default = false,
+        )
+
+    /**
+     * Whether the notice explaining per-device Sync choices can be shown in Sync settings. Callers must also check that
+     * per-device Sync ([syncPerDeviceEnabled]) is enabled.
+     */
+    var perDeviceSyncNoticeEnabled by
+        booleanPreference(
+            key = appContext.getPreferenceKey(R.string.pref_key_enable_per_device_sync_notice),
+            default = { FxNimbus.features.accountSyncPerDevice.value().perDeviceNoticeEnabled },
+        )
+
+    /** Whether the per-device Sync notice should be shown, until the user dismisses it. */
+    var shouldShowPerDeviceSyncNotice by
+        booleanPreference(
+            key = appContext.getPreferenceKey(R.string.pref_key_show_per_device_sync_notice),
+            default = true,
         )
 
     /**

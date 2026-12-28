@@ -34,9 +34,11 @@
 #include <algorithm>
 #include <memory>
 
+#include "mozilla/Components.h"
 #include "mozilla/ToString.h"
 #include "mozilla/gfx/gfxVars.h"
 #include "mozilla/layers/KnowsCompositor.h"
+#include "nsIGfxInfo.h"
 #include "nsPrintfCString.h"
 #if LIBAVCODEC_VERSION_MAJOR >= 57
 #  include "mozilla/layers/TextureClient.h"
@@ -101,6 +103,7 @@
 #ifdef MOZ_ENABLE_D3D11VA
 #  include "D3D11TextureWrapper.h"
 #  include "DXVA2Manager.h"
+#  include "MediaCodecsSupport.h"
 #  include "ffvpx/hwcontext_d3d11va.h"
 #endif
 
@@ -273,6 +276,10 @@ static AVPixelFormat ChooseD3D11VAPixelFormat(AVCodecContext* aCodecContext,
     switch (*aFormats) {
       case AV_PIX_FMT_D3D11:
         FFMPEGV_LOG("Requesting pixel format D3D11");
+        if (auto* decoder = static_cast<FFmpegVideoDecoder<LIBAV_VER>*>(
+                aCodecContext->opaque)) {
+          decoder->MaybeUseSeparateTextures(aCodecContext);
+        }
         return AV_PIX_FMT_D3D11;
       default:
         break;
@@ -3026,6 +3033,25 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::InitD3D11VADecoder() {
                        RESULT_DETAIL("not supported color depth"));
   }
 
+  // NVIDIA's D3D11VA decoder fails to create VP9 and AV1 decoders for frames
+  // smaller than kMinD3D11VAFrameDimension in either dimension. Decode those in
+  // software instead.
+  static constexpr int kMinD3D11VAFrameDimension = 128;
+  if ((mCodecID == AV_CODEC_ID_VP9 || mCodecID == AV_CODEC_ID_AV1) &&
+      !mInfo.mImage.IsEmpty() &&
+      (mInfo.mImage.width < kMinD3D11VAFrameDimension ||
+       mInfo.mImage.height < kMinD3D11VAFrameDimension)) {
+    nsCOMPtr<nsIGfxInfo> gfxInfo = components::GfxInfo::Service();
+    nsString vendorID;
+    gfxInfo->GetAdapterVendorID(vendorID);
+    if (vendorID.EqualsLiteral("0x10de")) {
+      FFMPEG_LOG("  frame size {}x{} is too small for d3d11va",
+                 mInfo.mImage.width, mInfo.mImage.height);
+      return MediaResult(NS_ERROR_DOM_MEDIA_FATAL_ERR,
+                         RESULT_DETAIL("frame size too small"));
+    }
+  }
+
   AVCodec* codec = FindVideoHardwareAVCodec(mLib, mCodecID);
   if (!codec) {
     FFMPEG_LOG("  couldn't find d3d11va decoder for {}",
@@ -3079,6 +3105,23 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::InitD3D11VADecoder() {
     return NS_ERROR_DOM_MEDIA_FATAL_ERR;
   }
 
+  int profile = 0;
+  if (mCodecID == AV_CODEC_ID_VP9) {
+    if (mInfo.mExtraData && !mInfo.mExtraData->IsEmpty()) {
+      VPXDecoder::VPXStreamInfo vp9Info;
+      VPXDecoder::ReadVPCCBox(vp9Info, mInfo.mExtraData);
+      profile = vp9Info.mProfile;
+    } else {
+      profile = mInfo.mColorDepth == gfx::ColorDepth::COLOR_8 ? 0 : 2;
+    }
+  }
+  mUseSeparateTextures =
+      StaticPrefs::media_ffvpx_hw_d3d11_separate_textures() &&
+      mLib->avcodec_get_hw_frames_parameters && mLib->av_hwframe_ctx_init &&
+      SupportsSeparateTextures(profile, mInfo.mColorDepth, mInfo.mImage);
+  FFMPEG_LOG("  D3D11VA decodes into {}",
+             mUseSeparateTextures ? "separate textures" : "a texture array");
+
   AVHWDeviceContext* hwctx = (AVHWDeviceContext*)mD3D11VADeviceContext->data;
   AVD3D11VADeviceContext* d3d11vactx = (AVD3D11VADeviceContext*)hwctx->hwctx;
   d3d11vactx->device = device;
@@ -3103,6 +3146,68 @@ MediaResult FFmpegVideoDecoder<LIBAV_VER>::InitD3D11VADecoder() {
   FFMPEG_LOG("  D3D11VA FFmpeg init successful");
   releaseResources.release();
   return NS_OK;
+}
+
+bool FFmpegVideoDecoder<LIBAV_VER>::SupportsSeparateTextures(
+    int aProfile, gfx::ColorDepth aColorDepth,
+    const gfx::IntSize& aSize) const {
+  media::MediaCodec codec;
+  if (mCodecID == AV_CODEC_ID_VP9) {
+    codec = media::MediaCodec::VP9;
+  } else if (mCodecID == AV_CODEC_ID_AV1) {
+    codec = media::MediaCodec::AV1;
+  } else {
+    return false;
+  }
+  return mDXVA2Manager->SupportsSeparateDecoderTextures(codec, aProfile,
+                                                        aColorDepth, aSize);
+}
+
+void FFmpegVideoDecoder<LIBAV_VER>::MaybeUseSeparateTextures(
+    AVCodecContext* aCodecContext) {
+  if (!mUseSeparateTextures) {
+    return;
+  }
+  // Check again with the values that the FFmpeg hwaccel gives the driver,
+  // which can differ from the container information used at init.
+  const AVPixelFormat swFormat = aCodecContext->sw_pix_fmt;
+  if ((swFormat != AV_PIX_FMT_YUV420P && swFormat != AV_PIX_FMT_YUV420P10) ||
+      !SupportsSeparateTextures(aCodecContext->profile,
+                                swFormat == AV_PIX_FMT_YUV420P10
+                                    ? gfx::ColorDepth::COLOR_10
+                                    : gfx::ColorDepth::COLOR_8,
+                                gfx::IntSize(aCodecContext->coded_width,
+                                             aCodecContext->coded_height))) {
+    FFMPEG_LOG("  the stream does not allow separate textures, use an array");
+    mUseSeparateTextures = false;
+    return;
+  }
+  AVBufferRef* framesRef = nullptr;
+  if (mLib->avcodec_get_hw_frames_parameters(
+          aCodecContext, aCodecContext->hw_device_ctx, AV_PIX_FMT_D3D11,
+          &framesRef) < 0 ||
+      !framesRef) {
+    FFMPEG_LOG("  failed to get the D3D11 frames parameters, use an array");
+    mUseSeparateTextures = false;
+    return;
+  }
+  // Without an initial pool size, the frames pool allocates one texture for
+  // each frame instead of one texture array. It allocates at most as many
+  // textures as FFmpeg's texture array has slices: the frame parameters,
+  // which already include the frames that we hold, and 3 more work surfaces.
+  auto* framesCtx = reinterpret_cast<AVHWFramesContext*>(framesRef->data);
+  auto* framesHwCtx =
+      reinterpret_cast<AVD3D11VAFramesContext*>(framesCtx->hwctx);
+  framesHwCtx->max_separate_textures = framesCtx->initial_pool_size + 3;
+  framesCtx->initial_pool_size = 0;
+  if (mLib->av_hwframe_ctx_init(framesRef) < 0) {
+    FFMPEG_LOG("  failed to init the D3D11 frames context, use an array");
+    mLib->av_buffer_unref(&framesRef);
+    mUseSeparateTextures = false;
+    return;
+  }
+  mLib->av_buffer_unref(&aCodecContext->hw_frames_ctx);
+  aCodecContext->hw_frames_ctx = framesRef;
 }
 
 MediaResult FFmpegVideoDecoder<LIBAV_VER>::CreateImageD3D11(
@@ -3214,7 +3319,12 @@ bool FFmpegVideoDecoder<LIBAV_VER>::CanUseZeroCopyVideoFrame() const {
   return gfx::gfxVars::HwDecodedVideoZeroCopy() && mImageAllocator &&
          mImageAllocator->UsingHardwareWebRender() && mDXVA2Manager &&
          mDXVA2Manager->SupportsZeroCopyNV12Texture() &&
-         mNumOfHWTexturesInUse <= EXTRA_HW_FRAMES / 2;
+         // The separate texture pool keeps EXTRA_HW_FRAMES textures for the
+         // frames that we hold.
+         (mUseSeparateTextures
+              ? mNumOfHWTexturesInUse < EXTRA_HW_FRAMES &&
+                    mDXVA2Manager->CanUseOneMoreZeroCopyNV12Texture()
+              : mNumOfHWTexturesInUse <= EXTRA_HW_FRAMES / 2);
 }
 #endif
 

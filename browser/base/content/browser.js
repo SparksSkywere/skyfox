@@ -202,11 +202,12 @@ XPCOMUtils.defineLazyScriptGetter(
   "gIdentityHandler",
   "chrome://browser/content/browser-siteIdentity.js"
 );
-XPCOMUtils.defineLazyScriptGetter(
-  this,
-  "gPermissionPanel",
-  "chrome://browser/content/browser-sitePermissionPanel.js"
-);
+ChromeUtils.defineLazyGetter(this, "gPermissionPanel", () => {
+  let { SitePermissionPanel } = ChromeUtils.importESModule(
+    "moz-src:///browser/modules/SitePermissionPanel.sys.mjs"
+  );
+  return new SitePermissionPanel(window);
+});
 XPCOMUtils.defineLazyScriptGetter(
   this,
   "SelectTranslationsPanel",
@@ -265,11 +266,6 @@ XPCOMUtils.defineLazyScriptGetter(
   this,
   "gEditItemOverlay",
   "chrome://browser/content/places/editBookmark.js"
-);
-XPCOMUtils.defineLazyScriptGetter(
-  this,
-  "gGfxUtils",
-  "chrome://browser/content/browser-graphics-utils.js"
 );
 XPCOMUtils.defineLazyScriptGetter(
   this,
@@ -1172,10 +1168,6 @@ const gStoragePressureObserver = {
       },
       buttons
     );
-
-    // This seems to be necessary to get the buttons to display correctly
-    // See: https://bugzilla.mozilla.org/show_bug.cgi?id=1504216
-    document.l10n.translateFragment(gNotificationBox.currentNotification);
   },
 };
 
@@ -1799,13 +1791,13 @@ function OpenBrowserWindow(options) {
  * still work and just lazily disable them as needed when the user presses a
  * shortcut.
  *
- * This doesn't work on Mac, since Mac menus flash when users press their
- * keyboard shortcuts, so edit UI is essentially always visible on the Mac,
- * and we need to always update the edit commands.  Thus on Mac this function
- * is a no op.
+ * This does not work with a native menubar, whose Edit menu can show at any
+ * time without its popup opening (on Mac, its menus also flash when users
+ * press their keyboard shortcuts), so we need to always update the edit
+ * commands.  Thus with a native menubar this function is a no op.
  */
 function updateEditUIVisibility() {
-  if (AppConstants.platform == "macosx") {
+  if (Services.appinfo.nativeMenubar) {
     return;
   }
 
@@ -1937,6 +1929,12 @@ let gFileMenu = {
     this.updateImportCommandEnabledState();
     if (typeof gBrowser != "undefined") {
       this.updateTabCloseCountState();
+      const closeAllWindows = document.getElementById("menu_closeAllWindows");
+      if (closeAllWindows) {
+        closeAllWindows.hidden =
+          document.getElementById("menu_closeWindow").hidden ||
+          Array.from(browserWindows()).filter(win => !win.closed).length < 2;
+      }
       SharingUtils.ensureShareMenu(
         gBrowser.selectedBrowser,
         gBrowser.selectedTabs.length > 1
@@ -3021,7 +3019,7 @@ var TabsProgressListener = {
       PopupNotifications.locationChange(aBrowser);
     }
 
-    if (aBrowser._sharingState) {
+    if (aBrowser.sharingState) {
       gBrowser.resetBrowserSharing(aBrowser);
     }
 
@@ -3307,15 +3305,11 @@ var gUIDensity = {
   handleEvent(event) {
     if (event.type == "resize") {
       // Window size only affects the resolved density through auto-compact,
-      // which applies only under nova when the user hasn't explicitly chosen a
-      // uidensity value. When it can't apply, a resize can't change the
-      // density, so skip update() entirely: this listener runs on every resize
-      // event, and doing per-resize work there regressed tresize (bug
-      // 2049353).
-      if (
-        !this.novaEnabled ||
-        Services.prefs.prefHasUserValue(this.uiDensityPref)
-      ) {
+      // which applies only when the user hasn't explicitly chosen a uidensity
+      // value. When it can't apply, a resize can't change the density, so skip
+      // update() entirely: this listener runs on every resize event, and doing
+      // per-resize work there regressed tresize (bug 2049353).
+      if (Services.prefs.prefHasUserValue(this.uiDensityPref)) {
         return;
       }
       this.update();
@@ -3435,16 +3429,13 @@ var gUIDensity = {
 
   getCurrentDensity() {
     // Automatically override the uidensity to touch in tablet mode. This
-    // happens when the density is automatic (the nova "Automatic" option, i.e.
-    // no explicit uidensity value) regardless of the browser.touchmode.auto
-    // pref, or when browser.touchmode.auto is set and the configured density is
-    // normal. The pref is the standard density's "use touch spacing for tablet
-    // mode" checkbox, so it must not override an explicit compact or touch
-    // choice.
+    // happens when the density is automatic (i.e. no explicit uidensity value)
+    // regardless of the browser.touchmode.auto pref, or when
+    // browser.touchmode.auto is set and the configured density is normal. The
+    // pref is the standard density's "use touch spacing for tablet mode"
+    // checkbox, so it must not override an explicit compact or touch choice.
     if (this._inTabletMode()) {
-      const isAutomatic =
-        this.novaEnabled &&
-        !Services.prefs.prefHasUserValue(this.uiDensityPref);
+      const isAutomatic = !Services.prefs.prefHasUserValue(this.uiDensityPref);
       const normalWithAutoTouch =
         Services.prefs.getIntPref(this.uiDensityPref) == this.MODE_NORMAL &&
         Services.prefs.getBoolPref(this.autoTouchModePref);
@@ -3452,10 +3443,9 @@ var gUIDensity = {
         return { mode: this.MODE_TOUCH, overridden: true };
       }
     }
-    // Under nova, auto-compact in small windows, but only when the user
-    // hasn't explicitly chosen a uidensity value.
+    // Auto-compact in small windows, but only when the user hasn't explicitly
+    // chosen a uidensity value.
     if (
-      this.novaEnabled &&
       !Services.prefs.prefHasUserValue(this.uiDensityPref) &&
       this._shouldAutoCompact()
     ) {
@@ -3531,33 +3521,26 @@ var gUIDensity = {
   },
 };
 
-XPCOMUtils.defineLazyPreferenceGetter(
-  gUIDensity,
-  "novaEnabled",
-  "browser.nova.enabled",
-  false
-);
-
 const DynamicShortcutTooltip = {
   nodeToTooltipMap: {
-    "bookmarks-menu-button": "bookmarksMenuButton.tooltip",
-    "context-reload": "reloadButton.tooltip",
-    "context-stop": "stopButton.tooltip",
-    "downloads-button": "downloads.tooltip",
-    "fullscreen-button": "fullscreenButton.tooltip",
-    "appMenu-fullscreen-button2": "fullscreenButton.tooltip",
-    "new-window-button": "newWindowButton.tooltip",
-    "new-tab-button": "newTabButton.tooltip",
-    "tabs-newtab-button": "newTabButton.tooltip",
-    "reload-button": "reloadButton.tooltip",
-    "stop-button": "stopButton.tooltip",
-    "urlbar-zoom-button": "urlbar-zoom-button.tooltip",
-    "appMenu-zoomEnlarge-button2": "zoomEnlarge-button.tooltip",
-    "appMenu-zoomReset-button2": "zoomReset-button.tooltip",
-    "appMenu-zoomReduce-button2": "zoomReduce-button.tooltip",
-    "reader-mode-button": "reader-mode-button.tooltip",
-    "reader-mode-button-icon": "reader-mode-button.tooltip",
-    "vertical-tabs-newtab-button": "newTabButton.tooltip",
+    "bookmarks-menu-button": "dynamic-shortcut-tooltip-bookmarks-menu",
+    "context-reload": "dynamic-shortcut-tooltip-reload",
+    "context-stop": "dynamic-shortcut-tooltip-stop",
+    "downloads-button": "dynamic-shortcut-tooltip-downloads",
+    "fullscreen-button": "dynamic-shortcut-tooltip-fullscreen",
+    "appMenu-fullscreen-button2": "dynamic-shortcut-tooltip-fullscreen",
+    "new-window-button": "dynamic-shortcut-tooltip-new-window",
+    "new-tab-button": "dynamic-shortcut-tooltip-new-tab",
+    "tabs-newtab-button": "dynamic-shortcut-tooltip-new-tab",
+    "reload-button": "dynamic-shortcut-tooltip-reload",
+    "stop-button": "dynamic-shortcut-tooltip-stop",
+    "urlbar-zoom-button": "dynamic-shortcut-tooltip-urlbar-zoom-reset",
+    "appMenu-zoomEnlarge-button2": "dynamic-shortcut-tooltip-zoom-in",
+    "appMenu-zoomReset-button2": "dynamic-shortcut-tooltip-zoom-reset",
+    "appMenu-zoomReduce-button2": "dynamic-shortcut-tooltip-zoom-out",
+    "reader-mode-button": "dynamic-shortcut-tooltip-reader-mode",
+    "reader-mode-button-icon": "dynamic-shortcut-tooltip-reader-mode",
+    "vertical-tabs-newtab-button": "dynamic-shortcut-tooltip-new-tab",
   },
 
   nodeToShortcutMap: {
@@ -3581,11 +3564,18 @@ const DynamicShortcutTooltip = {
     "vertical-tabs-newtab-button": "key_newNavigatorTab",
   },
 
+  _l10n: null,
+
+  /** @type {Localization} */
+  get l10n() {
+    return (this._l10n ??= new Localization(["browser/browser.ftl"], true));
+  },
+
   getText(nodeId) {
     if (!(nodeId in this.nodeToTooltipMap)) {
       return "";
     }
-    let args = [];
+    let args = {};
     if (nodeId in this.nodeToShortcutMap) {
       let shortcut = document.getElementById(this.nodeToShortcutMap[nodeId]);
       if (shortcut) {
@@ -3597,13 +3587,11 @@ const DynamicShortcutTooltip = {
             node.getAttribute("aria-label") || node.getAttribute("label") || ""
           );
         }
-        args.push(ShortcutUtils.prettifyShortcut(shortcut));
+        args.shortcut = ShortcutUtils.prettifyShortcut(shortcut);
       }
     }
-    return gNavigatorBundle.getFormattedString(
-      this.nodeToTooltipMap[nodeId],
-      args
-    );
+    // Formatted synchronously so that the tooltip opens with its text.
+    return this.l10n.formatValueSync(this.nodeToTooltipMap[nodeId], args);
   },
 
   /**
@@ -4048,9 +4036,25 @@ function WindowIsClosing(event) {
         // WindowIsClosing() again would re-open the messaging trigger too,
         // risking a second message.
         window.close();
+        // The close attempt we previously cancelled didn't actually fire a quit
+        // request. This one, inside finally, does. If that request gets vetoed,
+        // this window will be left open, and we should reset skipNextCanClose
+        // so the window isn't permanently unable to warn about data loss.
+        if (!window.closed) {
+          window.skipNextCanClose = false;
+        }
       });
     return false;
   }
+
+  // The quit request has yet to fire. If that request ultimately gets vetoed,
+  // we don't want to leave skipNextCanClose set to true since the window would
+  // survive with beforeunload permanently suppressed.
+  setTimeout(() => {
+    if (!window.closed) {
+      window.skipNextCanClose = false;
+    }
+  }, 0);
 
   return true;
 }
@@ -4271,19 +4275,6 @@ function switchToTabHavingURI(
 // Prompt user to restart the browser in safe mode
 function safeModeRestart() {
   if (Services.appinfo.inSafeMode) {
-    let cancelQuit = Cc["@mozilla.org/supports-PRBool;1"].createInstance(
-      Ci.nsISupportsPRBool
-    );
-    Services.obs.notifyObservers(
-      cancelQuit,
-      "quit-application-requested",
-      "restart"
-    );
-
-    if (cancelQuit.data) {
-      return;
-    }
-
     Services.startup.quit(
       Ci.nsIAppStartup.eRestart | Ci.nsIAppStartup.eAttemptQuit
     );

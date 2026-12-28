@@ -4,6 +4,8 @@
 
 #include "IMEData.h"
 
+#include <algorithm>
+
 #include "ContentData.h"
 #include "TextEvents.h"
 #include "gfxFontUtils.h"
@@ -11,6 +13,8 @@
 #include "mozilla/ToString.h"
 #include "mozilla/Utf16.h"
 #include "mozilla/WritingModes.h"
+#include "mozilla/dom/ContentChild.h"
+#include "nsIWidget.h"
 #include "nsPrintfCString.h"
 #include "nsString.h"
 
@@ -385,60 +389,137 @@ std::ostream& operator<<(std::ostream& aStream,
   return aStream;
 }
 
-std::ostream& operator<<(
-    std::ostream& aStream,
-    const IMENotification::SelectionChangeDataBase& aData) {
+std::string format_as(const IMENotification::SelectionChangeData& aData) {
   if (!aData.IsInitialized()) {
-    aStream << "{ IsInitialized()=false }";
-    return aStream;
+    return "{ IsInitialized()=false }";
   }
   if (!aData.HasRange()) {
-    aStream << "{ HasRange()=false }";
-    return aStream;
+    return "{ HasRange()=false }";
   }
-  aStream << "{ mOffset=" << aData.mOffset;
-  if (aData.mString->Length() > 20) {
-    aStream << ", mString.Length()=" << aData.mString->Length();
-  } else {
-    aStream << ", mString=\"" << NS_ConvertUTF16toUTF8(*aData.mString)
-            << "\" (Length()=" << aData.mString->Length() << ")";
-  }
-
-  aStream << ", GetWritingMode()=" << aData.GetWritingMode()
-          << ", mReversed=" << (aData.mReversed ? "true" : "false")
-          << ", mCausedByComposition="
-          << (aData.mCausedByComposition ? "true" : "false")
-          << ", mCausedBySelectionEvent="
-          << (aData.mCausedBySelectionEvent ? "true" : "false")
-          << ", mOccurredDuringComposition="
-          << (aData.mOccurredDuringComposition ? "true" : "false") << " }";
-  return aStream;
+  return fmt::format(
+      "{{ mOffset={}, {}, GetWritingMode()={}, mReversed={}, "
+      "mCausedByComposition={}, mCausedBySelectionEvent={}, "
+      "mOccurredDuringComposition={} }}",
+      aData.mOffset,
+      aData.mString.Length() > 20
+          ? fmt::format("mString.Length()={}", aData.mString.Length())
+          : fmt::format("mString=\"{}\" (Length()={})",
+                        NS_ConvertUTF16toUTF8(aData.mString),
+                        aData.mString.Length()),
+      aData.GetWritingMode(), aData.mReversed, aData.mCausedByComposition,
+      aData.mCausedBySelectionEvent, aData.mOccurredDuringComposition);
 }
 
 std::ostream& operator<<(std::ostream& aStream,
-                         const IMENotification::TextChangeDataBase& aData) {
+                         const IMENotification::SelectionChangeData& aData) {
+  return aStream << format_as(aData);
+}
+
+std::string format_as(
+    const IMENotification::TextChangeData::CompositionState& aComposition) {
+  return fmt::format(
+      "{{ mCausedOnlyByComposition={}, mIncludingChangesDuringComposition={}, "
+      "mIncludingChangesWithoutComposition={} }}",
+      aComposition.mCausedOnlyByComposition,
+      aComposition.mIncludingChangesDuringComposition,
+      aComposition.mIncludingChangesWithoutComposition);
+}
+
+std::ostream& operator<<(
+    std::ostream& aStream,
+    const IMENotification::TextChangeData::CompositionState& aComposition) {
+  return aStream << format_as(aComposition);
+}
+
+std::string format_as(const IMENotification::TextChangeData& aData) {
   if (!aData.IsValid()) {
-    aStream << "{ IsValid()=false }";
-    return aStream;
+    return "{ IsValid()=false }";
   }
-  aStream << "{ mStartOffset=" << aData.mStartOffset
-          << ", mRemoveEndOffset=" << aData.mRemovedEndOffset
-          << ", mAddedEndOffset=" << aData.mAddedEndOffset
-          << ", mCausedOnlyByComposition="
-          << (aData.mCausedOnlyByComposition ? "true" : "false")
-          << ", mIncludingChangesDuringComposition="
-          << (aData.mIncludingChangesDuringComposition ? "true" : "false")
-          << ", mIncludingChangesWithoutComposition="
-          << (aData.mIncludingChangesWithoutComposition ? "true" : "false")
-          << " }";
-  return aStream;
+  return fmt::format(
+      "{{ mStartOffset={}, mRemovedEndOffset={}, mAddedEndOffset={}, "
+      "mComposition={} }}",
+      aData.mStartOffset, aData.mRemovedEndOffset, aData.mAddedEndOffset,
+      aData.mComposition);
+}
+
+std::ostream& operator<<(std::ostream& aStream,
+                         const IMENotification::TextChangeData& aData) {
+  return aStream << format_as(aData);
+}
+
+const char* ToChar(InputContext::Origin aOrigin) {
+  switch (aOrigin) {
+    case InputContext::ORIGIN_MAIN:
+      return "ORIGIN_MAIN";
+    case InputContext::ORIGIN_CONTENT:
+      return "ORIGIN_CONTENT";
+    default:
+      return "Unexpected value";
+  }
+}
+
+const char* ToChar(IMEMessage aIMEMessage) {
+  switch (aIMEMessage) {
+    case NOTIFY_IME_OF_NOTHING:
+      return "NOTIFY_IME_OF_NOTHING";
+    case NOTIFY_IME_OF_FOCUS:
+      return "NOTIFY_IME_OF_FOCUS";
+    case NOTIFY_IME_OF_BLUR:
+      return "NOTIFY_IME_OF_BLUR";
+    case NOTIFY_IME_OF_CONTENT_CHANGE:
+      return "NOTIFY_IME_OF_CONTENT_CHANGE";
+    case NOTIFY_IME_OF_COMPOSITION_EVENT_HANDLED:
+      return "NOTIFY_IME_OF_COMPOSITION_EVENT_HANDLED";
+    case NOTIFY_IME_OF_MOUSE_BUTTON_EVENT:
+      return "NOTIFY_IME_OF_MOUSE_BUTTON_EVENT";
+    case REQUEST_TO_COMMIT_COMPOSITION:
+      return "REQUEST_TO_COMMIT_COMPOSITION";
+    case REQUEST_TO_CANCEL_COMPOSITION:
+      return "REQUEST_TO_CANCEL_COMPOSITION";
+    default:
+      return "Unexpected value";
+  }
 }
 
 /******************************************************************************
- * IMENotification::SelectionChangeDataBase
+ * NativeIMEContext
  ******************************************************************************/
 
-void IMENotification::SelectionChangeDataBase::Assign(
+void NativeIMEContext::Init(nsIWidget* aWidget) {
+  if (!aWidget) {
+    mRawNativeIMEContext = reinterpret_cast<uintptr_t>(nullptr);
+    mOriginProcessID = static_cast<uint64_t>(-1);
+    return;
+  }
+  if (!XRE_IsContentProcess()) {
+    mRawNativeIMEContext = reinterpret_cast<uintptr_t>(
+        aWidget->GetNativeData(NS_RAW_NATIVE_IME_CONTEXT));
+    mOriginProcessID = 0;
+    return;
+  }
+  // If this is created in a child process, aWidget is an instance of
+  // PuppetWidget which doesn't support NS_RAW_NATIVE_IME_CONTEXT.
+  // Instead of that PuppetWidget::GetNativeIMEContext() returns cached
+  // native IME context of the parent process.
+  *this = aWidget->GetNativeIMEContext();
+}
+
+void NativeIMEContext::InitWithRawNativeIMEContext(void* aRawNativeIMEContext) {
+  if (NS_WARN_IF(!aRawNativeIMEContext)) {
+    mRawNativeIMEContext = reinterpret_cast<uintptr_t>(nullptr);
+    mOriginProcessID = static_cast<uint64_t>(-1);
+    return;
+  }
+  mRawNativeIMEContext = reinterpret_cast<uintptr_t>(aRawNativeIMEContext);
+  mOriginProcessID =
+      XRE_IsContentProcess() ? dom::ContentChild::GetSingleton()->GetID() : 0;
+}
+
+/******************************************************************************
+ * IMENotification::SelectionChangeData
+ ******************************************************************************/
+
+void IMENotification::SelectionChangeData::Assign(
     const WidgetQueryContentEvent& aQuerySelectedTextEvent) {
   MOZ_ASSERT(aQuerySelectedTextEvent.mMessage == eQuerySelectedText);
   MOZ_ASSERT(aQuerySelectedTextEvent.Succeeded());
@@ -449,28 +530,28 @@ void IMENotification::SelectionChangeDataBase::Assign(
   }
   if ((mHasRange = aQuerySelectedTextEvent.FoundSelection())) {
     mOffset = aQuerySelectedTextEvent.mReply->StartOffset();
-    *mString = aQuerySelectedTextEvent.mReply->DataRef();
+    mString = aQuerySelectedTextEvent.mReply->DataRef();
     mReversed = aQuerySelectedTextEvent.mReply->mReversed;
     SetWritingMode(aQuerySelectedTextEvent.mReply->WritingModeRef());
   } else {
     mOffset = UINT32_MAX;
-    mString->Truncate();
+    mString.Truncate();
     mReversed = false;
     // Let's keep the writing mode for avoiding temporarily changing the
     // writing mode at no selection range.
   }
 }
 
-void IMENotification::SelectionChangeDataBase::SetWritingMode(
+void IMENotification::SelectionChangeData::SetWritingMode(
     const WritingMode& aWritingMode) {
   mWritingModeBits = aWritingMode.GetBits();
 }
 
-WritingMode IMENotification::SelectionChangeDataBase::GetWritingMode() const {
+WritingMode IMENotification::SelectionChangeData::GetWritingMode() const {
   return WritingMode(mWritingModeBits);
 }
 
-bool IMENotification::SelectionChangeDataBase::EqualsRange(
+bool IMENotification::SelectionChangeData::EqualsRange(
     const ContentSelection& aContentSelection) const {
   if (aContentSelection.HasRange() != HasRange()) {
     return false;
@@ -479,13 +560,62 @@ bool IMENotification::SelectionChangeDataBase::EqualsRange(
     return true;
   }
   return mOffset == aContentSelection.OffsetAndDataRef().StartOffset() &&
-         *mString == aContentSelection.OffsetAndDataRef().DataRef();
+         mString == aContentSelection.OffsetAndDataRef().DataRef();
 }
 
-bool IMENotification::SelectionChangeDataBase::EqualsRangeAndWritingMode(
+bool IMENotification::SelectionChangeData::EqualsRangeAndWritingMode(
     const ContentSelection& aContentSelection) const {
   return EqualsRange(aContentSelection) &&
          mWritingModeBits == aContentSelection.WritingModeRef().GetBits();
+}
+
+/******************************************************************************
+ * IMENotification::TextChangeData
+ ******************************************************************************/
+
+void IMENotification::TextChangeData::MergeWith(
+    const IMENotification::TextChangeData& aOther) {
+  MOZ_ASSERT(aOther.IsValid(), "Merging data must store valid data");
+  MOZ_ASSERT(aOther.mStartOffset <= aOther.mRemovedEndOffset,
+             "end of removed text must be same or larger than start");
+  MOZ_ASSERT(aOther.mStartOffset <= aOther.mAddedEndOffset,
+             "end of added text must be same or larger than start");
+
+  if (!IsValid()) {
+    *this = aOther;
+    return;
+  }
+
+  // |mStartOffset| and |mRemovedEndOffset| represent all replaced or removed
+  // text ranges.  I.e., mStartOffset should be the smallest offset of all
+  // modified text ranges in old text.  |mRemovedEndOffset| should be the
+  // largest end offset in old text of all modified text ranges.
+  // |mAddedEndOffset| represents the end offset of all inserted text ranges.
+  // I.e., only this is an offset in new text.
+  // In other words, between mStartOffset and |mRemovedEndOffset| of the
+  // premodified text was already removed.  And some text whose length is
+  // |mAddedEndOffset - mStartOffset| is inserted to |mStartOffset|.  I.e.,
+  // this allows IME to mark dirty the modified text range with |mStartOffset|
+  // and |mRemovedEndOffset| if IME stores all text of the focused editor and
+  // to compute new text length with |mAddedEndOffset| and |mRemovedEndOffset|.
+  // Additionally, IME can retrieve only the text between |mStartOffset| and
+  // |mAddedEndOffset| for updating stored text.
+
+  mComposition.MergeWith(aOther.mComposition);
+  mStartOffset = std::min(mStartOffset, aOther.mStartOffset);
+  // Both offsets are in the text between the two changes. Extend the
+  // earlier end by the unchanged suffix up to the later end.
+  uint32_t removedEnd = mRemovedEndOffset;
+  uint32_t addedEnd = aOther.mAddedEndOffset;
+  if (aOther.mRemovedEndOffset >= mAddedEndOffset) {
+    removedEnd = SaturatingAddOffset(
+        removedEnd, aOther.mRemovedEndOffset - mAddedEndOffset);
+  } else {
+    addedEnd = SaturatingAddOffset(addedEnd,
+                                   mAddedEndOffset - aOther.mRemovedEndOffset);
+  }
+  mRemovedEndOffset = removedEnd;
+  mAddedEndOffset = addedEnd;
 }
 
 }  // namespace widget

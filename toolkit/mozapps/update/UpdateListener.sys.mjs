@@ -159,20 +159,9 @@ export var UpdateListener = {
   },
 
   requestRestart() {
-    let cancelQuit = Cc["@mozilla.org/supports-PRBool;1"].createInstance(
-      Ci.nsISupportsPRBool
+    Services.startup.quit(
+      Services.startup.eAttemptQuit | Services.startup.eRestart
     );
-    Services.obs.notifyObservers(
-      cancelQuit,
-      "quit-application-requested",
-      "restart"
-    );
-
-    if (!cancelQuit.data) {
-      Services.startup.quit(
-        Services.startup.eAttemptQuit | Services.startup.eRestart
-      );
-    }
   },
 
   openManualUpdateUrl(win) {
@@ -191,7 +180,7 @@ export var UpdateListener = {
       // Release notes are enabled by default for EN locales only, but can be
       // enabled for other locales within an experiment.
       if (
-        !Services.locale.appLocaleAsBCP47.startsWith("en") &&
+        !Services.locale.appLocale.startsWith("en") &&
         !lazy.NimbusFeatures.updatePrompt.getVariable("showReleaseNotesLink")
       ) {
         return null;

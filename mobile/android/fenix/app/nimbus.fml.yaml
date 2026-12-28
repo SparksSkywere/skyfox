@@ -93,12 +93,13 @@ features:
         gecko-pref:
           pref: "gecko.nimbus.test"
           branch: "default"
-      test-preference-2:
-        description: "A second test gecko preference"
-        type: Option<Int>
-        gecko-pref:
-          pref: "gecko.nimbus.test.two"
-          branch: "user"
+      # TODO(bug 2066277): Re-add this variable when user branch prefs are fixed.
+      # test-preference-2:
+      #   description: "A second test gecko preference"
+      #   type: Option<Int>
+      #   gecko-pref:
+      #     pref: "gecko.nimbus.test.two"
+      #     branch: "user"
 
   onboarding:
     description: >
@@ -945,15 +946,6 @@ features:
         type: Boolean
         default: false
 
-  app-links:
-    no-lint: [MISSING_CONTACTS]
-    description: Control behavior of app links handling in the browser.
-    variables:
-      show-new-prompt:
-        description: Whether to show the new AppLinksPromptFragment dialog when an app link is detected. If false, the old dialog is used.
-        type: Boolean
-        default: true
-
   browser-first:
     no-lint: [MISSING_CONTACTS]
     description: Feature to enable browser-first handling for YouTube.
@@ -971,10 +963,10 @@ features:
           enabled: false
       - channel: nightly
         value:
-          enabled: false
+          enabled: true
       - channel: developer
         value:
-          enabled: false
+          enabled: true
 
   tab-management-enhancements:
     no-lint: [MISSING_CONTACTS]
@@ -1417,15 +1409,6 @@ features:
         value:
           enabled: true
 
-  homepage-customization:
-    no-lint: [MISSING_CONTACTS]
-    description: Feature to enable Homepage Customization for users on Firefox on Android.
-    variables:
-      enabled:
-        description: If true, Homepage Customization is enabled.
-        type: Boolean
-        default: true
-
   homepage-trending-recent-search:
     no-lint: [MISSING_CONTACTS]
     description: Feature to show trending and recent searches on the Homepage Search for users on Firefox on Android.
@@ -1434,6 +1417,30 @@ features:
         description: If true, trending and recent searches are shown on the Homepage Search.
         type: Boolean
         default: true
+
+  homepage-shortcuts-remember-expanded:
+    no-lint: [MISSING_CONTACTS]
+    description: >
+      Feature to keep the homepage shortcuts expanded across homepage visits and app restarts
+      after the user taps "Show all", for users on Firefox for Android.
+    variables:
+      enabled:
+        description: >
+          If true, the homepage shortcuts stay expanded or collapsed as the user last left them.
+          If false, every homepage starts with the shortcuts collapsed.
+        type: Boolean
+        default: true
+
+  top-sites-suggestions:
+    no-lint: [MISSING_CONTACTS]
+    description: >
+      Feature to show the frecent and pinned top sites as suggestions when searching from a website
+      for users on Firefox for Android.
+    variables:
+      enabled:
+        description: If true, top sites suggestions are shown when searching from a website.
+        type: Boolean
+        default: false
 
   collections-to-tab-groups-migration:
     no-lint:
@@ -1476,21 +1483,11 @@ features:
       enabled:
         description: Whether the pairing sync card can be shown during initial onboarding.
         type: Boolean
-        default: false
+        default: true
       campaign-utm-content:
         description: The "utm_content" value used to identify installs from the pairing campaign.
         type: String
         default: "DTM_SYNC_PAIR_V2"
-    defaults:
-      - channel: developer
-        value:
-          enabled: true
-      - channel: nightly
-        value:
-          enabled: true
-      - channel: beta
-        value:
-          enabled: true
 
   pdf-viewer:
     no-lint: [MISSING_CONTACTS]
@@ -1552,6 +1549,29 @@ features:
         type: Boolean
         default: false
 
+  account-sync-per-device:
+    no-lint: [MISSING_CONTACTS]
+    description: Control whether the new "per device" sync semantics are enabled.
+    variables:
+      enabled:
+        description: If true, this device uses the new semantics. Once set to true this should never be set back to false.
+        type: Boolean
+        default: false
+      per-device-notice-enabled:
+        description: >
+          If true, the notice explaining per-device Sync choices is shown in Sync settings. Only has
+          an effect when `enabled` is true as well.
+        type: Boolean
+        default: false
+    defaults:
+      - channel: developer
+        value:
+          per-device-notice-enabled: true
+      - channel: nightly
+        value:
+          per-device-notice-enabled: true
+
+
   wayback-machine:
     no-lint: [MISSING_CONTACTS]
     description: >
@@ -1596,6 +1616,23 @@ features:
         type: Boolean
         default: true
 
+  nimbus-l10n-validation:
+    contacts:
+      - ralkhulaidi@mozilla.com
+    description: >
+      Feature used to validate localized string substitution in Nimbus.
+    variables:
+      enabled:
+        description: >
+          If true, enable recording of the localized test string.
+        type: Boolean
+        default: false
+      test-value:
+        description: >
+          A test string used to verify that Nimbus returns the correct localized value.
+        type: String
+        default: "default-untranslated"
+
 types:
   objects:
     GleanServerKnobsConfiguration:
@@ -1607,6 +1644,10 @@ types:
           default: {}
         pings_enabled:
           description: A map of ping names to booleans representing the state of the 'enabled' flag for that ping.
+          type: Map<String, Boolean>
+          default: {}
+        flows_enabled:
+          description: A map of flow names to booleans representing the state of the 'enabled' flag for that flow.
           type: Map<String, Boolean>
           default: {}
         event_threshold:

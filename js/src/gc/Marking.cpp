@@ -934,7 +934,10 @@ bool MarkingTracerT<opts>::onEdge(T** thingp, const char* name) {
 template <uint32_t opts>
 JSTracer::TraceBufferResult MarkingTracerT<opts>::onBufferEdge(
     void** bufferp, const char* name) {
-  return BufferAllocator::MarkBuffer(this, bufferp, name);
+  auto result = BufferAllocator::MarkBuffer(this, bufferp, name);
+  // Initialization fence for subsequent marking of buffer contents.
+  MemoryAcquireFence<opts>(this->runtime());
+  return result;
 }
 
 #define INSTANTIATE_ONEDGE_METHOD(name, type, _1, _2)                 \
@@ -985,7 +988,7 @@ JS_PUBLIC_API void js::gc::PerformIncrementalReadBarrier(JS::GCCellPtr thing) {
 #endif
 
   Zone* zone = cell->zone();
-  MOZ_ASSERT(zone->needsMarkingBarrier());
+  MOZ_ASSERT(zone->needsIncrementalBarrier());
 
   // Skip dispatching on known tracer type.
   GCMarker* gcmarker = GCMarker::fromTracer(zone->barrierTracer());
@@ -1003,7 +1006,7 @@ void js::gc::PerformIncrementalReadBarrier(TenuredCell* cell) {
   }
 
   Zone* zone = cell->zone();
-  MOZ_ASSERT(zone->needsMarkingBarrier());
+  MOZ_ASSERT(zone->needsIncrementalBarrier());
 
   // Skip dispatching on known tracer type.
   GCMarker* gcmarker = GCMarker::fromTracer(zone->barrierTracer());
@@ -1030,7 +1033,7 @@ void js::gc::PerformIncrementalPreWriteBarrier(TenuredCell* cell) {
     return;
   }
 
-  MOZ_ASSERT(zone->needsMarkingBarrier());
+  MOZ_ASSERT(zone->needsIncrementalBarrier());
   MOZ_ASSERT(CurrentThreadIsMainThread());
   MOZ_ASSERT(!JS::RuntimeHeapIsMajorCollecting());
 
@@ -1051,7 +1054,7 @@ void js::gc::PerformIncrementalPreWriteBarrierAllChildren(JSObject* cell) {
   // conservatively mark it even if it's black.
   Zone* zone = cell->zoneFromAnyThread();
   MOZ_ASSERT(!zone->isAtomsZone());
-  MOZ_ASSERT(zone->needsMarkingBarrier());
+  MOZ_ASSERT(zone->needsIncrementalBarrier());
   MOZ_ASSERT(CurrentThreadIsMainThread());
   MOZ_ASSERT(!JS::RuntimeHeapIsMajorCollecting());
 
@@ -1223,7 +1226,7 @@ inline void GCMarker::checkTraversedEdge(S source, T* target) {
   if (target->isPermanentAndMayBeShared()) {
     Zone* zone = target->zoneFromAnyThread();
     MOZ_ASSERT(!zone->wasGCStarted());
-    MOZ_ASSERT(!zone->needsMarkingBarrier());
+    MOZ_ASSERT(!zone->needsIncrementalBarrier());
     MOZ_ASSERT(target->isMarkedBlack());
     MOZ_ASSERT(!target->maybeCompartment());
     return;
@@ -1790,6 +1793,8 @@ inline bool MarkingTracerT<opts>::processMarkStackTop(SliceBudget& budget) {
 
       case SlotsOrElementsKind::Elements: {
         base = nobj->elements_.getForTracing();
+        // Elements header initialization fence.
+        MemoryAcquireFence<opts>(this->runtime());
         end = ObjectElements::fromElements(base)
                   ->initializedLength.getForTracing();
         break;
@@ -3101,7 +3106,7 @@ static inline void CheckIsMarkedThing(T* thing) {
       MOZ_ASSERT(!zone->runtimeFromAnyThread()->gc.maybeSharedAtomsZone());
       return;
     }
-    MOZ_ASSERT(!zone->needsMarkingBarrier());
+    MOZ_ASSERT(!zone->needsIncrementalBarrier());
     MOZ_ASSERT(thing->isMarkedBlack());
     return;
   }

@@ -113,7 +113,7 @@ urlbar-result-menu-report-inaccurate-location3 = Report inaccurate location
 urlbar-result-menu-show-less-frequently3 = Show less frequently
     .accesskey = f
 urlbar-result-menu-dont-show-weather-suggestions3 = Don’t show weather suggestions
-    .accesskey = n
+    .accesskey = o
 
 # Shown in the urlbar input field context menu to dismiss an adaptive autofill
 # suggestion.
@@ -521,6 +521,26 @@ identity-description-tls-key-logging-heading = Your connection may not be privat
 identity-description-tls-key-logging-message = An app or service may see your encrypted traffic from this site.
 identity-more-info-link-text =
     .label = More information
+# Variables:
+#   $issuer (String) - The name of the certificate authority that verified the site’s certificate.
+identity-verified-by = Verified by: { $issuer }
+# Variables:
+#   $owner (String) - The name of the organization the site’s certificate was issued to.
+identity-ev-content-owner = Certificate issued to: { $owner }
+# Variables:
+#   $state (String) - The state or province of the organization the site’s certificate was issued to.
+#   $country (String) - The country of the organization the site’s certificate was issued to.
+identity-state-and-country = { $state }, { $country }
+identity-not-secure-tooltip = Connection is not secure
+# Variables:
+#   $extensionName (String) - The name of the extension that loaded the page.
+identity-extension-label = Extension ({ $extensionName })
+# Variables:
+#   $extensionName (String) - The name of the extension that loaded the page.
+identity-extension-tooltip = Loaded by extension: { $extensionName }
+# Displayed in the address bar next to the identity icon on secure internal
+# pages (like about:preferences).
+identity-icon-label-brand = { -brand-shorter-name }
 
 ## Window controls
 
@@ -824,7 +844,7 @@ urlbar-result-realtime-opt-in-dismiss-all2 = Don’t show these suggestions
 
 # This string is shown in the result menu.
 urlbar-result-menu-dont-show-market3 = Don’t show market suggestions
-    .accesskey = n
+    .accesskey = o
 
 # This a11y label is read by screen readers when an item in the row is selected.
 urlbar-result-aria-group-market =
@@ -883,7 +903,7 @@ urlbar-result-dates-ends-today = { $name } · Ends today
 
 # This string is shown in the result menu.
 urlbar-result-menu-dont-show-flight-status = Don’t show flight status suggestions
-    .accesskey = n
+    .accesskey = o
 
 urlbar-result-flight-status-status-ontime = On time
 urlbar-result-flight-status-status-inflight = In flight
@@ -936,7 +956,7 @@ urlbar-result-sports-game-date-with-time = { $date } at { $time }
 urlbar-result-sports-status-live = Live
 urlbar-result-sports-status-final = Final
 urlbar-result-menu-dont-show-sports = Don’t show sports suggestions
-    .accesskey = n
+    .accesskey = o
 
 # This accessibility label is read by screen readers when an item in the row is
 # selected.
@@ -1078,7 +1098,7 @@ urlbar-group-trending =
 
 # The result menu labels shown next to trending results.
 urlbar-result-menu-trending-dont-show3 = Don’t show trending searches
-    .accesskey = n
+    .accesskey = o
 
 ## Reader View toolbar buttons
 
@@ -1378,6 +1398,36 @@ toolbar-button-zoom-in-without-shortcut =
   .label = Zoom in
   .tooltiptext = Zoom in
 
+## Tooltips of toolbar buttons and menu items that show the keyboard shortcut
+## of their command. They are replaced by the name of the button or menu item
+## while the shortcut is removed, for example in about:keyboard.
+## Variables:
+##   $shortcut (String) - The keyboard shortcut, e.g. "Ctrl+R".
+
+dynamic-shortcut-tooltip-bookmarks-menu = Show your bookmarks ({ $shortcut })
+dynamic-shortcut-tooltip-reload = Reload current page ({ $shortcut })
+dynamic-shortcut-tooltip-stop = Stop loading this page ({ $shortcut })
+dynamic-shortcut-tooltip-downloads = Display the progress of ongoing downloads ({ $shortcut })
+dynamic-shortcut-tooltip-fullscreen = Display the window in full screen ({ $shortcut })
+dynamic-shortcut-tooltip-new-window = Open a new window ({ $shortcut })
+# Also used as the accessible name of the new tab button in the tab strip.
+dynamic-shortcut-tooltip-new-tab = Open a new tab ({ $shortcut })
+dynamic-shortcut-tooltip-new-tab-container =
+    Open a new tab ({ $shortcut })
+    Press and hold to open a new container tab
+# Tooltip of the zoom level button in the address bar.
+dynamic-shortcut-tooltip-urlbar-zoom-reset = Reset zoom level ({ $shortcut })
+# Tooltip of the zoom reset button in the app menu.
+dynamic-shortcut-tooltip-zoom-reset = Reset zoom level ({ $shortcut })
+dynamic-shortcut-tooltip-zoom-in = Zoom in ({ $shortcut })
+dynamic-shortcut-tooltip-zoom-out = Zoom out ({ $shortcut })
+dynamic-shortcut-tooltip-reader-mode = Toggle reader view ({ $shortcut })
+
+## Tooltip of the new tab button when containers are enabled and clicking the
+## button always opens the container menu.
+
+dynamic-shortcut-tooltip-new-tab-always-container = Select container to open a new tab
+
 ## EME notification panel
 
 eme-notifications-drm-content-playing = Some audio or video on this site uses DRM software, which may limit what { -brand-short-name } can let you do with it.
@@ -1611,13 +1661,6 @@ data-reporting-notification-message = { -brand-short-name } automatically sends 
 data-reporting-notification-button =
     .label = Choose What I Share
     .accesskey = C
-
-# Label for the indicator shown in the private browsing window titlebar.
-private-browsing-indicator-label = Private browsing
-
-# Tooltip for the indicator shown in the private browsing window titlebar.
-private-browsing-indicator-tooltip =
-    .tooltiptext = Private browsing
 
 # Tooltip for the private browsing indicator button that opens the info panel.
 private-browsing-indicator-button =

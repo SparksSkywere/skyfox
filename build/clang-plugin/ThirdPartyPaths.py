@@ -13,6 +13,7 @@ topsrcdir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
 FORCE_LIST = (
     "fmt",
     "function2",
+    "google/protobuf",
     "rlbox/rlbox_sandbox.hpp",
     "unicode",
     "mozpkix",
@@ -65,3 +66,10 @@ extern const uint32_t MOZ_THIRD_PARTY_PATHS_COUNT = {len(tpp_list)};
 
 """
     )
+
+
+if __name__ == "__main__":
+    import sys
+
+    with open(sys.argv[1], "w") as output:
+        generate(output, *sys.argv[2:])

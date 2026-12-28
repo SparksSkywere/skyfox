@@ -4,6 +4,10 @@
 
 import { Preferences } from "chrome://global/content/preferences/Preferences.mjs";
 import { SettingGroupManager } from "chrome://browser/content/preferences/config/SettingGroupManager.mjs";
+import {
+  PRIVATE_BROWSING_AUTO_START,
+  PRIVATE_BROWSING_AUTO_START_PREF,
+} from "chrome://browser/content/preferences/settings/privateBrowsing.mjs";
 
 const { XPCOMUtils } = ChromeUtils.importESModule(
   "resource://gre/modules/XPCOMUtils.sys.mjs"
@@ -165,11 +169,31 @@ function createSearchEngineConfig({ settingId, getEngine, setEngine }) {
   };
 }
 
+/**
+ * Checks if the default engine dropdown should use the private default engine
+ * instead. In Permanent Private Browsing mode every window is private, so when
+ * a separate private engine is set, that's the one actually being used.
+ *
+ * @returns {boolean}
+ */
+function shouldUsePrivateDefault() {
+  return (
+    Services.prefs.getBoolPref(PRIVATE_BROWSING_AUTO_START_PREF) &&
+    lazy.SearchService.separatePrivateDefault
+  );
+}
+
 Preferences.addSetting(
   createSearchEngineConfig({
     settingId: "defaultEngineNormal",
     getEngine: async () => {
-      let engine = await lazy.SearchService.getDefault();
+      let engine;
+      if (shouldUsePrivateDefault()) {
+        engine = await lazy.SearchService.getDefaultPrivate();
+      } else {
+        engine = await lazy.SearchService.getDefault();
+      }
+
       if (!engine) {
         throw new Error("Unable to get default engine.");
       }
@@ -180,10 +204,18 @@ Preferences.addSetting(
       if (!engine) {
         throw new Error("Unable to get engine by id.");
       }
-      await lazy.SearchService.setDefault(
-        engine,
-        lazy.SearchService.CHANGE_REASON.USER
-      );
+
+      if (shouldUsePrivateDefault()) {
+        await lazy.SearchService.setDefaultPrivate(
+          engine,
+          lazy.SearchService.CHANGE_REASON.USER
+        );
+      } else {
+        await lazy.SearchService.setDefault(
+          engine,
+          lazy.SearchService.CHANGE_REASON.USER
+        );
+      }
     },
   })
 );
@@ -237,9 +269,12 @@ Preferences.addSetting({
 Preferences.addSetting({
   id: "browserSeparateDefaultEngine",
   pref: "browser.search.separatePrivateDefault.enabled",
-  deps: ["separatePrivateDefaultUI"],
-  visible: ({ separatePrivateDefaultUI }) => {
-    return separatePrivateDefaultUI.value;
+  deps: ["separatePrivateDefaultUI", PRIVATE_BROWSING_AUTO_START],
+  visible: deps => {
+    return (
+      deps.separatePrivateDefaultUI.value &&
+      !deps[PRIVATE_BROWSING_AUTO_START].value
+    );
   },
 });
 
@@ -269,11 +304,6 @@ Preferences.addSetting(
 Preferences.addSetting({
   id: "searchSuggestionsEnabledPref",
   pref: "browser.search.suggest.enabled",
-});
-
-Preferences.addSetting({
-  id: "permanentPBEnabledPref",
-  pref: "browser.privatebrowsing.autostart",
 });
 
 Preferences.addSetting({
@@ -321,7 +351,7 @@ Preferences.addSetting({
     "urlbarSuggestionsEnabledPref",
     "suggestionsInSearchFieldsCheckbox",
     "searchSuggestionsEnabledPref",
-    "permanentPBEnabledPref",
+    PRIVATE_BROWSING_AUTO_START,
   ],
   get: (_, deps) => {
     let searchBarVisible =
@@ -365,7 +395,7 @@ Preferences.addSetting({
   disabled: deps => {
     return (
       !deps.searchSuggestionsEnabledPref.value ||
-      deps.permanentPBEnabledPref.value
+      deps[PRIVATE_BROWSING_AUTO_START].value
     );
   },
   visible: () => {
@@ -382,7 +412,7 @@ Preferences.addSetting({
     "suggestionsInSearchFieldsCheckbox",
     "urlbarSuggestionsEnabledPref",
     "searchSuggestionsEnabledPref",
-    "permanentPBEnabledPref",
+    PRIVATE_BROWSING_AUTO_START,
   ],
   get: (newCheckedValue, deps) => {
     if (!deps.searchSuggestionsEnabledPref.value) {
@@ -394,7 +424,7 @@ Preferences.addSetting({
     return (
       !deps.suggestionsInSearchFieldsCheckbox.value ||
       !deps.urlbarSuggestionsEnabledPref.value ||
-      deps.permanentPBEnabledPref.value
+      deps[PRIVATE_BROWSING_AUTO_START].value
     );
   },
 });
@@ -413,7 +443,7 @@ Preferences.addSetting({
   pref: "browser.urlbar.suggest.trending",
   deps: [
     "searchSuggestionsEnabledPref",
-    "permanentPBEnabledPref",
+    PRIVATE_BROWSING_AUTO_START,
     // Required to dynamically update the disabled state when the default engine is changed.
     "defaultEngineNormal",
     "trendingFeaturegatePref",
@@ -426,7 +456,7 @@ Preferences.addSetting({
       );
     return (
       !deps.searchSuggestionsEnabledPref.value ||
-      deps.permanentPBEnabledPref.value ||
+      deps[PRIVATE_BROWSING_AUTO_START].value ||
       !trendingSupported
     );
   },
@@ -434,10 +464,11 @@ Preferences.addSetting({
 
 Preferences.addSetting({
   id: "urlBarSuggestionPermanentPBMessage",
-  deps: ["urlBarSuggestionCheckbox", "permanentPBEnabledPref"],
+  deps: ["urlBarSuggestionCheckbox", PRIVATE_BROWSING_AUTO_START],
   visible: deps => {
     return (
-      deps.urlBarSuggestionCheckbox.visible && deps.permanentPBEnabledPref.value
+      deps.urlBarSuggestionCheckbox.visible &&
+      deps[PRIVATE_BROWSING_AUTO_START].value
     );
   },
 });

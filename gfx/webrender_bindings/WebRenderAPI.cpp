@@ -470,6 +470,9 @@ void WebRenderAPI::UpdateDebugFlags(uint64_t aFlags) {
 
 void WebRenderAPI::SendTransaction(TransactionBuilder& aTxn) {
   if (mRootApi && mRootApi->mRendererDestroyed) {
+    // These belong to the transaction we are dropping.
+    mPendingRemoteTextureInfoList = nullptr;
+    mPendingAsyncImagePipelineOps = nullptr;
     return;
   }
 
@@ -725,10 +728,10 @@ void WebRenderAPI::Readback(const TimeStamp& aStartTime, gfx::IntSize size,
           .scrolled = false,
           .tracked = false,
       };
-      aRenderThread.UpdateAndRender(aWindowId, VsyncId(), mStartTime, params,
-                                    Some(mSize),
-                                    wr::SurfaceFormatToImageFormat(mFormat),
-                                    Some(mBuffer), &stats, mNeedsYFlip);
+      aRenderThread.UpdateAndRender(
+          aWindowId, {mStartTime, VsyncId(), TimeStamp(), TimeDuration()},
+          params, Some(mSize), wr::SurfaceFormatToImageFormat(mFormat),
+          Some(mBuffer), &stats, mNeedsYFlip);
       layers::AutoCompleteTask complete(mTask);
     }
 
@@ -759,8 +762,6 @@ void WebRenderAPI::Readback(const TimeStamp& aStartTime, gfx::IntSize size,
 
   UpdateDebugFlags(gfx::gfxVars::WebRenderDebugFlags());
 }
-
-void WebRenderAPI::ClearAllCaches() { wr_api_clear_all_caches(mDocHandle); }
 
 void WebRenderAPI::SetBatchingLookback(uint32_t aCount) {
   wr_api_set_batching_lookback(mDocHandle, aCount);
@@ -1110,14 +1111,6 @@ void TransactionBuilder::AddExternalImage(ImageKey key,
                                          aNormalizedUvs);
 }
 
-void TransactionBuilder::AddExternalImageBuffer(
-    ImageKey aKey, const ImageDescriptor& aDescriptor,
-    ExternalImageId aHandle) {
-  auto channelIndex = 0;
-  AddExternalImage(aKey, aDescriptor, aHandle, wr::ExternalImageType::Buffer(),
-                   channelIndex);
-}
-
 void TransactionBuilder::UpdateImageBuffer(ImageKey aKey,
                                            const ImageDescriptor& aDescriptor,
                                            wr::Vec<uint8_t>& aBytes) {
@@ -1402,14 +1395,19 @@ wr::WrClipId DisplayListBuilder::DefineRoundedRectClip(
       aAntiAliased);
 }
 
-wr::WrClipId DisplayListBuilder::DefinePathClip(
-    Span<const wr::PathCommand> aCommands, Span<const wr::LayoutPoint> aPoints,
-    const wr::LayoutRect& aAabb, const wr::LayoutRect& aRect,
-    wr::FillRule aFillRule) {
+wr::WrClipId DisplayListBuilder::DefinePathClip(const wr::WrPath& aPath,
+                                                const wr::LayoutRect& aRect,
+                                                const wr::LayoutPoint& aOrigin,
+                                                wr::FillRule aFillRule) {
   return wr_dp_define_path_clip(mWrState, mCurrentSpaceAndClipChain.space,
-                                aCommands.Elements(), aCommands.Length(),
-                                aPoints.Elements(), aPoints.Length(), aAabb,
-                                aRect, aFillRule);
+                                &aPath, aRect, aOrigin, aFillRule);
+}
+
+wr::WrClipId DisplayListBuilder::DefineStrokeClip(
+    const wr::WrPath& aPath, const wr::LayoutRect& aRect,
+    const wr::LayoutPoint& aOrigin, const wr::StrokeStyle& aStyle) {
+  return wr_dp_define_stroke_clip(mWrState, mCurrentSpaceAndClipChain.space,
+                                  &aPath, aRect, aOrigin, aStyle);
 }
 
 wr::WrClipId DisplayListBuilder::DefineBorderClip(
@@ -1945,17 +1943,18 @@ DisplayListBuilder::FixedPosScrollTargetTracker::GetSideBitsForASR(
 gfxContext* DisplayListBuilder::GetTextContext(
     wr::IpcResourceUpdateQueue& aResources,
     const layers::StackingContextHelper& aSc,
-    layers::RenderRootStateManager* aManager, nsDisplayItem* aItem,
-    nsRect& aBounds, const gfx::Point& aDeviceOffset) {
+    layers::RenderRootStateManager* aManager, nsIFrame* aFrame,
+    bool aBackfaceHidden, nsRect& aBounds, const gfx::Point& aDeviceOffset) {
   if (!mCachedTextDT) {
-    mCachedTextDT = new layout::TextDrawTarget(*this, aResources, aSc, aManager,
-                                               aItem, aBounds);
+    mCachedTextDT = new layout::TextDrawTarget(
+        *this, aResources, aSc, aManager, aFrame, aBackfaceHidden, aBounds);
     if (mCachedTextDT->IsValid()) {
       mCachedContext =
           std::make_unique<gfxContext>(mCachedTextDT, aDeviceOffset);
     }
   } else {
-    mCachedTextDT->Reinitialize(aResources, aSc, aManager, aItem, aBounds);
+    mCachedTextDT->Reinitialize(aResources, aSc, aManager, aFrame,
+                                aBackfaceHidden, aBounds);
     mCachedContext->SetDeviceOffset(aDeviceOffset);
     mCachedContext->SetMatrix(gfx::Matrix());
   }

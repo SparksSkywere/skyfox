@@ -80,6 +80,7 @@ import mozilla.components.feature.search.BrowserStoreSearchAdapter
 import mozilla.components.lib.crash.Crash
 import mozilla.components.lib.crash.store.CrashAction
 import mozilla.components.service.fxa.sync.SyncReason
+import mozilla.components.service.nimbus.messaging.getNextMessage
 import mozilla.components.support.base.feature.ActivityResultHandler
 import mozilla.components.support.base.feature.UserInteractionHandler
 import mozilla.components.support.base.feature.UserInteractionOnBackPressedCallback
@@ -98,7 +99,6 @@ import mozilla.components.support.webextensions.WebExtensionOptionsPageObserver
 import mozilla.components.support.webextensions.WebExtensionPopupObserver
 import mozilla.components.ui.icons.R as iconsR
 import mozilla.telemetry.glean.private.NoExtras
-import org.mozilla.fenix.GleanMetrics.AppIcon
 import org.mozilla.fenix.GleanMetrics.Events
 import org.mozilla.fenix.GleanMetrics.Metrics
 import org.mozilla.fenix.GleanMetrics.NativeShareSheet
@@ -169,6 +169,7 @@ import org.mozilla.fenix.home.intent.CrashReporterIntentProcessor
 import org.mozilla.fenix.home.intent.FxaAuthFlowIntentProcessor
 import org.mozilla.fenix.home.intent.HomeDeepLinkIntentProcessor
 import org.mozilla.fenix.home.intent.LensResultIntentProcessor
+import org.mozilla.fenix.home.intent.OpenAppIconSettingsIntentProcessor
 import org.mozilla.fenix.home.intent.OpenBrowserIntentProcessor
 import org.mozilla.fenix.home.intent.OpenHomeIntentProcessor
 import org.mozilla.fenix.home.intent.OpenPasswordManagerIntentProcessor
@@ -179,7 +180,8 @@ import org.mozilla.fenix.home.intent.SpeechProcessingIntentProcessor
 import org.mozilla.fenix.home.intent.StartSearchIntentProcessor
 import org.mozilla.fenix.home.topsites.DefaultPinnedSitesBinding
 import org.mozilla.fenix.ipprotection.store.IPProtectionInfoPrompter
-import org.mozilla.fenix.messaging.FenixMessageSurfaceId
+import org.mozilla.fenix.messaging.FenixMessageSurfaces
+import org.mozilla.fenix.messaging.MessageController
 import org.mozilla.fenix.messaging.MessageNotificationWorker
 import org.mozilla.fenix.nimbus.FxNimbus
 import org.mozilla.fenix.onboarding.ensureMarketingChannelExists
@@ -197,7 +199,6 @@ import org.mozilla.fenix.perf.StartupTypeTelemetry
 import org.mozilla.fenix.privacyreport.PrivacyReportNotificationScheduler
 import org.mozilla.fenix.session.PrivateNotificationService
 import org.mozilla.fenix.settings.SupportUtils
-import org.mozilla.fenix.shortcut.NewTabShortcutIntentProcessor.Companion.ACTION_OPEN_PRIVATE_TAB
 import org.mozilla.fenix.splashscreen.ApplyExperimentsOperation
 import org.mozilla.fenix.splashscreen.DefaultExperimentsOperationStorage
 import org.mozilla.fenix.splashscreen.DefaultSplashScreenStorage
@@ -432,6 +433,7 @@ open class HomeActivity : LocaleAwareAppCompatActivity(), NavHostActivity, Crash
             OpenBrowserIntentProcessor(this, ::getIntentSessionId),
             OpenSpecificTabIntentProcessor(this),
             OpenPasswordManagerIntentProcessor(),
+            OpenAppIconSettingsIntentProcessor(),
             OpenRecentlyClosedIntentProcessor(),
             OpenTabsTrayIntentProcessor(browsingModeManager = browsingModeManager),
         )
@@ -665,10 +667,6 @@ open class HomeActivity : LocaleAwareAppCompatActivity(), NavHostActivity, Crash
             val safeIntent = intent?.toSafeIntent()
             safeIntent?.let(::getIntentSource)?.also { source ->
                 Events.appOpened.record(Events.AppOpenedExtra(source = source))
-
-                if (safeIntent.action.equals(ACTION_OPEN_PRIVATE_TAB) && source == APP_ICON) {
-                    AppIcon.newPrivateTabTapped.record(NoExtras())
-                }
             }
         }
         supportActionBar?.hide()
@@ -1518,6 +1516,7 @@ open class HomeActivity : LocaleAwareAppCompatActivity(), NavHostActivity, Crash
             components.core.store.state.tabs.forEach {
                 it.mediaSessionState?.controller?.stop()
             }
+            components.useCases.pictureInPictureUseCases.closeWindow()
 
             components.core.store.state.findActiveMediaTab()?.let {
                 components.core.store.dispatch(MediaSessionAction.DeactivatedMediaSessionAction(it.id))
@@ -1797,7 +1796,7 @@ open class HomeActivity : LocaleAwareAppCompatActivity(), NavHostActivity, Crash
                 // application restart. Combined with the behaviour of the metric type itself (a growing counter),
                 // it's important that this metric is only set once per application's lifetime.
                 // Otherwise, we're going to over-count.
-                Metrics.recentlyUsedPwaCount.add(recentlyUsedPwaCount)
+                Metrics.recentlyUsedPwaCount.add(recentlyUsedPwaCount.toUInt())
             }
         }
     }
@@ -1844,17 +1843,20 @@ open class HomeActivity : LocaleAwareAppCompatActivity(), NavHostActivity, Crash
 
     private suspend fun showFullscreenMessageIfNeeded(context: Context) {
         val messaging = context.components.nimbus.messaging
-        val nextMessage = messaging.getNextMessage(FenixMessageSurfaceId.SURVEY) ?: return
+        val (nextMessage, survey) = messaging.getNextMessage(FenixMessageSurfaces.SURVEY) ?: return
         val researchSurfaceDialogFragment =
             ResearchSurfaceDialogFragment.newInstance(
-                keyMessageText = nextMessage.text,
-                keyAcceptButtonText = nextMessage.buttonLabel,
+                keyMessageText = survey.content.text,
+                keyAcceptButtonText = survey.content.buttonLabel,
                 keyDismissButtonText = null,
             )
 
         researchSurfaceDialogFragment.onAccept = {
-            processIntent(messaging.getIntentForMessage(nextMessage))
-            components.appStore.dispatch(AppAction.MessagingAction.MessageClicked(nextMessage.id))
+            val actionName = MessageController.ActionName.PRIMARY_BUTTON.value
+            messaging.getIntentForMessageAction(nextMessage.id, actionName, survey.content.messageAction)?.let {
+                processIntent(it)
+            }
+            components.appStore.dispatch(AppAction.MessagingAction.MessageClicked(nextMessage.id, actionName))
         }
 
         researchSurfaceDialogFragment.onDismiss = {
@@ -1893,6 +1895,7 @@ open class HomeActivity : LocaleAwareAppCompatActivity(), NavHostActivity, Crash
         const val PRIVATE_BROWSING_MODE = "private_browsing_mode"
         const val START_IN_RECENTS_SCREEN = "start_in_recents_screen"
         const val OPEN_PASSWORD_MANAGER = "open_password_manager"
+        const val OPEN_APP_ICON_SETTINGS = "open_app_icon_settings"
         const val UNINSTALL_SURVEY = "uninstall_survey"
         const val APP_ICON = "APP_ICON"
 

@@ -51,9 +51,8 @@ const MODEL_CHOICE_PREF = "browser.smartwindow.firstrun.modelChoice";
 const REQUIRED_CHAT_MODULES = new Set(["identity", "response-rules"]);
 // Chat modules that describe a feature behind a SmartWindowAvailability key.
 // They are assembled only while it is available, so the model is never taught
-// about something the user cannot use: a tool that filterFeatureGatedTools
-// (Chat.sys.mjs) will not give it, or a monitor follow-up that would do
-// nothing when clicked.
+// about something the user cannot use: a tool that the tool broker will not
+// give it, or a monitor follow-up that would do nothing when clicked.
 const GATED_CHAT_MODULES = new Map([
   ["pages", "aitab"],
   ["monitor", "agent"],
@@ -300,7 +299,7 @@ export async function buildChatSystemPrompt(model) {
 
   const prompt = renderTemplate(sections.join("\n\n\n"), {
     skill_list: skillList,
-    locale: Services.locale.appLocaleAsBCP47,
+    locale: Services.locale.appLocale,
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     location: locationText,
     isoTimestamp,
@@ -513,6 +512,10 @@ const MODEL_SOURCE_FEATURES = new Map([
   [MODEL_FEATURES.AGENT_MONITOR, MODEL_FEATURES.CHAT],
   [MODEL_FEATURES.AGENT_MONITOR_SETUP, MODEL_FEATURES.AGENT_MONITOR],
   [MODEL_FEATURES.AITAB, MODEL_FEATURES.CHAT],
+  [
+    MODEL_FEATURES.CONVERSATION_SUGGESTIONS_SIDEBAR_STARTER,
+    MODEL_FEATURES.CHAT,
+  ],
   [MODEL_FEATURES.RESUME_ACTIVITY_CONVERSATION, MODEL_FEATURES.CHAT],
   [MODEL_FEATURES.RESUME_ACTIVITY_CONVERSATION_STARTER, MODEL_FEATURES.CHAT],
 ]);
@@ -550,6 +553,7 @@ async function resolveInferenceModel(feature, config, opts = {}) {
  *   with llama.cpp instead of the cloud endpoint.
  * @param {AbortSignal} [opts.signal] - Abandons creating the engine, for
  *   example when the window that asked for it closes
+ * @param {number} [opts.maxRetries] - Retries the API client makes on its own
  * @returns {Promise<{engine: openAIEngine, parameters: inferenceParams}>}
  */
 export async function buildEngineForFeature(feature, opts = {}) {
@@ -584,6 +588,7 @@ export async function buildEngineForFeature(feature, opts = {}) {
     feature,
     baseURL,
     apiKey,
+    maxRetries: opts.maxRetries,
     onDeviceOptions: opts.onDeviceOptions,
     signal: opts.signal,
   });

@@ -24,6 +24,7 @@ import mozilla.components.feature.awesomebar.provider.SearchTermSuggestionsProvi
 import mozilla.components.feature.awesomebar.provider.SessionSuggestionProvider
 import mozilla.components.feature.awesomebar.provider.SportsOnlineSuggestionProvider
 import mozilla.components.feature.awesomebar.provider.StocksOnlineSuggestionProvider
+import mozilla.components.feature.awesomebar.provider.TopSitesSuggestionProvider
 import mozilla.components.feature.awesomebar.provider.TrendingSearchProvider
 import mozilla.components.feature.fxsuggest.FxSuggestSuggestionProvider
 import mozilla.components.feature.fxsuggest.datasource.CombinedOnlineSuggestionDataSource
@@ -61,6 +62,7 @@ class SearchSuggestionsProvidersBuilder(
     val defaultHistoryStorageProvider: HistoryStorageSuggestionProvider
     val defaultCombinedHistoryProvider: CombinedHistorySuggestionProvider
     val defaultSearchSuggestionProvider: SearchSuggestionProvider
+    val defaultTopSitesSuggestionProvider: TopSitesSuggestionProvider
     val defaultTrendingSearchProvider: TrendingSearchProvider
     val defaultSearchActionProvider: SearchActionProvider
     var searchEngineSuggestionProvider: SearchEngineSuggestionProvider?
@@ -114,6 +116,13 @@ class SearchSuggestionsProvidersBuilder(
                 filterExactMatch = true,
                 private = browsingModeManager.mode.isPrivate,
                 suggestionsHeader = suggestionsStringsProvider.forSearchEngineSuggestion(),
+            )
+
+        defaultTopSitesSuggestionProvider =
+            TopSitesSuggestionProvider(
+                topSitesStorage = components.core.topSitesStorage,
+                loadUrlUseCase = loadUrlUseCase,
+                icons = components.core.icons,
             )
 
         defaultTrendingSearchProvider =
@@ -280,6 +289,10 @@ class SearchSuggestionsProvidersBuilder(
         }
 
         providersToAdd.add(requireNotNull(searchEngineSuggestionProvider))
+
+        if (state.showShortcutsSuggestions) {
+            providersToAdd.add(defaultTopSitesSuggestionProvider)
+        }
 
         if (state.showTrendingSearches) {
             val suggestionHeader =
@@ -521,6 +534,7 @@ class SearchSuggestionsProvidersBuilder(
      * @property showFlightsSuggestions Whether to show optimized search suggestion flight cards.
      * @property showTrendingSearches Whether to show trending searches.
      * @property showRecentSearches Whether to show recent searches.
+     * @property showShortcutsSuggestions Whether to show shortcuts suggestions.
      * @property searchEngineSource Hoe the current search engine was selected.
      */
     data class SearchProviderState(
@@ -541,6 +555,7 @@ class SearchSuggestionsProvidersBuilder(
         val showFlightsSuggestions: Boolean,
         val showTrendingSearches: Boolean,
         val showRecentSearches: Boolean,
+        val showShortcutsSuggestions: Boolean,
         val searchEngineSource: SearchEngineSource,
     )
 

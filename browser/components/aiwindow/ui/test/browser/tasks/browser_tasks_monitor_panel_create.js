@@ -3,12 +3,12 @@
 
 "use strict";
 
-const { SpecialMessageActions } = ChromeUtils.importESModule(
-  "resource://messaging-system/lib/SpecialMessageActions.sys.mjs"
+const { MonitorPanel } = ChromeUtils.importESModule(
+  "moz-src:///browser/components/aiwindow/ui/modules/MonitorPanel.sys.mjs"
 );
 
 const TITLED_PAGE_URL =
-  "https://example.com/browser/browser/components/aiwindow/ui/test/browser/test_context_url_page.html";
+  "https://example.com/browser/browser/components/aiwindow/ui/test/browser/smartbar/test_context_url_page.html";
 
 let win;
 
@@ -18,10 +18,9 @@ add_setup(async function () {
 });
 
 describe("Monitor panel create view", () => {
-  let sandbox;
+  const sandbox = useSandbox();
 
   beforeEach(async () => {
-    sandbox = sinon.createSandbox();
     sandbox.stub(MonitorAgent, "listMonitors").resolves([]);
     await promiseNavigateAndLoad(
       win.gBrowser.selectedBrowser,
@@ -31,7 +30,6 @@ describe("Monitor panel create view", () => {
 
   afterEach(async () => {
     await closeMonitorPanel(win);
-    sandbox.restore();
   });
 
   it("opens from the Create new task row", async () => {
@@ -117,6 +115,27 @@ describe("Monitor panel create view", () => {
     );
   });
 
+  it("fills in the condition showCreateForm is given", async () => {
+    const shown = BrowserTestUtils.waitForEvent(
+      win.document.getElementById("mainPopupSet"),
+      "popupshown"
+    );
+
+    MonitorPanel.showCreateForm(win, { condition: "The price drops" });
+
+    const contents = (await shown).target.querySelector("agent-monitor-panel");
+    await TestUtils.waitForCondition(
+      () => contents.view === "create",
+      "Panel opens straight to the create view"
+    );
+    await contents.updateComplete;
+    const form = contents.shadowRoot.querySelector("agent-monitor-item");
+    await TestUtils.waitForCondition(
+      () => form.alertDescription === "The price drops",
+      "The create form suggests the condition"
+    );
+  });
+
   // The callout's primary button.
   it("opens from the OPEN_SMARTWINDOW_MONITOR_CREATE special message action", async () => {
     const showCreateForm = sandbox.stub(AIWindowUI, "showMonitorCreateForm");
@@ -139,7 +158,8 @@ describe("Monitor panel create view", () => {
       const form = await openCreateView(contents);
 
       // pageUrls is seeded a render before the chip is drawn, so wait for it.
-      await TestUtils.waitForCondition(
+      await waitForChange(
+        form.shadowRoot,
         () => pageChips(form).length === 1,
         "Waiting for the seeded page to render as a chip"
       );

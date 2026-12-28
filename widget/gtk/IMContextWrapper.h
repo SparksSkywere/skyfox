@@ -222,7 +222,7 @@ class IMContextWrapper final : public TextEventDispatcherListener {
   }
 
   already_AddRefed<nsIGtkIMETester> AttachEmulator(
-      nsIGtkIMContextEmulator& aEmulator);
+      nsIGtkIMContextEmulator& aEmulator, JSContext* aCx);
   void DetachEmulator(nsIGtkIMContextEmulator& aEmulator);
 
  protected:
@@ -686,6 +686,10 @@ class IMContextWrapper final : public TextEventDispatcherListener {
    *                          handling composition.  Otherwise, false.
    */
   bool IsValidContext(const GtkIMContextProxy& aContext) const;
+
+  uint8_t GetIBusSyncMode() const;
+  bool GetFcitxBoolEnv(const char* aEnv) const;
+  bool IsFcitxInSyncMode() const;
 
   const char* GetCompositionStateName() {
     switch (mCompositionState) {

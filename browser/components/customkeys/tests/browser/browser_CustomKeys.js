@@ -6,6 +6,9 @@
 const { CustomKeys } = ChromeUtils.importESModule(
   "moz-src:///browser/components/customkeys/CustomKeys.sys.mjs"
 );
+const { sinon } = ChromeUtils.importESModule(
+  "resource://testing-common/Sinon.sys.mjs"
+);
 
 /**
  * Test the behavior of assigning keys, resetting keys, etc. via the CustomKeys module. The UI is tested separately.
@@ -257,7 +260,10 @@ add_task(async function testShortcutsInToolbarFollowChanges() {
           .getElementById("tabs-newtab-button")
           .getAttribute("aria-label"),
       format: shortcut =>
-        gNavigatorBundle.getFormattedString("newTabButton.tooltip", [shortcut]),
+        DynamicShortcutTooltip.l10n.formatValueSync(
+          "dynamic-shortcut-tooltip-new-tab",
+          { shortcut }
+        ),
     },
   ];
   for (const { keyId, name, read, format = shortcut => shortcut } of cases) {
@@ -563,6 +569,102 @@ add_task(async function testDuplicateTab() {
   BrowserTestUtils.removeTab(newTab);
   info("Resetting all keys");
   CustomKeys.resetAll();
+});
+
+// Test that key_unloadTab (which has no default binding) can be assigned
+// and unloads the selected tab(s).
+add_task(async function testUnloadTab() {
+  is(
+    CustomKeys.getDefaultKey("key_unloadTab"),
+    null,
+    "key_unloadTab is not customized"
+  );
+  CustomKeys.changeKey("key_unloadTab", {
+    modifiers: consts.unusedModifiers,
+    key: consts.unusedKey,
+  });
+  const spy = sinon.spy(gBrowser, "runBeforeUnloadForTabs");
+  registerCleanupFunction(() => spy.restore());
+  try {
+    await BrowserTestUtils.withNewTab(
+      "https://example.com/",
+      async browser1 => {
+        const tab1 = gBrowser.getTabForBrowser(browser1);
+        ok(tab1.linkedPanel, "Tab1 is initially loaded");
+
+        const discarded1 = BrowserTestUtils.waitForEvent(
+          tab1,
+          "TabBrowserDiscarded"
+        );
+        EventUtils.synthesizeKey(
+          consts.unusedKey,
+          consts.unusedOptions,
+          window
+        );
+        await discarded1;
+        ok(!tab1.linkedPanel, "Tab1 is unloaded");
+
+        await BrowserTestUtils.withNewTab(
+          "https://example.com/",
+          async browser2 => {
+            const tab2 = gBrowser.getTabForBrowser(browser2);
+            await BrowserTestUtils.switchTab(gBrowser, tab1);
+            await TestUtils.waitForCondition(
+              () => tab1.linkedPanel,
+              "Tab1 is loaded again"
+            );
+            gBrowser.addToMultiSelectedTabs(tab1);
+            gBrowser.addToMultiSelectedTabs(tab2);
+            const discardedBoth = Promise.all([
+              BrowserTestUtils.waitForEvent(tab1, "TabBrowserDiscarded"),
+              BrowserTestUtils.waitForEvent(tab2, "TabBrowserDiscarded"),
+            ]);
+            EventUtils.synthesizeKey(
+              consts.unusedKey,
+              consts.unusedOptions,
+              window
+            );
+            await discardedBoth;
+            ok(
+              !tab1.linkedPanel && !tab2.linkedPanel,
+              "Both multiselected tabs are unloaded"
+            );
+          }
+        );
+      }
+    );
+
+    await BrowserTestUtils.withNewTab(
+      "https://example.com/",
+      async browser1 => {
+        const tab1 = gBrowser.getTabForBrowser(browser1);
+        await BrowserTestUtils.withNewTab("about:robots", async browser2 => {
+          const aboutTab = gBrowser.getTabForBrowser(browser2);
+          spy.resetHistory();
+          EventUtils.synthesizeKey(
+            consts.unusedKey,
+            consts.unusedOptions,
+            window
+          );
+          await TestUtils.waitForTick();
+          ok(
+            spy.notCalled,
+            "runBeforeUnloadForTabs is not called for non-remote tab"
+          );
+          is(
+            gBrowser.selectedTab,
+            aboutTab,
+            "Pressing unload shortcut on non-remote tab does not switch tabs"
+          );
+          ok(aboutTab.linkedPanel, "Non-remote tab remains loaded");
+        });
+        ok(tab1.linkedPanel, "Other remote tab remains loaded");
+      }
+    );
+  } finally {
+    spy.restore();
+    CustomKeys.resetAll();
+  }
 });
 
 add_task(async function testCopyTabURL() {
@@ -1021,4 +1123,68 @@ add_task(async function testContextMenuBackWithoutShortcut() {
       "The Back item has it again"
     );
   });
+});
+
+// Test that the shortcut tooltip already has the right text when it opens,
+// and doesn't briefly show the text from the previous button.
+add_task(async function testDynamicShortcutTooltipOpensWithText() {
+  const tooltip = document.getElementById("dynamic-shortcut-tooltip");
+  const reloadLabel = document
+    .getElementById("reload-button")
+    .getAttribute("label");
+  // Runs after the handler in main-popupset.js, before the tooltip opens.
+  let labelWhenShowing;
+  const onShowing = event => {
+    if (event.target == tooltip) {
+      labelWhenShowing = tooltip.getAttribute("label");
+    }
+  };
+  registerCleanupFunction(() => {
+    window.removeEventListener("popupshowing", onShowing);
+    window.windowUtils.disableNonTestMouseEvents(false);
+    CustomKeys.resetKey("key_reload");
+  });
+  const hover = async (id, expected, description) => {
+    const node = document.getElementById(id);
+    labelWhenShowing = undefined;
+    window.addEventListener("popupshowing", onShowing);
+    window.windowUtils.disableNonTestMouseEvents(true);
+    try {
+      const shown = BrowserTestUtils.waitForPopupEvent(tooltip, "shown");
+      EventUtils.synthesizeMouse(node, 1, 1, { type: "mouseover" });
+      EventUtils.synthesizeMouse(node, 2, 2, { type: "mousemove" });
+      EventUtils.synthesizeMouse(node, 3, 3, { type: "mousemove" });
+      EventUtils.synthesizeMouse(node, 4, 4, { type: "mousemove" });
+      await shown;
+      is(labelWhenShowing, expected, description);
+      const hidden = BrowserTestUtils.waitForPopupEvent(tooltip, "hidden");
+      EventUtils.synthesizeMouse(node, 0, 0, { type: "mouseout" });
+      EventUtils.synthesizeMouseAtCenter(document.documentElement, {
+        type: "mousemove",
+      });
+      tooltip.hidePopup();
+      await hidden;
+    } finally {
+      window.removeEventListener("popupshowing", onShowing);
+      window.windowUtils.disableNonTestMouseEvents(false);
+    }
+  };
+
+  await hover(
+    "reload-button",
+    DynamicShortcutTooltip.getText("reload-button"),
+    "The Reload button tooltip opens with its text"
+  );
+  await hover(
+    "tabs-newtab-button",
+    DynamicShortcutTooltip.getText("tabs-newtab-button"),
+    "The tooltip opens with the new tab button text after the Reload button"
+  );
+  CustomKeys.clearKey("key_reload");
+  await hover(
+    "reload-button",
+    reloadLabel,
+    "The Reload button tooltip opens with its label without a shortcut"
+  );
+  CustomKeys.resetKey("key_reload");
 });

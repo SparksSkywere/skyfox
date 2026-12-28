@@ -63,6 +63,7 @@
 const lazy = {};
 
 ChromeUtils.defineESModuleGetters(lazy, {
+  PlacesDBUtils: "resource://gre/modules/PlacesDBUtils.sys.mjs",
   PlacesSyncUtils: "resource://gre/modules/PlacesSyncUtils.sys.mjs",
   PlacesUtils: "resource://gre/modules/PlacesUtils.sys.mjs",
 });
@@ -233,13 +234,19 @@ export var Bookmarks = Object.freeze({
 
     switch (info.guid) {
       case lazy.PlacesUtils.bookmarks.toolbarGuid:
-        return lazy.PlacesUtils.getString("BookmarksToolbarFolderTitle");
+        return lazy.PlacesUtils.getString(
+          "places-bookmarks-toolbar-folder-title"
+        );
       case lazy.PlacesUtils.bookmarks.menuGuid:
-        return lazy.PlacesUtils.getString("BookmarksMenuFolderTitle");
+        return lazy.PlacesUtils.getString("places-bookmarks-menu-folder-title");
       case lazy.PlacesUtils.bookmarks.unfiledGuid:
-        return lazy.PlacesUtils.getString("OtherBookmarksFolderTitle");
+        return lazy.PlacesUtils.getString(
+          "places-other-bookmarks-folder-title"
+        );
       case lazy.PlacesUtils.bookmarks.mobileGuid:
-        return lazy.PlacesUtils.getString("MobileBookmarksFolderTitle");
+        return lazy.PlacesUtils.getString(
+          "places-mobile-bookmarks-folder-title"
+        );
       default:
         throw new Error(
           `Unsupported guid ${info.guid} passed to getLocalizedTitle!`
@@ -621,6 +628,7 @@ export var Bookmarks = Object.freeze({
         urlsThatMightNeedPlaces,
         lastAddedForParent
       );
+      lazy.PlacesDBUtils.scheduleOptimize(insertInfos.length);
 
       // Now update the indices of root items in the objects we return.
       // These may be wrong if someone else modified the table between
@@ -2886,8 +2894,9 @@ function removeBookmarks(items, options) {
             WHERE parent = :parentId
           )
           UPDATE moz_bookmarks
-            SET position = (SELECT seq FROM positions WHERE positions.id = moz_bookmarks.id)
-            WHERE id IN (SELECT id FROM positions WHERE seq <> pos)
+            SET position = seq
+            FROM positions
+            WHERE positions.id = moz_bookmarks.id AND seq <> pos
         `,
             { parentId }
           );

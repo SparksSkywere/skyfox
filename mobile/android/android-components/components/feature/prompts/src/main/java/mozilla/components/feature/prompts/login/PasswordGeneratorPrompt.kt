@@ -24,9 +24,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.withStyledAttributes
+import mozilla.components.compose.base.theme.AcornTheme
 import mozilla.components.feature.prompts.R
 import mozilla.components.feature.prompts.identitycredential.previews.DialogPreviewMaterialTheme
 import mozilla.components.support.ktx.android.content.getColorFromAttr
@@ -86,8 +86,8 @@ fun PasswordGeneratorPrompt(
             modifier
                 .clickable { onGeneratedPasswordPromptClick() }
                 .fillMaxWidth()
-                .height(48.dp)
-                .padding(horizontal = 16.dp),
+                .height(AcornTheme.layout.size.static600)
+                .padding(horizontal = AcornTheme.layout.space.static200),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Start,
     ) {
@@ -97,7 +97,7 @@ fun PasswordGeneratorPrompt(
             tint = colors.headerText,
         )
 
-        Spacer(Modifier.width(24.dp))
+        Spacer(Modifier.width(AcornTheme.layout.space.static300))
 
         Text(
             text = stringResource(id = R.string.mozac_feature_prompts_suggest_strong_password_2),

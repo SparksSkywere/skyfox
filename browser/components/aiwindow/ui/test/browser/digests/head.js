@@ -3,11 +3,17 @@
 
 "use strict";
 
-/* import-globals-from ../head.js */
+/* import-globals-from ../head-common.js */
 Services.scriptloader.loadSubScript(
-  new URL("../head.js", getRootDirectory(gTestPath)).href,
+  new URL("head-common.js", getRootDirectory(gTestPath)).href,
   this
 );
+
+add_setup(async function () {
+  await SpecialPowers.pushPrefEnv({
+    set: [["browser.smartwindow.memories.dailyDigest.enabled", true]],
+  });
+});
 
 /**
  * Deletes every stored digest, so each test starts without any.

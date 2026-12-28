@@ -86,6 +86,7 @@ class BindAnglePlanes final {
   EGLStreamKHR mStreams[3];
   RefPtr<IDXGIKeyedMutex> mMutexList[3];
   bool mSuccess;
+  bool mStreamsAcquired = false;
 
  public:
   BindAnglePlanes(const GLBlitHelper* const parent, const uint8_t numPlanes,
@@ -117,6 +118,7 @@ class BindAnglePlanes final {
     }
 
     if (mSuccess) {
+      mStreamsAcquired = true;
       for (uint8_t i = 0; i < mNumPlanes; i++) {
         NOTE_IF_FALSE(egl->fStreamConsumerAcquireKHR(mStreams[i]));
 
@@ -124,9 +126,11 @@ class BindAnglePlanes final {
         texD3DList[i]->QueryInterface(IID_IDXGIKeyedMutex,
                                       (void**)getter_AddRefs(mutex));
         if (mutex) {
+          // WAIT_TIMEOUT and WAIT_ABANDONED are not failure codes.
           const auto hr = mutex->AcquireSync(0, 100);
-          if (FAILED(hr)) {
+          if (hr != S_OK) {
             NS_WARNING("BindAnglePlanes failed to acquire KeyedMutex.");
+            mutex = nullptr;
             mSuccess = false;
           }
         }
@@ -139,12 +143,14 @@ class BindAnglePlanes final {
     const auto& gle = GLContextEGL::Cast(gl);
     const auto& egl = gle->mEgl;
 
-    if (mSuccess) {
+    if (mStreamsAcquired) {
       for (uint8_t i = 0; i < mNumPlanes; i++) {
         NOTE_IF_FALSE(egl->fStreamConsumerReleaseKHR(mStreams[i]));
-        if (mMutexList[i]) {
-          mMutexList[i]->ReleaseSync(0);
-        }
+      }
+    }
+    for (uint8_t i = 0; i < mNumPlanes; i++) {
+      if (mMutexList[i]) {
+        mMutexList[i]->ReleaseSync(0);
       }
     }
 
@@ -243,6 +249,20 @@ bool GLBlitHelper::BlitDescriptor(const layers::SurfaceDescriptorD3D10& desc,
     return false;
   }
 
+  // fetch information about the texture
+  D3D11_TEXTURE2D_DESC texDesc = {};
+  tex->GetDesc(&texDesc);
+
+  // validate that arrayIndex references an existing slice of the opened texture
+  {
+    if (arrayIndex >= texDesc.ArraySize) {
+      gfxCriticalError() << "GLBlitHelper::BlitDescriptor: arrayIndex "
+                         << arrayIndex << " out of range for ArraySize "
+                         << texDesc.ArraySize;
+      return false;
+    }
+  }
+
   auto* fencesHolderMap = layers::CompositeProcessFencesHolderMap::Get();
   MOZ_ASSERT(fencesHolderMap);
   if (fencesHolderMap && fencesHolderId.isSome()) {
@@ -263,8 +283,6 @@ bool GLBlitHelper::BlitDescriptor(const layers::SurfaceDescriptorD3D10& desc,
       return false;
     }
 
-    D3D11_TEXTURE2D_DESC texDesc = {0};
-    tex->GetDesc(&texDesc);
     gfx::IntSize texSize(texDesc.Width, texDesc.Height);
 
     const DrawBlitProg::BaseArgs baseArgs = {SubRectMat3(clipRect, texSize),
@@ -295,9 +313,6 @@ bool GLBlitHelper::BlitDescriptor(const layers::SurfaceDescriptorD3D10& desc,
     MOZ_GL_ASSERT(mGL, false);  // BindAnglePlanes failed.
     return false;
   }
-
-  D3D11_TEXTURE2D_DESC texDesc = {0};
-  tex->GetDesc(&texDesc);
 
   const gfx::IntSize ySize(texDesc.Width, texDesc.Height);
   const gfx::IntSize divisors(2, 2);

@@ -119,6 +119,7 @@ import org.mozilla.fenix.home.topsites.ui.AddShortcutBottomSheet
 import org.mozilla.fenix.home.topsites.ui.AddShortcutDialog
 import org.mozilla.fenix.home.topsites.ui.EditShortcutDialog
 import org.mozilla.fenix.home.ui.HomepageTestTag.HOMEPAGE
+import org.mozilla.fenix.messaging.MessageController
 import org.mozilla.fenix.theme.FirefoxTheme
 import org.mozilla.fenix.trackingprotection.TrackersBlockedCard
 import org.mozilla.fenix.utils.isLargeScreenSize
@@ -275,7 +276,8 @@ internal fun Homepage(
                                 TrackersBlockedCard(
                                     trackersBlockedCount = trackersBlockedCount,
                                     onPrivacyReportTapped = interactor::onPrivacyReportTapped,
-                                    modifier = Modifier.padding(top = 16.dp),
+                                    onRemove = interactor::onPrivacyReportRemoved,
+                                    modifier = Modifier.padding(top = FirefoxTheme.layout.space.static200),
                                 )
                             }
 
@@ -283,6 +285,7 @@ internal fun Homepage(
                                 SportsWidget(
                                     state = sportsWidgetState,
                                     modifier = Modifier.padding(top = FirefoxTheme.layout.space.static500),
+                                    onFullCalendarClicked = interactor::onSportsWidgetFullCalendarClicked,
                                     onRefresh = interactor::onSportsWidgetRefreshClicked,
                                     onMatchClicked = interactor::onSportsWidgetMatchClicked,
                                     onMatchesAndResults = interactor::onSportsWidgetMatchesAndResultsClicked,
@@ -290,6 +293,8 @@ internal fun Homepage(
                                     onShare = interactor::onSportsWidgetShareClicked,
                                     onRemove = interactor::onSportsWidgetRemoveClicked,
                                     onShown = interactor::onSportsWidgetShown,
+                                    onGetStartedClicked = interactor::onSportsWidgetGetStartedClicked,
+                                    onOnboardingCloseClicked = interactor::onSportsWidgetOnboardingCloseClicked,
                                 )
                             }
 
@@ -323,6 +328,7 @@ internal fun Homepage(
                                                         MaterialTheme.colorScheme.surfaceContainerHighest
                                                     },
                                                 buttonTextColor = WallpaperTheme.buttonTextColor,
+                                                isPerDeviceSyncCopyEnabled = isPerDeviceSyncCopyEnabled,
                                                 onRecentSyncedTabClick = interactor::onRecentSyncedTabClicked,
                                                 onSeeAllSyncedTabsButtonClick = interactor::onSyncedTabShowAllClicked,
                                                 onRemoveSyncedTab = interactor::onRemovedRecentSyncedTab,
@@ -492,23 +498,29 @@ private fun BannerCardSection(
     messageCardInteractor: MessageCardInteractor,
 ) {
     if (shouldShowPrivacyNoticeBanner) {
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static150))
 
         PrivacyNoticeBanner(
-            modifier = Modifier.padding(horizontal = 16.dp),
+            modifier = Modifier.padding(horizontal = FirefoxTheme.layout.space.static200),
             interactor = privacyNoticeBannerInteractor,
         )
     }
     nimbusMessage?.apply {
-        LaunchedEffect(message.id) { messageCardInteractor.onMessageDisplayed(message.id) }
+        LaunchedEffect(messageId) { messageCardInteractor.onMessageDisplayed(messageId) }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static150))
 
         MessageCard(
             messageCardState = cardState,
-            modifier = Modifier.padding(horizontal = 16.dp),
-            onClick = { messageCardInteractor.onMessageClicked(message) },
-            onCloseButtonClick = { messageCardInteractor.onMessageClosedClicked(message.id) },
+            modifier = Modifier.padding(horizontal = FirefoxTheme.layout.space.static200),
+            onClick = {
+                messageCardInteractor.onMessageClicked(
+                    messageId,
+                    MessageController.ActionName.PRIMARY_BUTTON,
+                    action,
+                )
+            },
+            onCloseButtonClick = { messageCardInteractor.onMessageClosedClicked(messageId) },
         )
     }
 }
@@ -535,12 +547,12 @@ private fun RecentTabsSection(
     interactor: RecentTabInteractor,
     recentTabs: List<RecentTab>,
 ) {
-    Spacer(modifier = Modifier.height(40.dp))
+    Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static500))
 
     Column(modifier = Modifier.padding(horizontal = horizontalMargin)) {
         HomeSectionHeader(headerText = stringResource(R.string.recent_tabs_header_2))
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(FirefoxTheme.layout.space.static200))
 
         RecentTabs(
             recentTabs = recentTabs,
@@ -565,7 +577,7 @@ private fun BookmarksSection(
         HomeBookmarks.shown.record(NoExtras())
     }
 
-    Spacer(modifier = Modifier.height(40.dp))
+    Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static500))
 
     HomeSectionHeader(
         headerText = stringResource(R.string.home_bookmarks_title),
@@ -574,7 +586,7 @@ private fun BookmarksSection(
         onButtonClick = interactor::onShowAllBookmarksClicked,
     )
 
-    Spacer(Modifier.height(16.dp))
+    Spacer(Modifier.height(FirefoxTheme.layout.space.static200))
 
     Bookmarks(
         bookmarks = bookmarks,
@@ -594,7 +606,7 @@ private fun RecentlyVisitedSection(
     recentVisits: List<RecentlyVisitedItem>,
     interactor: RecentVisitsInteractor,
 ) {
-    Spacer(modifier = Modifier.height(40.dp))
+    Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static500))
 
     Box(modifier = Modifier.padding(horizontal = horizontalMargin)) {
         HomeSectionHeader(
@@ -604,7 +616,7 @@ private fun RecentlyVisitedSection(
         )
     }
 
-    Spacer(Modifier.height(16.dp))
+    Spacer(Modifier.height(FirefoxTheme.layout.space.static200))
 
     RecentlyVisited(
         recentVisits = recentVisits,

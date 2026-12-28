@@ -225,6 +225,12 @@ static uint32_t sUniqueKeyEventId = 0;
 
 - (bool)beginOrEndGestureForEventPhase:(NSEvent*)aEvent;
 
+// Like maybeRollup:, for an event at aScreenPoint. aRollupPoint, if set, is
+// passed on to the rollup listener as where a press happened.
+- (BOOL)maybeRollupAt:(NSPoint)aScreenPoint
+              isWheel:(BOOL)aIsWheel
+          rollupPoint:(const NSPoint*)aRollupPoint;
+
 @end
 
 #pragma mark -
@@ -596,6 +602,22 @@ void nsCocoaWindow::DispatchDirectTouchInput(MultiTouchInput& aInput) {
   DispatchTouchInput(aInput);
 }
 
+static uint32_t sActiveDirectTouchCount = 0;
+static NSString* const kCancelDirectTouchesNotification =
+    @"MOZCancelDirectTouches";
+
+// static
+bool nsCocoaWindow::IsDirectTouchActive() {
+  return sActiveDirectTouchCount > 0;
+}
+
+// static
+void nsCocoaWindow::CancelDirectTouches() {
+  [NSNotificationCenter.defaultCenter
+      postNotificationName:kCancelDirectTouchesNotification
+                    object:nil];
+}
+
 nsresult nsCocoaWindow::SynthesizeNativeTouchPoint(
     uint32_t aPointerId, TouchPointerState aPointerState,
     mozilla::LayoutDeviceIntPoint aPoint, double aPointerPressure,
@@ -660,6 +682,29 @@ nsresult nsCocoaWindow::SynthesizeNativeTouchpadPan(
   return SynthesizeNativeMouseScrollEvent(
       aPoint, phase, -aDeltaX, -aDeltaY, 0,
       nsIWidget::NativeModifiers::NO_MODIFIERS, 0, aCallback);
+}
+
+nsresult nsCocoaWindow::SynthesizeNativeTouchpadPressureStage(
+    LayoutDeviceIntPoint aPoint, int32_t aStage,
+    nsISynthesizedEventCallback* aCallback) {
+  NS_OBJC_BEGIN_TRY_BLOCK_RETURN;
+
+  AutoSynthesizedEventCallbackNotifier notifier(aCallback);
+
+  NSPoint pt =
+      nsCocoaUtils::DevPixelsToCocoaPoints(aPoint, BackingScaleFactor());
+  NSPoint screenPoint = NSMakePoint(pt.x, nsCocoaUtils::FlippedScreenY(pt.y));
+  NSPoint windowPoint =
+      nsCocoaUtils::ConvertPointFromScreen([mChildView window], screenPoint);
+
+  [mChildView handlePressureStage:aStage
+                    atWindowPoint:windowPoint
+                        timestamp:[[NSProcessInfo processInfo] systemUptime]
+              ignoreSystemSetting:YES];
+
+  return NS_OK;
+
+  NS_OBJC_END_TRY_BLOCK_RETURN(NS_ERROR_FAILURE);
 }
 
 bool nsCocoaWindow::IsServedByHiddenWindowMenuBar() {
@@ -1695,7 +1740,16 @@ void nsCocoaWindow::LookUpDictionary(
     }
   }
 
-  [mChildView showDefinitionForAttributedString:attrStr atPoint:pt];
+  [mChildView willShowDictionaryPopup];
+
+  if (StaticPrefs::widget_macos_test_skip_dictionary_popup()) {
+    if (nsCOMPtr<nsIObserverService> obs = services::GetObserverService()) {
+      obs->NotifyObservers(nullptr, "test-dictionary-popup-skipped",
+                           PromiseFlatString(aText).get());
+    }
+  } else {
+    [mChildView showDefinitionForAttributedString:attrStr atPoint:pt];
+  }
 
   NS_OBJC_END_TRY_IGNORE_BLOCK;
 }
@@ -1782,6 +1836,10 @@ class WidgetsReleaserRunnable final : public mozilla::Runnable {
 
 @end
 
+// The direct touch gesture recognizer whose touch started a touch drag, while
+// that touch is down.
+NSGestureRecognizer* gLastDragGesture = nil;  // [weak]
+
 // Forwards direct touches (a touch display, or an iPad through Sidecar) to
 // Gecko's touch pipeline. Windows without APZ get emulated mouse events for
 // their first touch instead.
@@ -1791,7 +1849,58 @@ class WidgetsReleaserRunnable final : public mozilla::Runnable {
   int32_t mNextTouchId;
   id mMouseEmulationTouch;
   NSPoint mLastLocation;
+  // Touches that closed a popup which asked for them to be dropped, and
+  // touches that began while one of those was still down.
+  NSMutableSet* mDroppedTouches;
 }
+@end
+
+// Runs the titlebar double-click action for a double tap outside of the
+// window's non-draggable region, like mouseUp: does for a double click.
+@interface MOZTitlebarDoubleTapRecognizer : NSClickGestureRecognizer
+@end
+
+@implementation MOZTitlebarDoubleTapRecognizer
+
+- (instancetype)init {
+  self = [super initWithTarget:nil action:nil];
+  if (self) {
+    self.target = self;
+    self.action = @selector(handleDoubleTap:);
+    self.numberOfClicksRequired = 2;
+    self.allowedTouchTypes = NSTouchTypeMaskDirect;
+    // Only recognize touches. mouseUp: handles double clicks.
+    self.buttonMask = 0;
+  }
+  return self;
+}
+
+// MOZDirectTouchGestureRecognizer handles the same touches, so neither may
+// stop the other.
+- (BOOL)canBePreventedByGestureRecognizer:(NSGestureRecognizer*)aOther {
+  return NO;
+}
+
+- (BOOL)canPreventGestureRecognizer:(NSGestureRecognizer*)aOther {
+  return NO;
+}
+
+- (void)handleDoubleTap:(id)aSender {
+  if (self.state != NSGestureRecognizerStateEnded) {
+    return;
+  }
+  ChildView* view = (ChildView*)self.view;
+  RefPtr<nsCocoaWindow> widget = static_cast<nsCocoaWindow*>([view widget]);
+  if (!widget) {
+    return;
+  }
+  LayoutDeviceIntPoint point =
+      [view convertWindowCoordinates:[self locationInView:nil]];
+  if (!widget->GetNonDraggableRegion().Contains(point.x, point.y)) {
+    nsCocoaUtils::PerformTitlebarDoubleClickAction(view.window);
+  }
+}
+
 @end
 
 @implementation MOZDirectTouchGestureRecognizer
@@ -1801,20 +1910,48 @@ class WidgetsReleaserRunnable final : public mozilla::Runnable {
   if (self) {
     self.allowedTouchTypes = NSTouchTypeMaskDirect;
     mTouchIds = [[NSMutableDictionary alloc] init];
+    mDroppedTouches = [[NSMutableSet alloc] init];
+    [NSNotificationCenter.defaultCenter
+        addObserver:self
+           selector:@selector(cancelTouches:)
+               name:kCancelDirectTouchesNotification
+             object:nil];
   }
   return self;
 }
 
 - (void)dealloc {
+  [NSNotificationCenter.defaultCenter removeObserver:self];
+  sActiveDirectTouchCount -= mTouchIds.count;
+  if (gLastDragGesture == self) {
+    gLastDragGesture = nil;
+  }
   [mTouchIds release];
+  [mDroppedTouches release];
   [mMouseEmulationTouch release];
   [super dealloc];
 }
 
 - (void)reset {
   [super reset];
+  if (gLastDragGesture == self) {
+    gLastDragGesture = nil;
+  }
+  // AppKit cancels the gesture when a native drag starts from it, and APZ
+  // needs to know that the touches that are still down are gone.
+  RefPtr<nsCocoaWindow> widget =
+      static_cast<nsCocoaWindow*>([(ChildView*)self.view widget]);
+  if (widget && widget->AsyncPanZoomEnabled() &&
+      !mTouchState.mTouches.IsEmpty()) {
+    MultiTouchInput input(mTouchState);
+    input.mType = MultiTouchInput::MULTITOUCH_CANCEL;
+    input.mTimeStamp = TimeStamp::Now();
+    widget->DispatchDirectTouchInput(input);
+  }
   mTouchState.mTouches.Clear();
+  sActiveDirectTouchCount -= mTouchIds.count;
   [mTouchIds removeAllObjects];
+  [mDroppedTouches removeAllObjects];
   [mMouseEmulationTouch release];
   mMouseEmulationTouch = nil;
 }
@@ -1824,6 +1961,43 @@ class WidgetsReleaserRunnable final : public mozilla::Runnable {
     return NSZeroPoint;
   }
   return [self.view convertPoint:mLastLocation toView:aView];
+}
+
+- (void)cancelTouches:(NSNotification*)aNotification {
+  if (!mTouchIds.count) {
+    return;
+  }
+  RefPtr<nsCocoaWindow> widget =
+      static_cast<nsCocoaWindow*>([(ChildView*)self.view widget]);
+  if (widget && widget->AsyncPanZoomEnabled() &&
+      !mTouchState.mTouches.IsEmpty()) {
+    MultiTouchInput input(mTouchState);
+    input.mType = MultiTouchInput::MULTITOUCH_CANCEL;
+    input.mTimeStamp = TimeStamp::Now();
+    widget->DispatchDirectTouchInput(input);
+  } else if (widget && mMouseEmulationTouch) {
+    ChildView* view = (ChildView*)self.view;
+    NSEvent* mouseUp =
+        [NSEvent mouseEventWithType:NSEventTypeLeftMouseUp
+                           location:[view convertPoint:mLastLocation toView:nil]
+                      modifierFlags:0
+                          timestamp:NSProcessInfo.processInfo.systemUptime
+                       windowNumber:view.window.windowNumber
+                            context:nil
+                        eventNumber:0
+                         clickCount:1
+                           pressure:0.0];
+    [view mouseUp:mouseUp];
+    [mMouseEmulationTouch release];
+    mMouseEmulationTouch = nil;
+  }
+  mTouchState.mTouches.Clear();
+  sActiveDirectTouchCount -= mTouchIds.count;
+  [mTouchIds removeAllObjects];
+  [mDroppedTouches removeAllObjects];
+  self.state = self.state == NSGestureRecognizerStatePossible
+                   ? NSGestureRecognizerStateFailed
+                   : NSGestureRecognizerStateCancelled;
 }
 
 - (void)mouseDown:(NSEvent*)aEvent {
@@ -1856,6 +2030,37 @@ class WidgetsReleaserRunnable final : public mozilla::Runnable {
 
 - (void)touchesCancelledWithEvent:(NSEvent*)aEvent {
   [self handleTouches:aEvent phase:NSTouchPhaseCancelled];
+}
+
+// Closes open popups when a touch begins outside of them, like mouseDown: does
+// for the emulated mouse press when the widget doesn't use APZ. Returns whether
+// the touch should no longer be processed.
+- (BOOL)maybeRollupForTouch:(NSTouch*)aTouch inView:(ChildView*)aView {
+  RefPtr<nsCocoaWindow> widget = static_cast<nsCocoaWindow*>([aView widget]);
+  if (!widget || !widget->AsyncPanZoomEnabled()) {
+    return NO;
+  }
+  NSPoint windowPoint = [aView convertPoint:[aTouch locationInView:aView]
+                                     toView:nil];
+  NSPoint screenPoint = [aView.window convertPointToScreen:windowPoint];
+  return [aView maybeRollupAt:screenPoint isWheel:NO rollupPoint:&screenPoint];
+}
+
+// APZ sets :hover on the touched element in the document that handles the
+// touch, and nothing else clears it. Without this, an element of another
+// document, such as the browser UI when the page is touched, or the anchor of a
+// popup that the touch rolls up, would keep :hover.
+- (void)clearHoverForTouch:(NSTouch*)aTouch inView:(ChildView*)aView {
+  RefPtr<nsCocoaWindow> widget = static_cast<nsCocoaWindow*>([aView widget]);
+  if (!widget || !widget->AsyncPanZoomEnabled()) {
+    return;
+  }
+  WidgetMouseEvent exitEvent(true, eMouseExitFromWidget, widget,
+                             WidgetMouseEvent::eReal);
+  exitEvent.mRefPoint =
+      widget->CocoaPointsToDevPixels([aTouch locationInView:aView]);
+  exitEvent.mExitFrom = Some(WidgetMouseEvent::ePlatformTopLevel);
+  widget->DispatchEvent(&exitEvent);
 }
 
 - (void)emulateMouseForTouch:(NSTouch*)aTouch
@@ -1925,8 +2130,20 @@ class WidgetsReleaserRunnable final : public mozilla::Runnable {
       ("Direct touch event type %d phase %lu with %lu touches%s",
        int(aEvent.type), (unsigned long)aPhase, (unsigned long)touches.count,
        usedAllTouches ? " from allTouches" : ""));
+  NSUInteger directTouchCount =
+      [aEvent.allTouches objectsPassingTest:^BOOL(NSTouch* aTouch,
+                                                  BOOL* aStop) {
+        return aTouch.type == NSTouchTypeDirect &&
+               (aTouch.phase & NSTouchPhaseTouching) != 0;
+      }].count;
   for (NSTouch* touch in touches) {
     if (touch.type != NSTouchTypeDirect) {
+      continue;
+    }
+    if ([mDroppedTouches containsObject:touch.identity]) {
+      if (pointerState != TOUCH_CONTACT) {
+        [mDroppedTouches removeObject:touch.identity];
+      }
       continue;
     }
     NSNumber* touchId = mTouchIds[touch.identity];
@@ -1934,33 +2151,61 @@ class WidgetsReleaserRunnable final : public mozilla::Runnable {
       if (aPhase != NSTouchPhaseBegan) {
         continue;
       }
+      if (!mTouchIds.count && !mDroppedTouches.count) {
+        [self clearHoverForTouch:touch inView:view];
+        if (![view widget]) {
+          break;
+        }
+      }
+      if (mDroppedTouches.count || [self maybeRollupForTouch:touch
+                                                      inView:view]) {
+        [mDroppedTouches addObject:touch.identity];
+        continue;
+      }
       touchId = @(mNextTouchId++);
       mTouchIds[touch.identity] = touchId;
+      sActiveDirectTouchCount++;
     }
     mLastLocation = [touch locationInView:view];
 
     RefPtr<nsCocoaWindow> widget = static_cast<nsCocoaWindow*>([view widget]);
     if (widget && widget->AsyncPanZoomEnabled()) {
+      LayoutDeviceIntPoint point =
+          widget->CocoaPointsToDevPixels(mLastLocation);
       MultiTouchInput input = UpdateSynthesizedTouchState(
           &mTouchState, nsCocoaUtils::GetEventTimeStamp(aEvent.timestamp),
-          touchId.unsignedIntValue, pointerState,
-          widget->CocoaPointsToDevPixels(mLastLocation), 0, 0);
+          touchId.unsignedIntValue, pointerState, point, 0, 0);
       input.modifiers = nsCocoaUtils::ModifiersForEvent(aEvent);
       MOZ_LOG(sCocoaLog, LogLevel::Debug,
               ("Direct touch %u type %d at (%d, %d)", touchId.unsignedIntValue,
                int(input.mType), input.mTouches[0].mScreenPoint.x.value,
                input.mTouches[0].mScreenPoint.y.value));
       widget->DispatchDirectTouchInput(input);
+      if (@available(macOS 27.0, *)) {
+        // nsDragService can only start a native drag from a gesture on
+        // macOS 27 and later.
+        if (aPhase == NSTouchPhaseBegan && directTouchCount == 1 &&
+            widget->TouchDownStartsDragAt(point)) {
+          WidgetMouseEvent dragEvent(true, eMouseTouchDrag, widget,
+                                     WidgetMouseEvent::eReal);
+          dragEvent.mRefPoint = point;
+          dragEvent.mInputSource = MouseEvent_Binding::MOZ_SOURCE_TOUCH;
+          dragEvent.mModifiers = input.modifiers;
+          gLastDragGesture = self;
+          widget->DispatchInputEvent(&dragEvent);
+        }
+      }
     } else if (widget) {
       [self emulateMouseForTouch:touch phase:aPhase event:aEvent inView:view];
     }
 
     if (pointerState != TOUCH_CONTACT) {
       [mTouchIds removeObjectForKey:touch.identity];
+      sActiveDirectTouchCount--;
     }
   }
 
-  if (mTouchIds.count == 0) {
+  if (mTouchIds.count == 0 && mDroppedTouches.count == 0) {
     self.state = aPhase == NSTouchPhaseCancelled
                      ? NSGestureRecognizerStateCancelled
                      : NSGestureRecognizerStateEnded;
@@ -2080,6 +2325,8 @@ NSEvent* gLastDragMouseDownEvent = nil;  // [strong]
   [mPixelHostingView.layer addSublayer:mRootCALayer];
 
   mLastPressureStage = 0;
+  mForceClickLookupRequested = NO;
+  mForceClickConsumedClick = NO;
 
   // register for things we'll take from other applications
   [ChildView registerViewForDraggedTypes:self];
@@ -2088,6 +2335,13 @@ NSEvent* gLastDragMouseDownEvent = nil;  // [strong]
       [[MOZDirectTouchGestureRecognizer alloc] init];
   [self addGestureRecognizer:recognizer];
   [recognizer release];
+
+  if (@available(macOS 27.0, *)) {
+    MOZTitlebarDoubleTapRecognizer* doubleTapRecognizer =
+        [[MOZTitlebarDoubleTapRecognizer alloc] init];
+    [self addGestureRecognizer:doubleTapRecognizer];
+    [doubleTapRecognizer release];
+  }
 
   return self;
 
@@ -2318,6 +2572,20 @@ NSEvent* gLastDragMouseDownEvent = nil;  // [strong]
 // Returns true if the event should no longer be processed, false otherwise.
 // This does not return whether or not anything was rolled up.
 - (BOOL)maybeRollup:(NSEvent*)theEvent {
+  BOOL isWheelTypeEvent = [theEvent type] == NSEventTypeScrollWheel ||
+                          [theEvent type] == NSEventTypeMagnify ||
+                          [theEvent type] == NSEventTypeSmartMagnify;
+  NSPoint mouseLocation = [NSEvent mouseLocation];
+  return [self
+      maybeRollupAt:nsCocoaUtils::ScreenLocationForEvent(theEvent)
+            isWheel:isWheelTypeEvent
+        rollupPoint:[theEvent type] == NSEventTypeLeftMouseDown ? &mouseLocation
+                                                                : nullptr];
+}
+
+- (BOOL)maybeRollupAt:(NSPoint)aScreenPoint
+              isWheel:(BOOL)aIsWheel
+          rollupPoint:(const NSPoint*)aRollupPoint {
   NS_OBJC_BEGIN_TRY_BLOCK_RETURN;
 
   BOOL consumeEvent = NO;
@@ -2325,11 +2593,7 @@ NSEvent* gLastDragMouseDownEvent = nil;  // [strong]
   nsIRollupListener* rollupListener = nsIWidget::GetActiveRollupListener();
   NS_ENSURE_TRUE(rollupListener, false);
 
-  BOOL isWheelTypeEvent = [theEvent type] == NSEventTypeScrollWheel ||
-                          [theEvent type] == NSEventTypeMagnify ||
-                          [theEvent type] == NSEventTypeSmartMagnify;
-
-  if (!isWheelTypeEvent && rollupListener->RollupNativeMenu()) {
+  if (!aIsWheel && rollupListener->RollupNativeMenu()) {
     // A native menu was rolled up.
     // Don't consume this event; if the menu wanted to consume this event it
     // would already have done so and we wouldn't even get here. For example, we
@@ -2346,12 +2610,12 @@ NSEvent* gLastDragMouseDownEvent = nil;  // [strong]
 
   NSWindow* currentPopup =
       static_cast<NSWindow*>(rollupWidget->GetNativeData(NS_NATIVE_WINDOW));
-  if (nsCocoaUtils::IsEventOverWindow(theEvent, currentPopup)) {
+  if (NSPointInRect(aScreenPoint, currentPopup.frame)) {
     return consumeEvent;
   }
 
   // Check to see if scroll/zoom events should roll up the popup
-  if (isWheelTypeEvent) {
+  if (aIsWheel) {
     // consume scroll events that aren't over the popup unless the popup is an
     // arrow panel.
     consumeEvent = rollupListener->ShouldConsumeOnMouseWheelEvent();
@@ -2369,7 +2633,7 @@ NSEvent* gLastDragMouseDownEvent = nil;  // [strong]
   for (uint32_t i = 0; i < widgetChain.Length(); i++) {
     nsIWidget* widget = widgetChain[i];
     NSWindow* currWindow = (NSWindow*)widget->GetNativeData(NS_NATIVE_WINDOW);
-    if (nsCocoaUtils::IsEventOverWindow(theEvent, currWindow)) {
+    if (NSPointInRect(aScreenPoint, currWindow.frame)) {
       // don't roll up if the mouse event occurred within a menu of the
       // same type. If the mouse event occurred in a menu higher than
       // that, roll up, but pass the number of popups to Rollup so
@@ -2384,8 +2648,8 @@ NSEvent* gLastDragMouseDownEvent = nil;  // [strong]
 
   LayoutDeviceIntPoint devPoint;
   nsIRollupListener::RollupOptions rollupOptions{popupsToRollup};
-  if ([theEvent type] == NSEventTypeLeftMouseDown) {
-    NSPoint point = [NSEvent mouseLocation];
+  if (aRollupPoint) {
+    NSPoint point = *aRollupPoint;
     FlipCocoaScreenCoordinate(point);
     devPoint = mGeckoChild->CocoaPointsToDevPixels(point);
     rollupOptions.mPoint = &devPoint;
@@ -2703,6 +2967,9 @@ NSEvent* gLastDragMouseDownEvent = nil;  // [strong]
     mLastMouseDownEvent = [theEvent retain];
   }
 
+  mForceClickLookupRequested = NO;
+  mForceClickConsumedClick = NO;
+
   [gLastDragMouseDownEvent release];
   gLastDragMouseDownEvent = [theEvent retain];
   gLastDragView = self;
@@ -2772,6 +3039,10 @@ NSEvent* gLastDragMouseDownEvent = nil;  // [strong]
 
   gLastDragView = nil;
 
+  BOOL forceClickConsumedClick = mForceClickConsumedClick;
+  mForceClickLookupRequested = NO;
+  mForceClickConsumedClick = NO;
+
   if (!mGeckoChild || mBlockedLastMouseDown || mPerformedDrag) {
     // There is case that mouseUp event will be fired right after DnD on macOS.
     // As mPerformedDrag will be YES at end of DnD processing, ignore this
@@ -2794,6 +3065,11 @@ NSEvent* gLastDragMouseDownEvent = nil;  // [strong]
     geckoEvent.mButton = MouseButton::eSecondary;
   } else {
     geckoEvent.mButton = MouseButton::ePrimary;
+  }
+
+  // Like Safari, don't activate what was force clicked to show the dictionary.
+  if (forceClickConsumedClick) {
+    geckoEvent.mClickEventPrevented = true;
   }
 
   // Remember the event's position before calling DispatchInputEvent, because
@@ -3587,6 +3863,12 @@ static gfx::IntPoint GetIntegerDeltaForEvent(NSEvent* aEvent) {
 }
 
 - (void)quickLookWithEvent:(NSEvent*)event {
+  [self lookUpDictionaryAtWindowPoint:[event locationInWindow]
+                            timestamp:[event timestamp]];
+}
+
+- (void)lookUpDictionaryAtWindowPoint:(NSPoint)aWindowPoint
+                            timestamp:(NSTimeInterval)aTimestamp {
   if (!mGeckoChild) {
     return;
   }
@@ -3596,8 +3878,8 @@ static gfx::IntPoint GetIntegerDeltaForEvent(NSEvent* aEvent) {
     WidgetContentCommandEvent contentCommandEvent(
         true, eContentCommandLookUpDictionary, mGeckoChild);
     contentCommandEvent.mTimeStamp =
-        nsCocoaUtils::GetEventTimeStamp([event timestamp]);
-    NSPoint point = [self convertPoint:[event locationInWindow] fromView:nil];
+        nsCocoaUtils::GetEventTimeStamp(aTimestamp);
+    NSPoint point = [self convertPoint:aWindowPoint fromView:nil];
     contentCommandEvent.mRefPoint = mGeckoChild->CocoaPointsToDevPixels(point);
     dispatcher->DispatchContentCommandEvent(contentCommandEvent);
   }
@@ -4882,18 +5164,38 @@ static NSURL* GetPasteLocation(NSPasteboard* aPasteboard, bool aUseFallback) {
 - (void)pressureChangeWithEvent:(NSEvent*)event {
   NS_OBJC_BEGIN_TRY_IGNORE_BLOCK
 
-  NSInteger stage = [event stage];
-  if (mLastPressureStage == 1 && stage == 2) {
-    NSUserDefaults* userDefaults = [NSUserDefaults standardUserDefaults];
-    if ([userDefaults integerForKey:@"com.apple.trackpad.forceClick"] == 1) {
-      // This is no public API to get configuration for current force click.
-      // This is filed as radar 29294285.
-      [self quickLookWithEvent:event];
-    }
-  }
-  mLastPressureStage = stage;
+  [self handlePressureStage:[event stage]
+              atWindowPoint:[event locationInWindow]
+                  timestamp:[event timestamp]
+        ignoreSystemSetting:NO];
 
   NS_OBJC_END_TRY_IGNORE_BLOCK
+}
+
+- (void)handlePressureStage:(NSInteger)aStage
+              atWindowPoint:(NSPoint)aWindowPoint
+                  timestamp:(NSTimeInterval)aTimestamp
+        ignoreSystemSetting:(BOOL)aIgnoreSystemSetting {
+  if (mLastPressureStage == 1 && aStage == 2) {
+    NSUserDefaults* userDefaults = [NSUserDefaults standardUserDefaults];
+    if (aIgnoreSystemSetting ||
+        [userDefaults integerForKey:@"com.apple.trackpad.forceClick"] == 1) {
+      // This is no public API to get configuration for current force click.
+      // This is filed as radar 29294285.
+      mForceClickLookupRequested = YES;
+      [self lookUpDictionaryAtWindowPoint:aWindowPoint timestamp:aTimestamp];
+    }
+  }
+  mLastPressureStage = aStage;
+}
+
+- (void)willShowDictionaryPopup {
+  // The lookup result for remote content arrives asynchronously, so it may come
+  // after the mouse-up, in which case the click has already been dispatched.
+  if (mForceClickLookupRequested &&
+      StaticPrefs::widget_macos_force_click_lookup_prevents_click()) {
+    mForceClickConsumedClick = YES;
+  }
 }
 
 nsresult nsCocoaWindow::GetSelectionAsPlaintext(nsAString& aResult) {
@@ -5997,6 +6299,11 @@ void nsCocoaWindow::Show(bool aState) {
       // NSException.  These errors shouldn't be fatal.  So we need to wrap
       // calls to ...orderFront: in TRY blocks.  See bmo bug 470864.
       NS_OBJC_BEGIN_TRY_IGNORE_BLOCK;
+      if (static_cast<nsCocoaWindow*>(GetTopLevelWidget())
+              ->FloatsOverFullscreenApplications() &&
+          !ShouldShowAsNSPopover()) {
+        mWindow.styleMask |= NSWindowStyleMaskNonactivatingPanel;
+      }
       mWindow.contentView.needsDisplay = YES;
       if (!nativeParentWindow || mPopupLevel != PopupLevel::Parent) {
         [mWindow orderFront:nil];
@@ -6158,14 +6465,19 @@ bool nsCocoaWindow::ShouldUseOffMainThreadCompositing() {
     return true;
   }
 
-  // Don't use OMTC for popup windows, because we do not want context menus to
-  // pay the overhead of starting up a compositor. With the OpenGL compositor,
+  // Don't use OMTC for tooltips, or for any popup window on Macs without a
+  // touchscreen, because we do not want context menus to pay the overhead of
+  // starting up a compositor. With the OpenGL compositor,
   // new windows are expensive because of shader re-compilation, and with
   // WebRender, new windows are expensive because they create their own threads
   // and texture caches.
   // Using OMTC with BasicCompositor for context menus would probably be fine
   // but isn't a well-tested configuration.
-  if (mWindowType == WindowType::Popup) {
+  // On Macs with a touchscreen, menus and panels need a compositor for APZ,
+  // which scrolls them by touch.
+  if (mWindowType == WindowType::Popup &&
+      (mPopupType == PopupType::Tooltip ||
+       !LookAndFeel::GetInt(LookAndFeel::IntID::TouchDeviceSupportPresent))) {
     // Use main-thread BasicLayerManager for drawing menus.
     return false;
   }
@@ -8722,8 +9034,8 @@ static NSMutableSet* gSwizzledFrameViewClasses = nil;
 // gates that on the bit and on FullScreenAuxiliary, never on the class
 // (bug 1688932). Keep the bit and let AppKit validate the rest of the mask.
 // Only the player and windows that opted in with
-// SetFloatsOverFullscreenApplications() ever ask for it, so this is safe for
-// every BaseWindow.
+// SetFloatsOverFullscreenApplications(), and their popups, ever ask for it, so
+// this is safe for every BaseWindow.
 + (NSUInteger)_validateStyleMask:(NSUInteger)aStyleMask {
   if (![NSWindow respondsToSelector:@selector(_validateStyleMask:)]) {
     // A future macOS without this method: AppKit strips the bit again and the

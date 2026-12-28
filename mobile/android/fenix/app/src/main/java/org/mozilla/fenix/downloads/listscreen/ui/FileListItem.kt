@@ -269,13 +269,14 @@ private fun AfterListItemAction(
         }
     }
 
-    Spacer(modifier = Modifier.width(24.dp))
+    Spacer(modifier = Modifier.width(FirefoxTheme.layout.space.static300))
 
     IconButton(
         onClick = { menuExpanded = true },
         contentDescription = stringResource(id = R.string.content_description_menu),
         modifier =
-            Modifier.size(24.dp).testTag("${DownloadsListTestTag.DOWNLOADS_LIST_ITEM_MENU}.${fileItem.fileName}"),
+            Modifier.size(FirefoxTheme.layout.size.static300)
+                .testTag("${DownloadsListTestTag.DOWNLOADS_LIST_ITEM_MENU}.${fileItem.fileName}"),
     ) {
         Icon(
             painter = painterResource(id = iconsR.drawable.mozac_ic_more_vertical_round_24),

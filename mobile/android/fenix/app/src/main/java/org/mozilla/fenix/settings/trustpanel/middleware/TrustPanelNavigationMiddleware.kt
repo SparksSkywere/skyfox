@@ -70,7 +70,7 @@ class TrustPanelNavigationMiddleware(
                     viewCertificate(store.state.websiteInfoState.certificate?.encoded, store.state.sessionState)
                 }
 
-                is TrustPanelAction.Navigate.QWAC -> {
+                is TrustPanelAction.Navigate.Qwac -> {
                     viewCertificate(store.state.websiteInfoState.qwac?.encoded, store.state.sessionState)
                 }
 
@@ -79,6 +79,14 @@ class TrustPanelNavigationMiddleware(
                         R.id.trustPanelFragment,
                         TrustPanelFragmentDirections.actionTrustPanelFragmentToIpProtectionFragment(
                             entrypoint = FenixFxAEntryPoint.IPProtectionTrustPanel
+                        ),
+                    )
+
+                is TrustPanelAction.Navigate.ClearCookiesAndSiteData ->
+                    navController.nav(
+                        R.id.trustPanelFragment,
+                        TrustPanelFragmentDirections.actionGlobalDeleteBrowsingDataFragment(
+                            cookiesAndSiteDataOnly = true
                         ),
                     )
 

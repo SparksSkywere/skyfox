@@ -4,6 +4,7 @@
 
 package org.mozilla.fenix.ext
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
 import io.mockk.every
@@ -11,8 +12,9 @@ import io.mockk.mockk
 import io.mockk.spyk
 import junit.framework.TestCase.assertEquals
 import mozilla.components.service.nimbus.messaging.Message
-import mozilla.components.service.nimbus.messaging.MessageData
-import mozilla.components.service.nimbus.messaging.StyleData
+import mozilla.components.service.nimbus.messaging.MessageContentType
+import mozilla.components.service.nimbus.messaging.MicrosurveyAnswer
+import mozilla.components.service.nimbus.messaging.MicrosurveyConfig
 import mozilla.components.support.test.robolectric.testContext
 import org.junit.Before
 import org.junit.Test
@@ -37,14 +39,19 @@ class BaseBrowserFragmentTest {
     private val microsurveyMessage =
         Message(
             id = "microsurvey-id",
-            data = MessageData(surface = FenixMessageSurfaceId.MICROSURVEY),
-            action = "action-1",
-            style = StyleData(),
-            triggerIfAll = listOf(),
+            data =
+                mockk(relaxed = true) {
+                    every { surface } returns FenixMessageSurfaceId.MICROSURVEY
+                    every { content } returns MessageContentType.MICROSURVEY
+                    every { title } returns "Title"
+                    every { microsurveyConfig } returns MicrosurveyConfig(answers = listOf(MicrosurveyAnswer()))
+                },
             metadata = Message.Metadata(id = "microsurvey-id"),
         )
 
     @Before
+    // Stubs the call that pixelSizeFor makes; extensions can't be stubbed.
+    @SuppressLint("Resources.GetDimensionPixelSizeInsteadOfPixelSizeFor")
     fun setup() {
         mockContext =
             mockk(relaxed = true) {
@@ -162,10 +169,24 @@ class BaseBrowserFragmentTest {
         every { settings.toolbarPosition } returns ToolbarPosition.BOTTOM
         every { settings.isTabStripEnabled } returns false
         every { settings.tabGroupsStripEnabled } returns true
+        every { fragment.isTabGroupsStripVisible } returns true
 
         val bottomToolbarHeight = fragment.getBottomToolbarHeight()
 
         assertEquals(112, bottomToolbarHeight)
+    }
+
+    @Test
+    fun `GIVEN the tab groups strip is enabled but hidden WHEN getBottomToolbarHeight THEN returns the toolbar height`() {
+        every { mockContext.resources } returns testContext.resources
+        every { settings.toolbarPosition } returns ToolbarPosition.BOTTOM
+        every { settings.isTabStripEnabled } returns false
+        every { settings.tabGroupsStripEnabled } returns true
+        every { fragment.isTabGroupsStripVisible } returns false
+
+        val bottomToolbarHeight = fragment.getBottomToolbarHeight()
+
+        assertEquals(64, bottomToolbarHeight)
     }
 
     @Test

@@ -42,9 +42,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import mozilla.components.compose.base.theme.AcornTheme
 import mozilla.components.compose.base.theme.layout.AcornWindowSize.Companion.isLargeWindow
-import mozilla.components.compose.cfr.CFRPopup
-import mozilla.components.compose.cfr.CFRPopupBackground
 import mozilla.components.compose.cfr.CFRPopupContent
+import mozilla.components.compose.cfr.CfrPopup
+import mozilla.components.compose.cfr.CfrPopupBackground
 import mozilla.components.feature.prompts.R
 import mozilla.components.support.utils.ext.isLandscape
 import mozilla.components.ui.icons.R as iconsR
@@ -87,7 +87,7 @@ fun EmailMaskPromptBar(
                     exit = slideOutVertically(targetOffsetY = { it }),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
+                        modifier = Modifier.padding(horizontal = AcornTheme.layout.space.static150),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Cfr(
@@ -101,7 +101,7 @@ fun EmailMaskPromptBar(
                 }
 
                 Surface(color = MaterialTheme.colorScheme.surface) {
-                    Row(modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    Row(modifier = modifier.fillMaxWidth().padding(horizontal = AcornTheme.layout.space.static200)) {
                         MaskEmailChip(
                             onClick = {
                                 isDismissed = true
@@ -127,10 +127,10 @@ private fun isLandscapeNotTablet(): Boolean {
 @Composable
 private fun Cfr(onDismiss: () -> Unit, cfrText: String) {
     CFRPopupContent(
-        popupBodyColors = CFRPopupBackground.Gradient(brush = AcornTheme.gradients.cfr.brush),
+        popupBodyColors = CfrPopupBackground.Gradient(brush = AcornTheme.gradients.cfr.brush),
         showDismissButton = true,
         dismissButtonColor = Color.White.toArgb(),
-        indicatorDirection = CFRPopup.IndicatorDirection.DOWN,
+        indicatorDirection = CfrPopup.IndicatorDirection.DOWN,
         indicatorArrowStartOffset = indicatorArrowStartOffset,
         onDismiss = { onDismiss() },
         title = {
@@ -153,16 +153,20 @@ private fun MaskEmailChip(onClick: () -> Unit) {
         color = MaterialTheme.colorScheme.primaryContainer,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier =
+                Modifier.padding(
+                    horizontal = AcornTheme.layout.space.static150,
+                    vertical = AcornTheme.layout.space.static100,
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 painter = painterResource(id = iconsR.drawable.mozac_ic_email_mask_24),
                 contentDescription = null, // talkback should focus on the whole element
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(AcornTheme.layout.size.static200),
             )
 
-            Spacer(modifier = Modifier.size(8.dp))
+            Spacer(modifier = Modifier.size(AcornTheme.layout.space.static100))
 
             Text(
                 text = stringResource(id = R.string.mozac_feature_relay_chip_text),

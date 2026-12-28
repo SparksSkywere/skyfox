@@ -6,6 +6,7 @@
 
 #include "AndroidImageReader.h"
 
+#include <android/api-level.h>
 #include <android/hardware_buffer.h>
 #include <android/native_window_jni.h>
 #include <media/NdkImage.h>
@@ -498,7 +499,7 @@ void AndroidImageReader::DisconnectRemoteLocked() {
 AndroidImageReaderImage::AndroidImageReaderImage(
     AndroidImageReaderClient* aClient, const gfx::IntSize& aSize,
     bool aHasAlpha)
-    : Image(nullptr, ImageFormat::ANDROID_IMAGE_READER),
+    : Image(ImageFormat::ANDROID_IMAGE_READER),
       mImageReaderId(aClient->mImageReaderId),
       mFrameId(AndroidMediaCodecFrameId::GetNext()),
       mSize(aSize),
@@ -586,9 +587,14 @@ already_AddRefed<AImageReaderHandle> AImageReaderHandle::Create(
   // XXX set if video could be used for overlay.
   // usage |= AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY;
 
+  // AImageReader of Android 8.0 (API 26) rejects AIMAGE_FORMAT_PRIVATE.
+  const int32_t format = android_get_device_api_level() < 27
+                             ? AIMAGE_FORMAT_YUV_420_888
+                             : AIMAGE_FORMAT_PRIVATE;
+
   AImageReader* reader = nullptr;
-  media_status_t result = AImageReader_newWithUsage(
-      width, height, AIMAGE_FORMAT_PRIVATE, usage, aMaxImages, &reader);
+  media_status_t result = AImageReader_newWithUsage(width, height, format,
+                                                    usage, aMaxImages, &reader);
   if (result != AMEDIA_OK) {
     gfxCriticalNoteOnce << "AImageReader_newWithUsage failed"
                         << static_cast<int32_t>(result);
@@ -746,6 +752,15 @@ bool AndroidImageWrapper::BindToTexture(gl::GLContext* aGL, GLuint aTexture) {
   return true;
 }
 
+gfx::Matrix4x4 AndroidImageWrapper::GetCropTransform() const {
+  gfx::Matrix4x4 transform;
+  transform._11 = float(mCropRect.width) / mSize.width;
+  transform._22 = float(mCropRect.height) / mSize.height;
+  transform._41 = float(mCropRect.x) / mSize.width;
+  transform._42 = float(mCropRect.y) / mSize.height;
+  return transform;
+}
+
 bool AndroidImageWrapper::ReadTexImage(gl::GLContext* aGL,
                                        gfx::DataSourceSurface* aSurface) {
   if (!aGL->MakeCurrent() || !WaitForWriteFence(aGL)) {
@@ -760,14 +775,9 @@ bool AndroidImageWrapper::ReadTexImage(gl::GLContext* aGL,
                                                       aSurface->GetFormat());
   // Sample the acquired image's crop rectangle and scale it to the
   // destination surface.
-  gfx::Matrix4x4 transform;
-  transform._11 = float(mCropRect.width) / mSize.width;
-  transform._22 = float(mCropRect.height) / mSize.height;
-  transform._41 = float(mCropRect.x) / mSize.width;
-  transform._42 = float(mCropRect.y) / mSize.height;
   const bool success = aGL->ReadTexImageHelper()->ReadTexImage(
       aSurface, tex.Texture(), LOCAL_GL_TEXTURE_EXTERNAL, aSurface->GetSize(),
-      transform, config.mFeatures, /* aYInvert */ false);
+      GetCropTransform(), config.mFeatures, /* aYInvert */ false);
   if (!success) {
     // A failed readback may still have submitted a draw using this image.
     aGL->fFinish();

@@ -340,7 +340,7 @@ const PanelUI = {
    * @param aEvent the event (if any) that triggers showing the menu.
    */
   show(aEvent) {
-    this._ensureShortcutsShown();
+    this.ensureShortcutsShown();
     (async () => {
       await this.ensureReady();
 
@@ -630,7 +630,7 @@ const PanelUI = {
       return;
     }
 
-    this._ensureShortcutsShown(viewNode);
+    this.ensureShortcutsShown(viewNode);
     this.ensurePanicViewInitialized(viewNode);
 
     let container = aAnchor.closest("panelmultiview");
@@ -1328,16 +1328,14 @@ const PanelUI = {
       messageIDs[notification.id]
     );
 
-    const isNovaUpdateRestart =
-      notification.id === "update-restart" &&
-      Services.prefs.getBoolPref("browser.nova.enabled", false);
+    const isUpdateRestart = notification.id === "update-restart";
 
     // Drop the description in private windows
     const noDescription =
-      isNovaUpdateRestart && PrivateBrowsingUtils.isWindowPrivate(window);
+      isUpdateRestart && PrivateBrowsingUtils.isWindowPrivate(window);
     this._panelBannerItem.toggleAttribute("no-description", noDescription);
 
-    if (isNovaUpdateRestart) {
+    if (isUpdateRestart) {
       this._panelBannerItem.setAttribute(
         "aria-labelledby",
         noDescription
@@ -1415,7 +1413,7 @@ const PanelUI = {
     return iconAnchor || candidate;
   },
 
-  _ensureShortcutsShown(view = this.mainView) {
+  ensureShortcutsShown(view = this.mainView) {
     for (let button of view.querySelectorAll("toolbarbutton[key]")) {
       let keyId = button.getAttribute("key");
       let key = document.getElementById(keyId);
@@ -1439,7 +1437,7 @@ XPCOMUtils.defineConstant(this, "PanelUI", PanelUI);
  * @return  the selected locale
  */
 function getLocale() {
-  return Services.locale.appLocaleAsBCP47;
+  return Services.locale.appLocale;
 }
 
 /**

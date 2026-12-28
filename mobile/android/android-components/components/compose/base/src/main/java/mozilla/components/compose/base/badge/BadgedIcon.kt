@@ -110,8 +110,9 @@ private fun BadgedIconPreview(@PreviewParameter(BadgeProvider::class) state: The
     val config = state.value
     AcornTheme(state.theme) {
         Column(
-            modifier = Modifier.background(MaterialTheme.colorScheme.background).padding(16.dp),
-            verticalArrangement = spacedBy(16.dp),
+            modifier =
+                Modifier.background(MaterialTheme.colorScheme.background).padding(AcornTheme.layout.space.static200),
+            verticalArrangement = spacedBy(AcornTheme.layout.space.static200),
         ) {
             BadgedIcon(
                 isHighlighted = config.isHighlighted,
@@ -127,7 +128,10 @@ private fun BadgedIconPreview(@PreviewParameter(BadgeProvider::class) state: The
 @PreviewNumericSystems
 private fun BadgedIconNumericSystemsPreview() {
     AcornTheme(Theme.Light) {
-        Column(modifier = Modifier.background(MaterialTheme.colorScheme.background).padding(16.dp)) {
+        Column(
+            modifier =
+                Modifier.background(MaterialTheme.colorScheme.background).padding(AcornTheme.layout.space.static200)
+        ) {
             BadgedIcon(
                 isHighlighted = true,
                 painter = painterResource(iconsR.drawable.mozac_ic_download_24),
@@ -227,8 +231,14 @@ private fun BadgedBox(
         if (isHighlighted) {
             Badge(
                 modifier =
-                    Modifier.thenConditional(Modifier.requiredSize(8.dp), { size == BADGE_SIZE_SMALL })
-                        .thenConditional(Modifier.requiredHeight(16.dp), predicate = { size == BADGE_SIZE_LARGE })
+                    Modifier.thenConditional(
+                            Modifier.requiredSize(AcornTheme.layout.size.static100),
+                            { size == BADGE_SIZE_SMALL },
+                        )
+                        .thenConditional(
+                            Modifier.requiredHeight(AcornTheme.layout.size.static200),
+                            predicate = { size == BADGE_SIZE_LARGE },
+                        )
                         .align(alignment = Alignment.TopEnd)
                         .offset { IntOffset(x = offset.x.dp.roundToPx(), y = offset.y.dp.roundToPx()) }
                         .testTag(BADGE_TEST_TAG),

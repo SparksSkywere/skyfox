@@ -59,16 +59,23 @@ fun WallpaperOnboarding(
             )
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 32.dp, vertical = 16.dp),
+            modifier =
+                Modifier.padding(
+                    horizontal = FirefoxTheme.layout.space.static400,
+                    vertical = FirefoxTheme.layout.space.static200,
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Icon(
                 painter = painterResource(id = iconsR.drawable.mozac_ic_cross_24),
                 contentDescription = stringResource(id = R.string.close_tab),
-                modifier = Modifier.clickable { onCloseClicked() }.size(24.dp).align(Alignment.End),
+                modifier =
+                    Modifier.clickable { onCloseClicked() }
+                        .size(FirefoxTheme.layout.size.static300)
+                        .align(Alignment.End),
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static100))
 
             Text(
                 text = stringResource(R.string.wallpapers_onboarding_dialog_title_text),
@@ -77,7 +84,7 @@ fun WallpaperOnboarding(
                 style = FirefoxTheme.typography.headline7,
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static50))
 
             Text(
                 text = stringResource(R.string.wallpapers_onboarding_dialog_body_text),
@@ -87,7 +94,7 @@ fun WallpaperOnboarding(
                 style = FirefoxTheme.typography.caption,
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static200))
 
             WallpaperThumbnails(
                 wallpapers = wallpapers,
@@ -96,7 +103,7 @@ fun WallpaperOnboarding(
                 onSelectWallpaper = { onSelectWallpaper(it) },
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(FirefoxTheme.layout.space.static200))
 
             TextButton(
                 modifier = Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(),

@@ -27,6 +27,7 @@ const ZipReader = Components.Constructor(
 );
 
 const LOCAL_PROMPT_PREF = "browser.widgets.generated.localPrompt";
+const PARAMETERS_PREF = "browser.widgets.generated.parameters";
 
 const NEW_TAB_BRANCH = "browser.newtabpage.activity-stream.";
 
@@ -38,6 +39,7 @@ const FILES = {
   "manifest.json": JSON.stringify({
     manifest_version: 3,
     name: "Test weather",
+    description: PROMPT,
   }),
   "widget.html": `<!doctype html>
 <script type="module" src="widget.js"></script>`,
@@ -149,6 +151,19 @@ function simulateReadFileResponse(...paths) {
   };
 }
 
+function simulateListFilesResponse() {
+  return {
+    text: "",
+    toolCalls: [
+      {
+        id: "call-list",
+        type: "function",
+        function: { name: "list_files", arguments: "{}" },
+      },
+    ],
+  };
+}
+
 function simulateDeleteFileResponse(...paths) {
   return {
     text: "",
@@ -228,7 +243,14 @@ add_task(async function test_the_model_writes_the_files() {
   });
   Assert.deepEqual(
     asked.request.tools.map(tool => tool.function.name),
-    ["write_file", "edit_file", "read_file", "delete_file", "decline_request"],
+    [
+      "write_file",
+      "edit_file",
+      "read_file",
+      "list_files",
+      "delete_file",
+      "decline_request",
+    ],
     "Tools"
   );
   let content = asked.request.args.findLast(
@@ -317,7 +339,7 @@ add_task(async function test_a_reply_without_files_is_rejected() {
   await Assert.rejects(
     generate({ prompt: PROMPT }, "That widget would harass others."),
     error =>
-      error.code == GENERATION_ERRORS.GENERATION &&
+      error.code == GENERATION_ERRORS.NO_FILES &&
       /no files/.test(error.message),
     "Reply without files"
   );
@@ -355,6 +377,47 @@ add_task(async function test_an_unknown_tool_is_answered_with_the_error() {
   await answer("Done.");
   await making;
 });
+
+add_task(async function test_stopping_after_a_tool_error_is_a_tool_error() {
+  let making = generate({ prompt: PROMPT });
+  await answer(
+    {
+      text: "",
+      toolCalls: [
+        {
+          id: "call-rename",
+          type: "function",
+          function: {
+            name: "rename_file",
+            arguments: JSON.stringify({ file_path: "widget.js" }),
+          },
+        },
+      ],
+    },
+    "Done."
+  );
+  await Assert.rejects(
+    making,
+    error => error.code == GENERATION_ERRORS.TOOL_ERROR,
+    "Tool error"
+  );
+});
+
+add_task(
+  async function test_calling_tools_past_the_last_turn_is_a_turn_limit() {
+    await SpecialPowers.pushPrefEnv({
+      set: [["browser.widgets.generated.maxTurns", 1]],
+    });
+    let making = generate({ prompt: PROMPT });
+    await answer(simulateWriteFileResponse(FILES));
+    await Assert.rejects(
+      making,
+      error => error.code == GENERATION_ERRORS.TURN_LIMIT,
+      "Turn limit"
+    );
+    await SpecialPowers.popPrefEnv();
+  }
+);
 
 add_task(async function test_arguments_that_are_not_an_object_are_answered() {
   let making = generate({ prompt: PROMPT });
@@ -516,6 +579,27 @@ add_task(async function test_a_read_is_answered_with_the_current_text() {
       "There is no file at widget.css.",
     ],
     "Read answers"
+  );
+  respond("Done.");
+  await making;
+});
+
+add_task(async function test_list_files_names_the_current_files() {
+  let making = generate({ prompt: PROMPT });
+  await answer(simulateListFilesResponse());
+  let empty = await mockEngine.captureRequest({
+    purpose: PURPOSES.WIDGET_GENERATION,
+  });
+  is(JSON.parse(empty.request.args.at(-1).content), "", "Empty list");
+  empty.respond(simulateWriteFileResponse(FILES));
+  await answer(simulateListFilesResponse());
+  let { request, respond } = await mockEngine.captureRequest({
+    purpose: PURPOSES.WIDGET_GENERATION,
+  });
+  is(
+    JSON.parse(request.args.at(-1).content),
+    Object.keys(FILES).sort().join("\n"),
+    "Written files"
   );
   respond("Done.");
   await making;
@@ -794,6 +878,35 @@ add_task(async function test_only_this_major_version_is_read() {
   await setGeneratorRecords();
 });
 
+add_task(async function test_the_default_model_runs_without_a_record() {
+  await setGeneratorRecords([]);
+  build.resetHistory();
+  let generating = WidgetGenerator.generate({ prompt: PROMPT });
+  await answer(simulateWriteFileResponse(FILES), "Done.");
+  let { path, meta } = await generating;
+  cleanup(path);
+  is(build.lastCall.args[0].model, "deepseek-v4.1-flash-1017", "Engine model");
+  is(meta.model, "deepseek-v4.1-flash-1017", "Recorded model");
+  is(meta.effort, "medium", "Recorded effort");
+  await setGeneratorRecords();
+});
+
+add_task(async function test_the_pref_replaces_the_parameters() {
+  for (let [value, effort, label] of [
+    ['{"reasoning_effort":"low"}', "low", "Pref parameters"],
+    ["{", "high", "Invalid JSON"],
+    ["[]", "high", "Not an object"],
+  ]) {
+    await SpecialPowers.pushPrefEnv({ set: [[PARAMETERS_PREF, value]] });
+    let generating = WidgetGenerator.generate({ prompt: PROMPT });
+    await answer(simulateWriteFileResponse(FILES), "Done.");
+    let { path, meta } = await generating;
+    cleanup(path);
+    is(meta.effort, effort, label);
+    await SpecialPowers.popPrefEnv();
+  }
+});
+
 add_task(async function test_the_pref_forces_the_local_prompt() {
   await SpecialPowers.pushPrefEnv({ set: [[LOCAL_PROMPT_PREF, true]] });
   Assert.equal(
@@ -822,13 +935,16 @@ add_task(async function test_a_rejected_request_has_its_service_code() {
     [401, undefined, GENERATION_ERRORS.AUTH],
     [403, 4, GENERATION_ERRORS.CAPACITY],
     [406, undefined, GENERATION_ERRORS.NETWORK],
-    [413, 3, GENERATION_ERRORS.GENERATION],
+    [413, 3, GENERATION_ERRORS.PROMPT_TOO_LONG],
     [429, 1, GENERATION_ERRORS.BUDGET],
     [429, 2, GENERATION_ERRORS.RATE_LIMIT],
     [429, 10, GENERATION_ERRORS.CAPACITY],
     [429, undefined, GENERATION_ERRORS.RATE_LIMIT],
     [500, 10, GENERATION_ERRORS.CAPACITY],
     [500, undefined, GENERATION_ERRORS.SERVICE],
+    [undefined, 1, GENERATION_ERRORS.BUDGET],
+    [undefined, 2, GENERATION_ERRORS.RATE_LIMIT],
+    [undefined, 4, GENERATION_ERRORS.CAPACITY],
   ]) {
     let generating = WidgetGenerator.generate({ prompt: PROMPT });
     let { reject } = await mockEngine.captureRequest({
@@ -840,6 +956,29 @@ add_task(async function test_a_rejected_request_has_its_service_code() {
         error: mlpaCode,
       })
     );
+    await Assert.rejects(
+      generating,
+      error => error.code == code,
+      `${status} ${mlpaCode ?? ""}`
+    );
+  }
+});
+
+add_task(async function test_a_failed_stream_chunk_has_its_service_code() {
+  for (let [status, mlpaCode, code] of [
+    [undefined, 1, GENERATION_ERRORS.BUDGET],
+    [429, 1, GENERATION_ERRORS.BUDGET],
+    [429, undefined, GENERATION_ERRORS.RATE_LIMIT],
+  ]) {
+    let generating = WidgetGenerator.generate({ prompt: PROMPT });
+    let { reject } = await mockEngine.captureRequest({
+      purpose: PURPOSES.WIDGET_GENERATION,
+    });
+    reject({
+      ok: false,
+      metadata: { errorMessage: mlpaCode },
+      ...(status && { status }),
+    });
     await Assert.rejects(
       generating,
       error => error.code == code,
@@ -930,11 +1069,11 @@ add_task(async function test_a_failed_creation_is_cleared() {
   await answer("Done.");
   await Assert.rejects(
     creating,
-    error => error.code == GENERATION_ERRORS.GENERATION,
+    error => error.code == GENERATION_ERRORS.NO_FILES,
     "No files"
   );
   let { detail } = await failed;
-  is(detail.error.code, GENERATION_ERRORS.GENERATION, "Event error");
+  is(detail.error.code, GENERATION_ERRORS.NO_FILES, "Event error");
   is(detail.prompt, PROMPT, "Event prompt");
   is(WidgetCreator.pending, null, "Cleared");
   is(WidgetCreator.prompt, null, "Prompt cleared");
@@ -1054,20 +1193,23 @@ add_task(async function test_an_incomplete_widget_fails_validation() {
   delete unnamed["manifest.json"];
   let unwritten = { ...FILES };
   delete unwritten["widget.html"];
-  for (let [files, pattern, message] of [
-    [unnamed, /manifest/, "No manifest"],
+  for (let [files, code, message] of [
+    [unnamed, GENERATION_ERRORS.INVALID_MANIFEST, "No manifest"],
     [
       { ...FILES, "manifest.json": JSON.stringify({ name: "  " }) },
-      /no name/,
+      GENERATION_ERRORS.INVALID_MANIFEST,
       "Blank name",
     ],
-    [unwritten, /page/, "Page not written"],
+    [
+      { ...FILES, "manifest.json": JSON.stringify({ name: "Test weather" }) },
+      GENERATION_ERRORS.INVALID_MANIFEST,
+      "No description",
+    ],
+    [unwritten, GENERATION_ERRORS.MISSING_PAGE, "Page not written"],
   ]) {
     await Assert.rejects(
       generate({ prompt: PROMPT }, simulateWriteFileResponse(files), "Done."),
-      error =>
-        error.code == GENERATION_ERRORS.GENERATION &&
-        pattern.test(error.message),
+      error => error.code == code,
       message
     );
   }
@@ -1079,9 +1221,7 @@ add_task(async function test_a_long_prompt_is_rejected() {
   getToken.resetHistory();
   await Assert.rejects(
     WidgetGenerator.generate({ prompt: "x".repeat(2001) }),
-    error =>
-      error.code == GENERATION_ERRORS.GENERATION &&
-      /prompt/.test(error.message),
+    error => error.code == GENERATION_ERRORS.PROMPT_TOO_LONG,
     "Long prompt"
   );
   Assert.ok(getToken.notCalled, "No token");
@@ -1093,10 +1233,127 @@ add_task(async function test_a_long_prompt_is_rejected() {
   );
 });
 
+add_task(async function test_an_update_starts_from_the_installed_files() {
+  let installed = new Map([
+    [
+      "manifest.json",
+      JSON.stringify({ name: "Test clock", description: PROMPT }),
+    ],
+    ["widget.html", `<!doctype html>\n<body class="red">`],
+    ["app.js", `export let color = "red";`],
+  ]);
+  let making = generate({ prompt: "make it blue", files: installed });
+  await answer(simulateListFilesResponse());
+  let { request, respond } = await mockEngine.captureRequest({
+    purpose: PURPOSES.WIDGET_GENERATION,
+  });
+  is(
+    request.args.findLast(message => message.role == "user").content,
+    "make it blue",
+    "Request"
+  );
+  is(
+    JSON.parse(request.args.at(-1).content),
+    "app.js\nmanifest.json\nwidget.html",
+    "Listed files"
+  );
+  respond(simulateReadFileResponse("widget.html"));
+  await answer(
+    simulateEditFileResponse({
+      file_path: "widget.html",
+      old_string: "red",
+      new_string: "blue",
+    }),
+    "Done."
+  );
+  let files = readZip(await making);
+  is(
+    files.get("widget.html"),
+    `<!doctype html>\n<body class="blue">`,
+    "Edited page"
+  );
+  is(files.get("app.js"), installed.get("app.js"), "Unchanged file");
+  Assert.deepEqual(
+    JSON.parse(files.get("widget.json")),
+    { name: "Test clock", prompt: PROMPT },
+    "Name and prompt"
+  );
+  ok(!files.has("manifest.json"), "No manifest.json");
+});
+
+add_task(async function test_an_update_that_changes_nothing_is_rejected() {
+  let files = new Map([
+    ["manifest.json", FILES["manifest.json"]],
+    ["widget.html", FILES["widget.html"]],
+  ]);
+  let making = WidgetGenerator.generate({ prompt: "make it blue", files });
+  await answer(simulateReadFileResponse("widget.html"), "It is already blue.");
+  await Assert.rejects(
+    making,
+    error => error.code == GENERATION_ERRORS.NO_FILES,
+    "Unchanged update"
+  );
+});
+
+add_task(async function test_an_unreadable_widget_is_not_updated() {
+  let generating = sinon.spy(WidgetGenerator, "generate");
+  try {
+    await Assert.rejects(
+      WidgetCreator.create({
+        prompt: "make it blue",
+        widgetId: "unknown@generated-widget.mozilla.org",
+      }),
+      error => error.code == CREATION_ERRORS.READ,
+      "Read error"
+    );
+    ok(generating.notCalled, "Not generated");
+  } finally {
+    generating.restore();
+  }
+});
+
+add_task(async function test_a_long_update_request_is_rejected() {
+  let { createEngine, getToken } = mockEngine;
+  createEngine.resetHistory();
+  getToken.resetHistory();
+  let files = new Map([
+    ["manifest.json", FILES["manifest.json"]],
+    ["widget.html", FILES["widget.html"]],
+  ]);
+  await Assert.rejects(
+    WidgetGenerator.generate({ prompt: "x".repeat(2001), files }),
+    error => error.code == GENERATION_ERRORS.PROMPT_TOO_LONG,
+    "Long update request"
+  );
+  Assert.ok(getToken.notCalled, "No token");
+  Assert.ok(createEngine.notCalled, "No engine");
+});
+
+add_task(async function test_a_long_description_is_cut() {
+  for (let [description, expected, message] of [
+    ["x".repeat(2001), "x".repeat(2000), "Cut to the limit"],
+    [`${"x".repeat(1999)}🌧`, "x".repeat(1999), "Surrogate pair kept whole"],
+  ]) {
+    let files = {
+      ...FILES,
+      "manifest.json": JSON.stringify({ name: "Test weather", description }),
+    };
+    let path = await generate(
+      { prompt: PROMPT },
+      simulateWriteFileResponse(files),
+      "Done."
+    );
+    is(JSON.parse(readZip(path).get("widget.json")).prompt, expected, message);
+  }
+});
+
 add_task(async function test_a_long_name_is_packaged() {
   let files = {
     ...FILES,
-    "manifest.json": JSON.stringify({ name: "x".repeat(76) }),
+    "manifest.json": JSON.stringify({
+      name: "x".repeat(76),
+      description: PROMPT,
+    }),
   };
   let path = await generate(
     { prompt: PROMPT },
@@ -1130,6 +1387,19 @@ add_task(async function test_an_installed_widget_loads_on_new_tab() {
           `moz-widget[widget-id="${widgetId}"] > iframe[src]`
         ),
       "Waiting for the card"
+    );
+    let aboutItem = () =>
+      content.document.querySelector(
+        `moz-widget[widget-id="${widgetId}"] panel-item[data-l10n-id="newtab-widget-about-menu-item"]`
+      );
+    await ContentTaskUtils.waitForCondition(
+      () => aboutItem()?.textContent,
+      "Waiting for the About item to translate"
+    );
+    Assert.equal(
+      aboutItem().textContent,
+      "About This Widget",
+      "The About item is translated"
     );
   });
   let frame = await TestUtils.waitForCondition(

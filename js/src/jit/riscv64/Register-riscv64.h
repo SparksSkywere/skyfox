@@ -95,10 +95,8 @@ static constexpr FloatRegister ReturnFloat32Reg{FloatRegisters::fa0,
                                                 FloatRegisters::Single};
 static constexpr FloatRegister ReturnDoubleReg{FloatRegisters::fa0};
 
-#ifdef ENABLE_JIT_SIMD
 static constexpr FloatRegister ReturnSimd128Reg = InvalidFloatReg;
 static constexpr FloatRegister ScratchSimd128Reg = InvalidFloatReg;
-#endif
 
 static constexpr FloatRegister ScratchFloat32Reg{FloatRegisters::ft10,
                                                  FloatRegisters::Single};
@@ -151,6 +149,7 @@ static constexpr Register RegExpExecTestStringReg = CallTempReg1;
 static constexpr Register RegExpSearcherRegExpReg = CallTempReg0;
 static constexpr Register RegExpSearcherStringReg = CallTempReg1;
 static constexpr Register RegExpSearcherLastIndexReg = CallTempReg2;
+static constexpr Register RegExpUseGlobalModeCacheReg = CallTempReg4;
 
 // Register used by the bailout tail and bailout stubs during stack
 // reconstruction.

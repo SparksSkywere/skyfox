@@ -20,7 +20,6 @@ use selectors::parser::PseudoElement as PseudoElementTrait;
 use selectors::{Element, OpaqueElement};
 use servo_arc::{Arc, ArcBorrow};
 use smallvec::SmallVec;
-use std::cell::UnsafeCell;
 use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write;
 use std::iter;
@@ -57,7 +56,8 @@ use style::gecko::selector_parser::{NonTSPseudoClass, PseudoElement};
 use style::gecko::snapshot_helpers::classes_changed;
 use style::gecko::traversal::RecalcStyleOnly;
 use style::gecko::wrapper::{
-    GeckoElement, GeckoNode, slow_selector_flags_from_node_selector_flags,
+    GeckoElement, GeckoNode, defer_element_data_drop, drop_deferred_style_data, is_main_thread,
+    release_computed_style_with_deferred_drop, slow_selector_flags_from_node_selector_flags,
 };
 use style::gecko_bindings::bindings::{
     self, AnchorPosOffsetResolutionParams, AnchorPosResolutionParams, CallerType,
@@ -234,7 +234,7 @@ pub unsafe extern "C" fn Servo_Initialize(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Servo_Shutdown() {
-    drop_deferred_data();
+    drop_deferred_style_data();
     unsafe {
         DUMMY_URL_DATA = ptr::null_mut();
         DUMMY_CHROME_URL_DATA = ptr::null_mut();
@@ -253,11 +253,6 @@ unsafe fn dummy_chrome_url_data() -> &'static UrlExtraData {
     unsafe {
         UrlExtraData::from_ptr_ref(std::ptr::addr_of!(DUMMY_CHROME_URL_DATA).as_ref().unwrap())
     }
-}
-
-#[allow(dead_code)]
-fn is_main_thread() -> bool {
-    unsafe { bindings::Gecko_IsMainThread() }
 }
 
 #[allow(dead_code)]
@@ -1462,65 +1457,25 @@ pub extern "C" fn Servo_Property_IsDiscreteAnimatable(property: NonCustomCSSProp
     }
 }
 
-static mut DEFERRED_ELEMENT_DATA: UnsafeCell<Vec<Box<data::ElementDataWrapper>>> =
-    UnsafeCell::new(Vec::new());
-
-/// Upper bound on the amount of element data waiting to be dropped. Past it,
-/// element data is dropped synchronously.
-const MAX_DEFERRED_ELEMENT_DATA: usize = 20000;
-
-#[inline]
-fn schedule_deferred_data_drop() -> bool {
-    unsafe {
-        bindings::Gecko_ScheduleIdle(Some(drop_deferred_data), 1000 /* ms */)
-    }
-}
-
-/// Clears the element's style data, potentially deferred until drop_deferred_data() runs.
+/// Clears the element's style data, potentially deferring its destruction
+/// until drop_deferred_style_data() runs.
 #[unsafe(no_mangle)]
 pub extern "C" fn Servo_Element_ClearData(element: &RawGeckoElement) {
     debug_assert!(is_main_thread());
-    let Some(data) = (unsafe { GeckoElement(element).take_data() }) else {
-        return;
-    };
-
-    // As narrow of a static borrow as a it can get.
-    // Ideally we'd use something like [1] but that's not stable yet.
-    //
-    // [1]: https://doc.rust-lang.org/edition-guide/rust-2024/static-mut-references.html#unsafecell-with-sync
-    #[allow(static_mut_refs)]
-    {
-        let deferred = unsafe { DEFERRED_ELEMENT_DATA.get_mut() };
-        if deferred.is_empty() && !schedule_deferred_data_drop() {
-            return;
-        }
-        if deferred.len() < MAX_DEFERRED_ELEMENT_DATA {
-            deferred.push(data);
-            return;
-        }
-    }
-
-    drop_deferred_data();
+    unsafe { defer_element_data_drop(GeckoElement(element).take_data()) };
 }
 
-/// Drops the element data detached by Servo_Element_ClearData.
-extern "C" fn drop_deferred_data() {
+/// Releases a strong reference to the style.
+///
+/// # Safety
+///
+/// Must be called on the main thread. `style` must be a valid pointer and
+/// Arc-allocated. It's a raw pointer rather than a reference since the style
+/// may be freed during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Servo_ComputedStyle_ReleaseWithDeferredDrop(style: *const ComputedValues) {
     debug_assert!(is_main_thread());
-    // Similarly, as narrow of a borrow as it can get.
-    #[allow(static_mut_refs)]
-    let old = unsafe { std::mem::take(DEFERRED_ELEMENT_DATA.get_mut()) };
-
-    let mut roots_to_gc = HashSet::new();
-    for data in old {
-        let root = data.borrow().styles.primary().rules().root();
-        roots_to_gc.insert(root);
-        drop(data);
-    }
-    for root in roots_to_gc {
-        unsafe {
-            root.maybe_gc();
-        }
-    }
+    unsafe { release_computed_style_with_deferred_drop(Arc::from_raw(style)) };
 }
 
 #[unsafe(no_mangle)]
@@ -2973,13 +2928,8 @@ where
         None => matches_selector(selector, 0, None, element, ctx).then(|| on_match(None)),
         Some(s) => {
             let id = ScopeConditionId::new((s.conditions.len() - 1) as u16);
-            let candidates = scope_root_candidates(
-                &s.conditions,
-                id,
-                &element,
-                &s.subject_map,
-                ctx,
-            );
+            let candidates =
+                scope_root_candidates(&s.conditions, id, &element, &s.subject_map, ctx);
             let scope_root = candidates.candidates.iter().find_map(|candidate| {
                 ctx.nest_for_scope(Some(candidate.root), |ctx| {
                     matches_selector(selector, 0, None, element, ctx).then(|| candidate)
@@ -3210,13 +3160,8 @@ pub unsafe extern "C" fn Servo_SelectorList_QueryAllWithScope(
             None => matches_selector_list(&selectors, element, &mut ctx),
             Some(s) => {
                 let id = ScopeConditionId::new((s.conditions.len() - 1) as u16);
-                let candidates = scope_root_candidates(
-                    &s.conditions,
-                    id,
-                    &element,
-                    &s.subject_map,
-                    &mut ctx,
-                );
+                let candidates =
+                    scope_root_candidates(&s.conditions, id, &element, &s.subject_map, &mut ctx);
                 candidates.candidates.iter().any(|candidate| {
                     ctx.nest_for_scope(Some(candidate.root), |ctx| {
                         matches_selector_list(&selectors, element, ctx)
@@ -8800,7 +8745,7 @@ pub extern "C" fn Servo_StyleSet_MaybeInvalidateRelativeSelectorForInsertion(
     let quirks_mode: QuirksMode = data.stylist.quirks_mode();
 
     let inherited = inherit_relative_selector_search_direction(
-        element.parent_element(),
+        element.as_node().parent_element_or_host(),
         element.prev_sibling_element(),
     );
     // Technically, we're not handling breakouts, where the anchor is a (later-sibling) descendant.
@@ -8883,7 +8828,7 @@ pub extern "C" fn Servo_StyleSet_MaybeInvalidateRelativeSelectorForAppend(
 ) {
     let first_node = GeckoNode(first_node);
     let inherited = inherit_relative_selector_search_direction(
-        first_node.parent_element(),
+        first_node.parent_element_or_host(),
         first_node.prev_sibling_element(),
     );
     // See comment in `Servo_StyleSet_MaybeInvalidateRelativeSelectorForInsertion`.
@@ -8937,8 +8882,10 @@ pub extern "C" fn Servo_StyleSet_MaybeInvalidateRelativeSelectorForRemoval(
     let node = element.as_node();
     let (prev_sibling, next_sibling) = (node.prev_sibling_element(), node.next_sibling_element());
 
-    let inherited =
-        inherit_relative_selector_search_direction(element.parent_element(), prev_sibling);
+    let inherited = inherit_relative_selector_search_direction(
+        element.as_node().parent_element_or_host(),
+        prev_sibling,
+    );
     if inherited.is_empty() {
         return;
     }
@@ -9233,10 +9180,7 @@ pub unsafe extern "C" fn Servo_GetCustomPropertyValue(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn Servo_GetCustomPropertiesCount(computed_values: &ComputedValues) -> u32 {
-    // Just expose the custom property items from custom_properties.inherited
-    // and custom_properties.non_inherited.
-    let properties = computed_values.custom_properties();
-    properties.inherited.len() as u32 + properties.non_inherited.len() as u32
+    computed_values.custom_properties().len() as u32
 }
 
 #[unsafe(no_mangle)]
@@ -9575,17 +9519,11 @@ pub unsafe extern "C" fn Servo_IsValidCSSImage(value: &nsACString) -> bool {
         .is_ok()
 }
 
-struct ComputeColorResult {
-    result_color: AbsoluteColor,
-    was_current_color: bool,
-}
-
 unsafe fn compute_color(
     raw_data: Option<&PerDocumentStyleData>,
-    current_color: &AbsoluteColor,
     value: &nsACString,
     loader: *mut Loader,
-) -> Result<ComputeColorResult, ()> {
+) -> Result<computed::Color, ()> {
     use style::error_reporting::ContextualParseError;
     use style_traits::StyleParseErrorKind;
 
@@ -9627,15 +9565,24 @@ unsafe fn compute_color(
         context.log_css_error(SourceLocation::default(), error);
     }
 
-    let computed = computed?;
+    computed
+}
 
-    let result_color = computed.resolve_to_absolute(current_color);
-    let was_current_color = computed.is_currentcolor();
-
-    Ok(ComputeColorResult {
-        result_color,
-        was_current_color,
-    })
+/// https://drafts.csswg.org/css-color-4/#parse-a-css-color-value
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Servo_ComputeColorWithoutElement(
+    raw_data: &PerDocumentStyleData,
+    value: &nsACString,
+    result_color: &mut AbsoluteColor,
+) -> bool {
+    let Ok(color) = (unsafe { compute_color(Some(raw_data), value, ptr::null_mut()) }) else {
+        return false;
+    };
+    *result_color = match color {
+        computed::Color::Absolute(color) => color,
+        _ => color.resolve_to_absolute(&raw_data.borrow().stylist.device().default_color()),
+    };
+    true
 }
 
 #[unsafe(no_mangle)]
@@ -9646,15 +9593,14 @@ pub unsafe extern "C" fn Servo_ComputeColor(
     was_current_color: *mut bool,
     loader: *mut Loader,
 ) -> bool {
-    let result = match unsafe { compute_color(raw_data, &AbsoluteColor::BLACK, value, loader) } {
-        Ok(result) => result,
-        Err(..) => return false,
+    let Ok(color) = (unsafe { compute_color(raw_data, value, loader) }) else {
+        return false;
     };
 
-    *result_color = result.result_color;
+    *result_color = color.resolve_to_absolute(&AbsoluteColor::BLACK);
     if !was_current_color.is_null() {
         unsafe {
-            *was_current_color = result.was_current_color;
+            *was_current_color = color.is_currentcolor();
         }
     }
     true
@@ -10173,11 +10119,15 @@ pub unsafe extern "C" fn Servo_InvalidateStyleForDocStateChanges(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn Servo_PseudoClass_GetStates(name: &nsACString) -> u64 {
     let name = unsafe { name.as_str_unchecked() };
-    match NonTSPseudoClass::parse_non_functional(name) {
-        None => 0,
-        // Ignore :any-link since it contains both visited and unvisited state.
-        Some(NonTSPseudoClass::AnyLink) => 0,
-        Some(pseudo_class) => pseudo_class.state_flag().bits(),
+    let Some(p) = NonTSPseudoClass::parse_non_functional(name) else {
+        return 0;
+    };
+    match p {
+        // Special-case some pseudo-classes which contain multiple state bits.
+        NonTSPseudoClass::AnyLink => 0,
+        NonTSPseudoClass::Link => ElementState::UNVISITED.bits(),
+        NonTSPseudoClass::Visited => ElementState::VISITED.bits(),
+        other => other.state_flag().bits(),
     }
 }
 

@@ -3,34 +3,28 @@
 
 "use strict";
 
-let win;
 let expectedModel;
 
 add_setup(async function () {
   expectedModel = await setupSmartbarTelemetry();
-  win = await openSharedAIWindow();
 });
 
 describe("Smartbar engagement telemetry", () => {
+  const page = useSharedAIWindow({ engine: true });
+  useTelemetry();
   let browser;
-  let sandbox;
 
-  beforeEach(async () => {
-    sandbox = sinon.createSandbox();
-    await resetTelemetry();
-    await openOnlyAIWindowTab(win);
-    browser = win.gBrowser.selectedBrowser;
-  });
-
-  afterEach(() => {
-    sandbox.restore();
+  beforeEach(() => {
+    browser = page.browser;
   });
 
   // TODO (bug 2025792): Add tests for `extra_key`s `bounce` and `disable`.
   describe("urlbar engagement", () => {
+    afterEach(async () => {
+      await PlacesUtils.history.clear();
+    });
+
     it("carries the Smart Window extra keys for a chat", async () => {
-      sandbox.stub(Chat, "fetchWithHistory");
-      sandbox.stub(openAIEngine, "build");
       await typeInSmartbar(browser, "tell me a joke");
 
       await submitSmartbar(browser, { action: null });
@@ -70,9 +64,7 @@ describe("Smartbar engagement telemetry", () => {
         browser,
         [UrlbarShared.RESULT_TYPE.SEARCH],
         async searchResultType => {
-          const smartbar = content.document
-            .querySelector("ai-window")
-            .shadowRoot.querySelector("#ai-window-smartbar");
+          const smartbar = content.document.querySelector("ai-window").smartbar;
           const fallbackRow = await ContentTaskUtils.waitForCondition(
             () =>
               [...smartbar.querySelectorAll(".urlbarView-row")].find(
@@ -97,6 +89,59 @@ describe("Smartbar engagement telemetry", () => {
         smartbarEvent?.extra.results,
         "ai_chat,ai_search_fallback",
         "smartbar lists the correct results"
+      );
+    });
+
+    it("carries the location for a dismissal", async () => {
+      const testUrl = "https://example.com/smartbar-dismiss-telemetry/";
+      await PlacesTestUtils.addVisits([
+        { uri: testUrl, title: "Smartbar Dismiss Telemetry" },
+      ]);
+
+      await promiseSmartbarSuggestionsOpen(browser, () =>
+        typeInSmartbar(browser, "smartbar-dismiss-telemetry")
+      );
+
+      await SpecialPowers.spawn(browser, [testUrl], async url => {
+        const smartbar = content.document
+          .querySelector("ai-window")
+          .shadowRoot.querySelector("#ai-window-smartbar");
+        await ContentTaskUtils.waitForMutationCondition(
+          smartbar.view.panel,
+          { childList: true, subtree: true },
+          () =>
+            [...smartbar.querySelectorAll(".urlbarView-row")].some(
+              row => smartbar.view.getResultFromElement(row).payload.url == url
+            )
+        );
+        for (let i = 0; i < 10; i++) {
+          if (smartbar.view.selectedResult?.payload.url == url) {
+            break;
+          }
+          EventUtils.synthesizeKey("KEY_ArrowDown", {}, content);
+        }
+        Assert.equal(
+          smartbar.view.selectedResult?.payload.url,
+          url,
+          "The history row is selected"
+        );
+        EventUtils.synthesizeKey("KEY_Delete", { shiftKey: true }, content);
+      });
+
+      const events = await TestUtils.waitForCondition(() => {
+        const dismissals = (
+          Glean.urlbar.engagement.testGetValue() ?? []
+        ).filter(
+          e =>
+            e.extra.sap === "smartbar" && e.extra.engagement_type === "dismiss"
+        );
+        return dismissals.length && dismissals;
+      }, "Wait for the dismissal engagement");
+      Assert.equal(events.length, 1, "One dismissal engagement was recorded");
+      Assert.equal(
+        events[0].extra.location,
+        "fullpage",
+        "dismissal has correct location"
       );
     });
   });
