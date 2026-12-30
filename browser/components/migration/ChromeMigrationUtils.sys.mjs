@@ -417,7 +417,11 @@ export var ChromeMigrationUtils = {
           // See: https://snapcraft.io/docs/environment-variables#heading--snap-real-home
           [SNAP_REAL_HOME, "snap", "chromium", "common", "chromium"],
         ],
-        // Opera GX is not available on Linux.
+        // SkyFox: Opera GX stores a Linux profile under its own folder.
+        "Opera GX": [
+          ["Home", ".config", "opera-gx"],
+          ["Home", ".var", "app", "com.opera.opera-gx", "config", "opera"],
+        ],
         // Canary is not available on Linux.
 
         Edge: [["Home", ".config", "microsoft-edge"]],

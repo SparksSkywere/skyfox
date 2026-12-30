@@ -51,7 +51,7 @@ To use the modern layout, open **Settings → Appearance** and clear **Classic l
 
 The homepage and new tabs open the SkyFox page. Pin a shortcut there with a name and an `https` address, and remove it with the × button. The background choice still applies. A custom wallpaper is copied into your profile.
 
-**File → Import From Another Browser** can import from Firefox, LibreWolf, Opera GX, Chrome, Edge, Brave, Vivaldi, Opera, Arc, Chromium and Safari when that browser's profile is on this computer. **Settings → Account and sync → Import browser data** opens the same importer.
+**File → Import From Another Browser** can import from Firefox, LibreWolf, Opera GX, Chrome, Edge, Brave, Vivaldi, Opera, Arc, Chromium and Safari when that browser's profile is on this computer. Firefox and LibreWolf can bring bookmarks, history, cookies, saved passwords and form history. A profile protected by a primary password cannot give up its saved passwords until that password is removed in the other browser. **Settings → Account and sync → Import browser data** opens the same importer.
 
 **Settings → Languages** can install a browser language pack.
 
