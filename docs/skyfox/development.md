@@ -38,8 +38,9 @@ SkyFox is a fork of Firefox. Most of the repository is the Firefox source tree, 
 | `SkyFoxPrivacyChild.sys.mjs` | Replaces social widgets with a click-to-load button and hides search AI overviews. |
 | `SkyFoxMemory.sys.mjs` | Unloads idle tabs and schedules memory cleanup. |
 | `SkyFoxMemoryChild.sys.mjs` | Releases unused memory inside a content process. |
-| `SkyFoxUI.sys.mjs` | Applies the classic toolbar layout and fills the status bar. |
-| `SkyFoxNewTabParent.sys.mjs`, `SkyFoxNewTabChild.sys.mjs` | Supply and paint the New Tab wallpaper. |
+| `SkyFoxUI.sys.mjs` | Applies the classic toolbar layout, fills the status bar, and applies a user-supplied proxy. |
+| `SkyFoxNewTabParent.sys.mjs`, `SkyFoxNewTabChild.sys.mjs` | Supply and paint the New Tab wallpaper and pinned shortcuts. |
+| `GeckoProfileMigrator.sys.mjs` | Imports bookmarks and history from Firefox and LibreWolf profiles. |
 
 A new module must be listed in `browser/modules/moz.build`.
 

@@ -49,7 +49,11 @@ To use the modern layout, open **Settings → Appearance** and clear **Classic l
 - **Installed themes**, to switch between the themes you have installed.
 - **New Tab background**, with None, the Sparks wallpaper, a background that matches your theme, or an image of your own.
 
-New tabs open a blank, lightweight page. A custom wallpaper is copied into your profile.
+The homepage and new tabs open the SkyFox page. Pin a shortcut there with a name and an `https` address, and remove it with the × button. The background choice still applies. A custom wallpaper is copied into your profile.
+
+**File → Import From Another Browser** can import from Firefox, LibreWolf, Opera GX, Chrome, Edge, Brave, Vivaldi, Opera, Arc, Chromium and Safari when that browser's profile is on this computer. **Settings → Account and sync → Import browser data** opens the same importer.
+
+**Settings → Languages** can install a browser language pack.
 
 ## Ad blocking and privacy extras
 
@@ -101,6 +105,10 @@ While WebRTC stays available, SkyFox also keeps pages from seeing the computer's
 **Block social media ads**, **Block search, shopping and device ads**, and **Block ad networks and trackers** turn each group off together. The sites under a group can also be turned off one at a time. Social media covers Meta, X / Twitter, Reddit, TikTok, LinkedIn, Pinterest, Snapchat and Twitch.
 
 **Custom hosts** blocks extra domains and their subdomains when a page loads content from them. Enter one domain per line, such as `ads.example.com`. Opening a blocked domain directly in the address bar still works.
+
+**Show ads on these sites** lists sites where ads and promoted posts may load, one domain per line. Blocking stays on for other sites. Dangerous-site blocking still applies.
+
+**Private connection** sends browsing through a proxy or VPN endpoint you host. Turn it on, choose SOCKS5 or HTTP, and enter the host and port. A local Tor proxy you run can be entered as a SOCKS5 address. SkyFox does not provide the exit. Turning the setting off returns the connection to the system proxy.
 
 If a site stops working, try turning off the matching ad loader or **Block advertisements**.
 
@@ -155,4 +163,10 @@ These can be changed in `about:config`.
 | `skyfox.ui.classic` | `true` | Use the classic layout. |
 | `skyfox.newtab.background.mode` | `none` | `none`, `builtin`, `theme` or `custom`. |
 | `skyfox.block.custom` | empty | Extra hosts to block. |
+| `skyfox.block.allowSites` | empty | Sites where ads may show. |
+| `skyfox.home.shortcuts` | `[]` | Pinned homepage shortcuts. |
+| `skyfox.proxy.enabled` | `false` | Send browsing through the proxy host you entered. |
+| `skyfox.proxy.type` | `socks` | `socks` or `http`. |
+| `skyfox.proxy.host` | empty | Proxy or VPN host you supply. |
+| `skyfox.proxy.port` | `0` | Proxy or VPN port you supply. |
 | `skyfox.update.githubRepo` | `SparksSkywere/skyfox` | `owner/name` of the GitHub repository that About SkyFox checks for a newer release. Empty turns the check off. |

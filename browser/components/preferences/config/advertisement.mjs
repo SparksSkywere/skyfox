@@ -290,6 +290,62 @@ function renderPrivacyAds() {
   });
   root.append(custom);
 
+  let allow = document.createElement("moz-textarea");
+  allow.label = "Show ads on these sites, one per line";
+  allow.description =
+    "Ads and promoted posts can load on these sites. Blocking stays on everywhere else. Dangerous sites stay blocked.";
+  allow.rows = 4;
+  allow.value = Services.prefs.getStringPref("skyfox.block.allowSites", "");
+  allow.addEventListener("change", () => {
+    Services.prefs.setStringPref("skyfox.block.allowSites", allow.value);
+  });
+  root.append(allow);
+
+  let connection = titledBox("Private connection");
+  let proxyOn = checkbox(
+    "Connect through a proxy or VPN endpoint I host",
+    "skyfox.proxy.enabled"
+  );
+  proxyOn.description =
+    "Sends browsing through an address you enter. SkyFox does not provide the exit.";
+  connection.append(proxyOn);
+
+  let type = document.createElement("moz-radio-group");
+  type.label = "Endpoint type";
+  for (let [value, label] of [
+    ["socks", "SOCKS5, including a local Tor proxy you run"],
+    ["http", "HTTP proxy"],
+  ]) {
+    let radio = document.createElement("moz-radio");
+    radio.value = value;
+    radio.label = label;
+    type.append(radio);
+  }
+  type.value = Services.prefs.getStringPref("skyfox.proxy.type", "socks");
+  type.addEventListener("change", () => {
+    Services.prefs.setStringPref("skyfox.proxy.type", type.value);
+  });
+  connection.append(type);
+
+  let proxyHost = document.createElement("moz-input-text");
+  proxyHost.label = "Host";
+  proxyHost.value = Services.prefs.getStringPref("skyfox.proxy.host", "");
+  proxyHost.addEventListener("change", () => {
+    Services.prefs.setStringPref("skyfox.proxy.host", proxyHost.value.trim());
+  });
+  let port = document.createElement("moz-input-text");
+  port.label = "Port";
+  port.value = String(Services.prefs.getIntPref("skyfox.proxy.port", 0) || "");
+  port.addEventListener("change", () => {
+    let next = Number.parseInt(port.value, 10);
+    Services.prefs.setIntPref(
+      "skyfox.proxy.port",
+      Number.isInteger(next) ? next : 0
+    );
+  });
+  connection.append(proxyHost, port);
+  root.append(connection);
+
   let card = document.createElement("moz-card");
   card.setAttribute("role", "presentation");
   card.append(root);

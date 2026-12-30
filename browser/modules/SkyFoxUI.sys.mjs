@@ -62,6 +62,57 @@ export const SkyFoxUI = {
     if (pending()) {
       this._applyPrefs(Services.prefs.getBoolPref(CLASSIC_PREF, false));
     }
+    this._migrateHome();
+    this._applyProxy();
+    for (let name of [
+      "skyfox.proxy.enabled",
+      "skyfox.proxy.type",
+      "skyfox.proxy.host",
+      "skyfox.proxy.port",
+    ]) {
+      Services.prefs.addObserver(name, this);
+    }
+  },
+
+  _migrateHome() {
+    if (Services.prefs.getBoolPref("skyfox.home.migrated", false)) {
+      return;
+    }
+    Services.prefs.setBoolPref("skyfox.home.migrated", true);
+    let page = Services.prefs.getIntPref("browser.startup.page", 1);
+    let home = Services.prefs.getStringPref("browser.startup.homepage", "");
+    if (page == 0 || home == "about:blank") {
+      Services.prefs.setIntPref("browser.startup.page", 1);
+      Services.prefs.setStringPref("browser.startup.homepage", "about:newtab");
+    }
+  },
+
+  _applyProxy() {
+    let enabled = Services.prefs.getBoolPref("skyfox.proxy.enabled", false);
+    let host = Services.prefs.getStringPref("skyfox.proxy.host", "").trim();
+    let port = Services.prefs.getIntPref("skyfox.proxy.port", 0);
+    let type = Services.prefs.getStringPref("skyfox.proxy.type", "socks");
+    if (!enabled || !host || port < 1 || port > 65535) {
+      if (Services.prefs.getBoolPref("skyfox.proxy.applied", false)) {
+        Services.prefs.setIntPref("network.proxy.type", 5);
+        Services.prefs.setBoolPref("skyfox.proxy.applied", false);
+      }
+      return;
+    }
+    Services.prefs.setBoolPref("skyfox.proxy.applied", true);
+    Services.prefs.setIntPref("network.proxy.type", 1);
+    if (type == "http") {
+      Services.prefs.setStringPref("network.proxy.http", host);
+      Services.prefs.setIntPref("network.proxy.http_port", port);
+      Services.prefs.setStringPref("network.proxy.ssl", host);
+      Services.prefs.setIntPref("network.proxy.ssl_port", port);
+      Services.prefs.setBoolPref("network.proxy.share_proxy_settings", true);
+    } else {
+      Services.prefs.setStringPref("network.proxy.socks", host);
+      Services.prefs.setIntPref("network.proxy.socks_port", port);
+      Services.prefs.setIntPref("network.proxy.socks_version", 5);
+      Services.prefs.setBoolPref("network.proxy.socks_remote_dns", true);
+    }
   },
 
   initWindow(win) {
@@ -72,7 +123,11 @@ export const SkyFoxUI = {
     }
   },
 
-  observe() {
+  observe(subject, topic, data) {
+    if (data && data.startsWith("skyfox.proxy.")) {
+      this._applyProxy();
+      return;
+    }
     let classic = Services.prefs.getBoolPref(CLASSIC_PREF, false);
     this._applyPrefs(classic);
     let win = lazy.BrowserWindowTracker.getTopWindow();

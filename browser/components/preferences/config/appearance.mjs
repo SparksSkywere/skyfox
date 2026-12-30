@@ -560,7 +560,7 @@ async function renderSkyFoxThemes() {
   let ntGroup = document.createElement("moz-radio-group");
   ntGroup.label = "New Tab background";
   ntGroup.description =
-    "Applies to blank New Tabs. Turn off Firefox Home on the Home page if you want this wallpaper instead of the heavy homepage.";
+    "Applies to the SkyFox homepage and New Tab. Pinned shortcuts stay on the page.";
   let customRadio;
   for (let [value, label] of [
     ["none", "None"],

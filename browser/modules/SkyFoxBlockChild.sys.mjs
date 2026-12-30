@@ -567,6 +567,28 @@ function formatCount(n) {
   return String(n);
 }
 
+function siteAllowsAds(win) {
+  let host = "";
+  try {
+    host = win.location.hostname.toLowerCase();
+  } catch (e) {
+    return false;
+  }
+  let listed = Services.prefs
+    .getStringPref("skyfox.block.allowSites", "")
+    .split(/[\s,]+/)
+    .map(line =>
+      line
+        .trim()
+        .toLowerCase()
+        .replace(/^https?:\/\//, "")
+        .split("/")[0]
+        .replace(/^\./, "")
+    )
+    .filter(Boolean);
+  return listed.some(site => host == site || host.endsWith("." + site));
+}
+
 function siteKind(win) {
   let host = "";
   try {
@@ -613,7 +635,7 @@ export class SkyFoxBlockChild extends JSWindowActorChild {
     }
     if (event.type == "DOMDocElementInserted") {
       if (event.target == this.document) {
-        if (pref("skyfox.block.enabled")) {
+        if (pref("skyfox.block.enabled") && !siteAllowsAds(win)) {
           this.#setup(win);
         }
       }
@@ -806,19 +828,40 @@ export class SkyFoxBlockChild extends JSWindowActorChild {
     if (!btn) {
       return;
     }
+    this.#styleDislikes(this.contentWindow);
+    let host =
+      btn.closest("dislike-button-view-model") || btn.parentElement || btn;
     let label = formatCount(this.#dislikes);
-    let text =
-      btn.querySelector(".skyfox-dislike-count") ||
-      btn.querySelector(".yt-spec-button-shape-next__button-text-content") ||
-      btn.querySelector(".ytSpecButtonShapeNextButtonTextContent");
+    let text = host.querySelector(":scope > .skyfox-dislike-count");
     if (!text) {
       text = document.createElement("span");
       text.className = "skyfox-dislike-count";
-      text.style.marginInlineStart = "6px";
-      btn.appendChild(text);
+      btn.insertAdjacentElement("afterend", text);
     }
     if (text.textContent != label) {
       text.textContent = label;
     }
+  }
+
+  #styleDislikes(win) {
+    if (!win || sheets.has("dislikes")) {
+      if (win && sheets.has("dislikes")) {
+        win.windowUtils.addSheet(
+          sheets.get("dislikes"),
+          win.windowUtils.USER_SHEET
+        );
+      }
+      return;
+    }
+    let css = `dislike-button-view-model{display:inline-flex!important;align-items:center;width:auto!important;}
+.skyfox-dislike-count{display:inline-flex;align-items:center;margin-inline:6px 8px;font-size:1.4rem;line-height:1.8rem;white-space:nowrap;position:static;}`;
+    let sheet = sheetService().preloadSheet(
+      Services.io.newURI(
+        "data:text/css;charset=utf-8," + encodeURIComponent(css)
+      ),
+      sheetService().USER_SHEET
+    );
+    sheets.set("dislikes", sheet);
+    win.windowUtils.addSheet(sheet, win.windowUtils.USER_SHEET);
   }
 }

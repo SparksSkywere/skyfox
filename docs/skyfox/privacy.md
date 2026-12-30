@@ -40,6 +40,7 @@ History, cookies, passwords and your session are kept when SkyFox closes. You ca
 The ad and tracker list ships inside SkyFox. It is never downloaded or updated in the background.
 
 - Requests to listed hosts are blocked when a page loads content from them.
+- A site listed under **Show ads on these sites** can load ads. Other sites stay blocked.
 - YouTube, Twitch, Reddit, Facebook and X have extra handling for ads and promoted posts.
 - Social widgets from other sites wait for a click before they load.
 - Third parties that set cookies across several sites lose their cookies and referrers for the rest of the session.
@@ -56,6 +57,8 @@ The ad and tracker list ships inside SkyFox. It is never downloaded or updated i
 | Return YouTube Dislike | When you watch YouTube | The video ID |
 | Widevine | When a site needs DRM | Requests to download or update the playback plugin |
 | Add-ons | When you install or update an extension | Requests to the extension's update server |
+| Language packs | When you install a browser language | Requests to Mozilla's add-on service |
+| Your proxy or VPN endpoint | Only if you turn on Private connection | The browsing traffic you send through that address |
 | Mozilla account and Sync | Only if you sign in | Your account and synced data |
 | GitHub | When you open About SkyFox in Settings or Help | A request for the latest release |
 

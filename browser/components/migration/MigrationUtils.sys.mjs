@@ -61,6 +61,17 @@ const MIGRATOR_MODULES = Object.freeze({
       "moz-src:///browser/components/migration/FirefoxProfileMigrator.sys.mjs",
     platforms: ["linux", "macosx", "win"],
   },
+  // SkyFox: import from an installed Firefox or LibreWolf profile.
+  FirefoxBrowserMigrator: {
+    moduleURI:
+      "moz-src:///browser/components/migration/GeckoProfileMigrator.sys.mjs",
+    platforms: ["linux", "macosx", "win"],
+  },
+  LibreWolfProfileMigrator: {
+    moduleURI:
+      "moz-src:///browser/components/migration/GeckoProfileMigrator.sys.mjs",
+    platforms: ["linux", "macosx", "win"],
+  },
   FirefoxSelectableProfileMigrator: {
     moduleURI:
       "moz-src:///browser/components/migration/FirefoxSelectableProfileMigrator.sys.mjs",
@@ -542,6 +553,8 @@ class MigrationUtils {
       "Opera GX": "opera-gx",
       "Brave Web Browser": "brave", // Windows, Linux
       Brave: "brave", // OS X
+      Firefox: "firefox",
+      LibreWolf: "librewolf",
       "Google Chrome": "chrome", // Windows, Linux
       Chrome: "chrome", // OS X
       Chromium: "chromium", // Windows, OS X
@@ -1299,6 +1312,7 @@ class MigrationUtils {
     "opera-gx": 14,
     vivaldi: 13,
     arc: 15,
+    librewolf: 16,
   });
 
   getSourceIdForTelemetry(sourceName) {

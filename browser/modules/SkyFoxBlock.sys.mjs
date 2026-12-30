@@ -11,6 +11,7 @@ const ENABLED_PREF = "skyfox.block.enabled";
 const STANDARD_PREF = "skyfox.block.standard";
 const VENDORS_PREF = "skyfox.block.vendors";
 const CUSTOM_PREF = "skyfox.block.custom";
+const ALLOW_SITES_PREF = "skyfox.block.allowSites";
 const VIDEO_PREF = "skyfox.block.videoAds";
 const SEARCH_AI_PREF = "skyfox.block.searchAi";
 const HEURISTIC_PREF = "skyfox.privacy.heuristics";
@@ -475,6 +476,15 @@ export const SkyFoxBlock = {
     }
     this._hosts = hosts;
     this._explicit = explicit;
+    this._allowSites = new Set();
+    for (let line of Services.prefs
+      .getStringPref(ALLOW_SITES_PREF, "")
+      .split(/[\s,]+/)) {
+      let host = cleanHost(line.replace(/^https?:\/\//i, "").split("/")[0]);
+      if (host) {
+        this._allowSites.add(host);
+      }
+    }
     this._prefs = {
       ads: Services.prefs.getBoolPref(ENABLED_PREF, true),
       danger: Services.prefs.getBoolPref(DANGER_PREF, true),
@@ -752,6 +762,9 @@ export const SkyFoxBlock = {
     if (this.isDangerous(host)) {
       return true;
     }
+    if (this.siteAllowsAds(this.pageHost(loadInfo))) {
+      return false;
+    }
 
     let path = pathOf(uri);
     let documentLoad =
@@ -784,6 +797,41 @@ export const SkyFoxBlock = {
       isDangerHost(host) &&
       !this.isAllowed(host)
     );
+  },
+
+  pageHost(loadInfo) {
+    try {
+      let uris = [
+        loadInfo?.browsingContext?.top?.currentURI,
+        loadInfo?.loadingPrincipal?.URI,
+      ];
+      for (let uri of uris) {
+        let host = hostOf(uri);
+        if (host) {
+          return cleanHost(host);
+        }
+      }
+    } catch (e) {}
+    return "";
+  },
+
+  siteAllowsAds(host) {
+    host = cleanHost(host);
+    if (!host || !this._allowSites) {
+      return false;
+    }
+    let cur = host;
+    while (cur) {
+      if (this._allowSites.has(cur)) {
+        return true;
+      }
+      let dot = cur.indexOf(".");
+      if (dot == -1) {
+        break;
+      }
+      cur = cur.slice(dot + 1);
+    }
+    return false;
   },
 
   isAllowed(host) {

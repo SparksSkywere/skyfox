@@ -591,6 +591,12 @@ export class AddonInternal {
       return Services.vc.compare(version, minVersion) >= 0;
     }
 
+    // SkyFox: language packs from the current Firefox release can install on
+    // this build even when the platform version is newer than the pack maximum.
+    if (this.type == "locale") {
+      return Services.vc.compare(version, minVersion) >= 0;
+    }
+
     return (
       Services.vc.compare(version, minVersion) >= 0 &&
       Services.vc.compare(version, maxVersion) <= 0

@@ -845,7 +845,22 @@ export var AddonRepository = {
     // This should be the API endpoint documented at:
     // http://addons-server.readthedocs.io/en/latest/topics/api/addons.html#language-tools
     let url = this._formatURLPref(PREF_GET_LANGPACKS);
+    let result = await this._readLangpacks(url);
+    // SkyFox: AMO has no language packs for this Nightly version string.
+    if (!result.length) {
+      let release = await this._firefoxReleaseVersion();
+      if (release) {
+        let fallback = url.replace(
+          /appversion=[^&]*/,
+          "appversion=" + encodeURIComponent(release)
+        );
+        result = await this._readLangpacks(fallback);
+      }
+    }
+    return result;
+  },
 
+  async _readLangpacks(url) {
     let response = await fetch(url, { credentials: "omit" });
     if (!response.ok) {
       throw new Error("fetching available language packs failed");
@@ -879,6 +894,22 @@ export var AddonRepository = {
     }
 
     return result;
+  },
+
+  async _firefoxReleaseVersion() {
+    try {
+      let response = await fetch(
+        "https://product-details.mozilla.org/1.0/firefox_versions.json",
+        { credentials: "omit" }
+      );
+      if (!response.ok) {
+        return "";
+      }
+      let data = await response.json();
+      return String(data.LATEST_FIREFOX_VERSION || "");
+    } catch (e) {
+      return "";
+    }
   },
 };
 
