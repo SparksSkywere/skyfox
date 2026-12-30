@@ -29,9 +29,10 @@ SkyFox is a fork of Firefox. Most of the repository is the Firefox source tree, 
 | `SkyFoxBlock.sys.mjs` | Blocks ad, tracker and dangerous hosts, and withholds cookies from suspected trackers. |
 | `SkyFoxBlockHosts.sys.mjs` | Generated host list. Edit `scripts/adlists/` or `scripts/Build-SkyFoxBlockHosts.py` instead. |
 | `SkyFoxDangerHosts.sys.mjs` | Patterns for scam and fake-update sites. |
-| `SkyFoxBlockChild.sys.mjs` | Site-specific ad handling and remembered video volume. |
-| `SkyFoxBlockParent.sys.mjs` | Fetches sponsor segments and dislike counts, and stores the remembered volume. |
-| `SkyFoxPrivacyChild.sys.mjs` | Replaces social widgets with a click-to-load button. |
+| `SkyFoxBlockChild.sys.mjs` | Site-specific ad handling. |
+| `SkyFoxBlockParent.sys.mjs` | Fetches sponsor segments and dislike counts. |
+| `SkyFoxVolumeChild.sys.mjs`, `SkyFoxVolumeParent.sys.mjs` | Remember and restore the volume chosen on each site. |
+| `SkyFoxPrivacyChild.sys.mjs` | Replaces social widgets with a click-to-load button and hides search AI overviews. |
 | `SkyFoxMemory.sys.mjs` | Unloads idle tabs and schedules memory cleanup. |
 | `SkyFoxMemoryChild.sys.mjs` | Releases unused memory inside a content process. |
 | `SkyFoxUI.sys.mjs` | Applies the classic toolbar layout and fills the status bar. |

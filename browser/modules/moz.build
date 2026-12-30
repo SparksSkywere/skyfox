@@ -156,6 +156,8 @@ EXTRA_JS_MODULES += [
     "SkyFoxNewTabParent.sys.mjs",
     "SkyFoxPrivacyChild.sys.mjs",
     "SkyFoxUI.sys.mjs",
+    "SkyFoxVolumeChild.sys.mjs",
+    "SkyFoxVolumeParent.sys.mjs",
     "TransientPrefs.sys.mjs",
     "UpdatePolicyEnforcer.sys.mjs",
     "URILoadingHelper.sys.mjs",

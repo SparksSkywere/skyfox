@@ -77,17 +77,107 @@ function labelForNode(doc, node) {
   return "";
 }
 
+const SEARCH_AI_CSS = {
+  google: [
+    ".M8OgIe",
+    "#eKIzJc",
+    "[data-attnms]",
+    "[data-async-type='folsrch']",
+    "[id^='folsrch']",
+    "a[href*='udm=50']",
+    "[role='listitem']:has(a[href*='udm=50'])",
+    "#m-x-content",
+    "div[data-hveid]:has(#m-x-content)",
+  ],
+  bing: [
+    "#b_genserp_container",
+    ".b_genserp_container",
+    "#copilot-search",
+    ".b_cs_canvas",
+    "cib-serp",
+  ],
+  duckduckgo: [
+    "[data-testid='duckassist']",
+    ".module--duckassist",
+    "#duckassist",
+  ],
+  yahoo: ["#SearchAiOverview", ".dd.assist", "[data-yla='assist']"],
+};
+
+function searchKind(host) {
+  host = (host || "").toLowerCase();
+  if (/(^|\.)google\.[a-z.]+$/.test(host)) {
+    return "google";
+  }
+  if (host == "bing.com" || host.endsWith(".bing.com")) {
+    return "bing";
+  }
+  if (host == "duckduckgo.com" || host.endsWith(".duckduckgo.com")) {
+    return "duckduckgo";
+  }
+  if (host == "search.yahoo.com" || host.endsWith(".search.yahoo.com")) {
+    return "yahoo";
+  }
+  return "";
+}
+
 export class SkyFoxPrivacyChild extends JSWindowActorChild {
-  handleEvent() {
+  #aiObserver = null;
+
+  handleEvent(event) {
+    let doc = this.document;
+    if (!doc?.documentElement) {
+      return;
+    }
+    if (event.type == "DOMDocElementInserted") {
+      this.#hideSearchAi(doc);
+    }
     if (!Services.prefs.getBoolPref("skyfox.privacy.widgets", true)) {
       return;
     }
-    let doc = this.document;
-    if (!doc?.documentElement || labelForHost(doc.location.hostname)) {
+    if (labelForHost(doc.location.hostname)) {
       return;
     }
     for (let node of doc.querySelectorAll(WIDGET_SELECTOR)) {
       this.#replace(doc, node);
+    }
+  }
+
+  didDestroy() {
+    this.#aiObserver?.disconnect();
+    this.#aiObserver = null;
+  }
+
+  #hideSearchAi(doc) {
+    if (!Services.prefs.getBoolPref("skyfox.block.searchAi", true)) {
+      return;
+    }
+    let kind = searchKind(doc.location?.hostname);
+    let selectors = SEARCH_AI_CSS[kind];
+    if (!selectors) {
+      return;
+    }
+    let hide = () => {
+      for (let node of doc.querySelectorAll(selectors.join(","))) {
+        if (
+          node.id == "search" ||
+          node.id == "rso" ||
+          node.id == "center_col" ||
+          node.id == "b_results" ||
+          node.querySelector("#search, #rso, #center_col, #b_results")
+        ) {
+          continue;
+        }
+        node.style.setProperty("display", "none", "important");
+      }
+    };
+    hide();
+    if (!this.#aiObserver) {
+      this.#aiObserver = new doc.defaultView.MutationObserver(hide);
+      this.#aiObserver.observe(doc.documentElement, {
+        childList: true,
+        subtree: true,
+      });
     }
   }
 

@@ -1,6 +1,6 @@
 # SkyFox documentation
 
-These guides cover SkyFox 1.1, the Windows browser from Skywere Industries.
+These guides cover SkyFox 1.2, the Windows browser from Skywere Industries.
 
 ## For users
 

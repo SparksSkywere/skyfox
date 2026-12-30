@@ -86,34 +86,8 @@ async function loadDislikes(id) {
   return Number.isFinite(count) ? count : null;
 }
 
-function volumeSite(host) {
-  if (/(^|\.)youtube\.com$/.test(host)) {
-    return "youtube";
-  }
-  if (/^(www\.)?(x|twitter)\.com$/.test(host)) {
-    return "x";
-  }
-  return "";
-}
-
 export class SkyFoxBlockParent extends JSWindowActorParent {
   receiveMessage(msg) {
-    if (msg.name == "volume") {
-      let site = volumeSite(this.manager.documentURI?.asciiHost || "");
-      let percent = msg.data;
-      if (
-        site &&
-        Number.isInteger(percent) &&
-        percent >= 0 &&
-        percent <= 100 &&
-        this.browsingContext == this.browsingContext.top &&
-        !this.browsingContext.usePrivateBrowsing &&
-        Services.prefs.getBoolPref("skyfox.media.rememberVolume", true)
-      ) {
-        Services.prefs.setIntPref("skyfox.media.volume." + site, percent);
-      }
-      return null;
-    }
     let id = msg.data;
     let uri = this.manager.documentURI;
     if (

@@ -214,6 +214,17 @@ Minor point releases (1.0.x, 3.6.x, 52.0.x, 115.0.x, 140.x, 153.x, and so on) ar
 
 Skywere Industries. Windows desktop. Proton chrome, not Nova. Speech synthesis stays. On-device speech recognition, llama, ONNX, and Firefox Labs are gone.
 
+### 1.2 (30 December 2026)
+
+- Tab timeout now unloads every website, including sites that ask before leaving and tabs in private windows.
+- Tabs and browsing settings have a Tab timeout section to choose the time and list sites to exclude.
+- Video and audio volume is remembered on every site and updates whenever the volume changes.
+- Disable AI Overview is on by default and keeps search engines from loading AI overviews.
+- Ad blocking is grouped into social media, search and shopping, and ad networks, with TikTok, LinkedIn, Pinterest and Snapchat added.
+- Additional protection can disable WebRTC, hide battery status and block game controllers.
+- Newer certificate-transparency logs, add-on blocklist data and HSTS preload entries.
+- About SkyFox checks the GitHub releases page for a newer SkyFox version.
+
 ### 1.1 (29 December 2026)
 
 Rebased on Firefox Nightly 164.0a1.

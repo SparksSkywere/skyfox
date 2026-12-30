@@ -6,7 +6,7 @@ Download the installer from the [releases page](https://github.com/SparksSkywere
 
 The installer is not code-signed. If Windows SmartScreen appears, choose **More info** and then **Run anyway**, after checking that the file came from the official releases page.
 
-SkyFox has no automatic updater. To upgrade, close SkyFox and run the installer for the new release. Bookmarks, history, passwords and settings stay in your profile.
+SkyFox does not install updates by itself. **Help → About SkyFox** checks GitHub and says when a newer release is available. To upgrade, close SkyFox and run the installer for that release. Bookmarks, history, passwords and settings stay in your profile.
 
 To remove SkyFox, uninstall it from **Settings → Apps** in Windows.
 
@@ -46,7 +46,8 @@ Open **Settings → Privacy and security** and find **SkyFox ads and extras**.
 | Withhold cookies from trackers seen on several sites | Removes cookies and referrers from requests to third parties that set cookies across several sites. This list is kept only for the current session. |
 | Replace social buttons with a click-to-load prompt | Embedded social widgets load only after you click them. |
 | Warn on dangerous or deceptive sites | Blocks sites whose names match known scam patterns. |
-| Remember video volume on YouTube and X | Keeps the volume you chose when a new video starts or the page reloads. |
+
+SkyFox also remembers the volume you set on a site, including YouTube and X, and uses that level again when the next video or audio starts. Changing the volume updates the remembered level.
 
 ### JavaScript protection
 
@@ -57,6 +58,16 @@ Open **Settings → Privacy and security** and find **SkyFox ads and extras**.
 
 Both settings apply to sites opened after you change them.
 
+### Additional protection
+
+| Setting | What it does |
+| --- | --- |
+| Disable WebRTC | Stops websites from opening real-time audio, video and data connections. Browser video calls will not work while this is on. Off by default. |
+| Hide battery status from websites | Websites cannot read the battery level. On by default. |
+| Block game controllers on websites | Stops pages from seeing connected controllers. Off by default. |
+
+While WebRTC stays available, SkyFox also keeps pages from seeing the computer's local network address through WebRTC.
+
 ### Advertisements
 
 | Setting | What it does |
@@ -66,9 +77,9 @@ Both settings apply to sites opened after you change them.
 | Block in-player video ads | Removes or skips video ads on YouTube and similar sites. |
 | Skip YouTube sponsor segments and cards | Skips sponsor, self-promotion and interaction segments using SponsorBlock. |
 | Show YouTube dislike counts | Shows counts from Return YouTube Dislike. |
-| Allow search-engine AI overviews | Lets pages load Google and Microsoft AI features. They are blocked by default. |
+| Disable AI Overview | Keeps Google, Bing, DuckDuckGo and Yahoo from loading AI overviews and AI Mode. On by default. Google searches open the plain web results. |
 
-**Ad loaders** turns blocking on or off for each company: Google, Microsoft, Apple, Amazon, Meta, X / Twitter, Twitch, Reddit and general ad networks.
+Ad blocking is grouped as **Social media ads**, **Search, shopping and device ads**, and **Ad networks and trackers**. Each group can be turned off together, or one site at a time. Social media covers Meta, X / Twitter, Reddit, TikTok, LinkedIn, Pinterest, Snapchat and Twitch.
 
 **Custom hosts** blocks extra domains and their subdomains when a page loads content from them. Enter one domain per line, such as `ads.example.com`. Opening a blocked domain directly in the address bar still works.
 
@@ -80,10 +91,19 @@ Open **Settings → Tabs and browsing** and find **SkyFox tabs**.
 
 - **Close the window when the last tab is closed.**
 - **Unload inactive tabs when memory is low.**
-- **Unload background tabs left unused for 20 minutes, or sooner when memory use is high.** When SkyFox uses more than 2 GB, tabs idle for 10 minutes can be unloaded too. Pinned tabs, tabs playing sound or picture-in-picture, split views and tabs that are sharing your screen or devices stay loaded.
 - **Free unused JavaScript and page memory from background tabs and closed pages.**
 
-An unloaded tab reloads when you select it.
+### Tab timeout
+
+**Tab timeout**, on the same page, unloads background tabs you have not used for a set time.
+
+- **Unload unused background tabs** turns the timeout on or off.
+- **Unload after (minutes)** sets how long a tab can sit unused. The default is 20 minutes.
+- **Never unload these sites** lists sites and URLs to leave alone, one per line. `example.com` covers that site and its subdomains. `https://example.org/inbox` covers only that part of the site.
+
+The timeout applies to every website, including private windows. Pinned tabs and tabs that are playing sound, showing picture-in-picture or in a call stay loaded.
+
+An unloaded tab reloads when you select it. Unsaved work on a page can be lost, so add sites where you keep drafts open to the exclusion list.
 
 ## Search
 
@@ -111,9 +131,9 @@ These can be changed in `about:config`.
 
 | Preference | Default | Meaning |
 | --- | --- | --- |
-| `skyfox.memory.unloadIdleMinutes` | `20` | Minutes before an idle background tab is unloaded. `0` turns this off. |
-| `skyfox.memory.budgetMB` | `2048` | Total memory above which idle tabs are unloaded sooner. `0` turns this off. |
+| `skyfox.memory.unloadIdleMinutes` | `20` | Minutes before an idle background tab is unloaded. |
+| `skyfox.memory.unloadExclude` | empty | Sites and URLs the tab timeout leaves loaded. |
 | `skyfox.ui.classic` | `true` | Use the classic layout. |
 | `skyfox.newtab.background.mode` | `none` | `none`, `builtin`, `theme` or `custom`. |
 | `skyfox.block.custom` | empty | Extra hosts to block. |
-| `skyfox.update.githubRepo` | empty | `owner/name` of a GitHub repository that **Help → About SkyFox** checks for a newer release. |
+| `skyfox.update.githubRepo` | `SparksSkywere/skyfox` | `owner/name` of the GitHub repository that **Help → About SkyFox** checks for a newer release. Empty turns the check off. |

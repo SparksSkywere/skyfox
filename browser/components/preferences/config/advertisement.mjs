@@ -4,18 +4,36 @@
 
 // SkyFox ad-blocking and privacy controls shown on the Privacy settings page.
 
-const VENDORS = [
-  ["google", "Google ads and analytics"],
-  ["microsoft", "Microsoft ads and telemetry"],
-  ["apple", "Apple ads and metrics"],
-  ["amazon", "Amazon ads"],
-  ["meta", "Meta ads and pixels"],
-  ["twitter", "X / Twitter ads"],
-  ["twitch", "Twitch ads"],
-  ["reddit", "Reddit ads"],
-  ["networks", "Ad networks and trackers"],
+const GROUPS = [
+  {
+    label: "Social media ads",
+    vendors: [
+      ["meta", "Meta, Facebook and Instagram"],
+      ["twitter", "X / Twitter"],
+      ["reddit", "Reddit"],
+      ["tiktok", "TikTok"],
+      ["linkedin", "LinkedIn"],
+      ["pinterest", "Pinterest"],
+      ["snapchat", "Snapchat"],
+      ["twitch", "Twitch"],
+    ],
+  },
+  {
+    label: "Search, shopping and device ads",
+    vendors: [
+      ["google", "Google ads and analytics"],
+      ["microsoft", "Microsoft ads and telemetry"],
+      ["apple", "Apple ads and metrics"],
+      ["amazon", "Amazon ads"],
+    ],
+  },
+  {
+    label: "Ad networks and trackers",
+    vendors: [["networks", "Independent ad networks and trackers"]],
+  },
 ];
 
+const VENDORS = GROUPS.flatMap(group => group.vendors);
 const DEFAULT_VENDORS = VENDORS.map(v => v[0]).join(",");
 
 function vendorSet() {
@@ -82,6 +100,7 @@ function applyEasyPrivacy(strict) {
   Services.prefs.setBoolPref("skyfox.privacy.widgets", true);
   Services.prefs.setBoolPref("skyfox.protect.dangerous", true);
   Services.prefs.setBoolPref("skyfox.block.enabled", true);
+  Services.prefs.setBoolPref("skyfox.block.searchAi", true);
   for (let box of document.querySelectorAll("#skyfox-ads moz-checkbox")) {
     box.refresh?.();
   }
@@ -91,6 +110,64 @@ function privacyHost() {
   return document.querySelector(
     'setting-pane[data-category="panePrivacy"] setting-group[groupid="etpStatus"]'
   );
+}
+
+function vendorBox(id, label, selected) {
+  let box = document.createElement("moz-checkbox");
+  box.label = label;
+  box.dataset.vendor = id;
+  box.checked = selected.has(id);
+  box.addEventListener("change", () => {
+    let next = vendorSet();
+    if (box.checked) {
+      next.add(id);
+    } else {
+      next.delete(id);
+    }
+    writeVendors(next);
+    box
+      .closest("moz-fieldset")
+      ?.querySelector("moz-checkbox[data-group]")
+      ?.refresh?.();
+  });
+  box.refresh = () => {
+    box.checked = vendorSet().has(id);
+  };
+  return box;
+}
+
+function groupBox(group, selected) {
+  let field = titledBox(group.label);
+  let ids = group.vendors.map(v => v[0]);
+  let master = document.createElement("moz-checkbox");
+  master.label = "Block " + group.label.toLowerCase();
+  master.dataset.group = "1";
+  master.checked = ids.every(id => selected.has(id));
+  master.addEventListener("change", () => {
+    let next = vendorSet();
+    for (let id of ids) {
+      if (master.checked) {
+        next.add(id);
+      } else {
+        next.delete(id);
+      }
+    }
+    writeVendors(next);
+    for (let box of field.querySelectorAll("moz-checkbox[data-vendor]")) {
+      box.refresh?.();
+    }
+  });
+  master.refresh = () => {
+    let current = vendorSet();
+    master.checked = ids.every(id => current.has(id));
+  };
+  field.append(master);
+  for (let [id, label] of group.vendors) {
+    let box = vendorBox(id, label, selected);
+    box.slot = "nested";
+    field.append(box);
+  }
+  return field;
 }
 
 function renderPrivacyAds() {
@@ -130,14 +207,7 @@ function renderPrivacyAds() {
       "Replace social buttons with a click-to-load prompt",
       "skyfox.privacy.widgets"
     ),
-    checkbox(
-      "Warn on dangerous or deceptive sites",
-      "skyfox.protect.dangerous"
-    ),
-    checkbox(
-      "Remember video volume on YouTube and X",
-      "skyfox.media.rememberVolume"
-    )
+    checkbox("Warn on dangerous or deceptive sites", "skyfox.protect.dangerous")
   );
   root.append(extras);
 
@@ -157,6 +227,25 @@ function renderPrivacyAds() {
   scripts.append(protect, noJit);
   root.append(scripts);
 
+  let extraProtect = titledBox("Additional protection");
+  let webrtc = checkbox("Disable WebRTC", "skyfox.protect.webrtc");
+  webrtc.description =
+    "Stops websites from opening real-time audio, video and data connections. Video calls in the browser will not work while this is on.";
+  let battery = checkbox(
+    "Hide battery status from websites",
+    "skyfox.protect.battery"
+  );
+  battery.description =
+    "Websites cannot read the battery level, which some pages use to recognise a device.";
+  let gamepad = checkbox(
+    "Block game controllers on websites",
+    "skyfox.protect.gamepad"
+  );
+  gamepad.description =
+    "Stops pages from seeing connected controllers. Browser games that need a controller will not see it.";
+  extraProtect.append(webrtc, battery, gamepad);
+  root.append(extraProtect);
+
   let ads = titledBox("Advertisements");
   ads.append(
     checkbox("Block advertisements", "skyfox.block.enabled"),
@@ -173,30 +262,14 @@ function renderPrivacyAds() {
       "Show YouTube dislike counts (sends the video ID to Return YouTube Dislike)",
       "skyfox.youtube.dislikes"
     ),
-    checkbox("Allow search-engine AI overviews", "skyfox.block.searchAi", {
-      invert: true,
-    })
+    checkbox("Disable AI Overview", "skyfox.block.searchAi")
   );
   root.append(ads);
 
-  let field = titledBox("Ad loaders");
   let selected = vendorSet();
-  for (let [id, label] of VENDORS) {
-    let box = document.createElement("moz-checkbox");
-    box.label = label;
-    box.checked = selected.has(id);
-    box.addEventListener("change", () => {
-      let next = vendorSet();
-      if (box.checked) {
-        next.add(id);
-      } else {
-        next.delete(id);
-      }
-      writeVendors(next);
-    });
-    field.append(box);
+  for (let group of GROUPS) {
+    root.append(groupBox(group, selected));
   }
-  root.append(field);
 
   let custom = document.createElement("moz-textarea");
   custom.label = "Custom hosts, one per line";

@@ -50,6 +50,15 @@ const VENDOR_HOSTS = {
   ],
   twitch: ["ads.twitch.tv", "ad.twitch.tv", "countess.twitch.tv"],
   reddit: ["alb.reddit.com", "events.redditmedia.com", "pixel.reddit.com"],
+  tiktok: [
+    "ads.tiktok.com",
+    "analytics.tiktok.com",
+    "analytics-sg.tiktok.com",
+    "business-api.tiktok.com",
+  ],
+  linkedin: ["ads.linkedin.com", "px.ads.linkedin.com", "snap.licdn.com"],
+  pinterest: ["ads.pinterest.com", "ct.pinterest.com", "trk.pinterest.com"],
+  snapchat: ["tr.snapchat.com", "sc-static.net", "ads.snapchat.com"],
   networks: [
     "taboola.com",
     "outbrain.com",
@@ -116,7 +125,12 @@ const SEARCH_AI_HOSTS = new Set([
   "sydney.bing.com",
 ]);
 
-const SEARCH_AI_PATHS = ["/async/folae"];
+const SEARCH_AI_PATHS = [
+  "/async/folae",
+  "/async/folsrch",
+  "/async/folif",
+  "/async/folwr",
+];
 
 const VIDEO_AD_PATHS = [
   "/pagead",
@@ -147,7 +161,12 @@ const DEFAULT_VENDORS = Object.keys(VENDOR_HOSTS).join(",");
 const LEGACY_LEARNED_FILE = "skyfox-learned.json";
 const COOKIEBLOCK_THRESHOLD = 2;
 const HEURISTIC_LIMIT = 500;
-const PREF_BRANCHES = ["skyfox.block.", "skyfox.privacy.", "skyfox.protect."];
+const PREF_BRANCHES = [
+  "skyfox.block.",
+  "skyfox.privacy.",
+  "skyfox.protect.",
+  "skyfox.media.",
+];
 const OBSERVER_TOPICS = [
   "http-on-modify-request",
   "http-on-examine-response",
@@ -312,6 +331,7 @@ export const SkyFoxBlock = {
     } catch (e) {}
     this.migrateWindowsDarkMode();
     this.migratePrivacy();
+    this.migrateVendors();
     IOUtils.remove(PathUtils.join(PathUtils.profileDir, LEGACY_LEARNED_FILE), {
       ignoreAbsent: true,
     }).catch(Cu.reportError);
@@ -355,10 +375,29 @@ export const SkyFoxBlock = {
       Cu.reportError(e);
     }
     try {
+      ChromeUtils.registerWindowActor("SkyFoxVolume", {
+        parent: {
+          esModuleURI: "resource:///modules/SkyFoxVolumeParent.sys.mjs",
+        },
+        child: {
+          esModuleURI: "resource:///modules/SkyFoxVolumeChild.sys.mjs",
+          events: {
+            DOMDocElementInserted: {},
+          },
+        },
+        allFrames: true,
+        safeForUntrustedWebProcess: true,
+        matches: ["http://*/*", "https://*/*"],
+      });
+    } catch (e) {
+      Cu.reportError(e);
+    }
+    try {
       ChromeUtils.registerWindowActor("SkyFoxPrivacy", {
         child: {
           esModuleURI: "resource:///modules/SkyFoxPrivacyChild.sys.mjs",
           events: {
+            DOMDocElementInserted: {},
             DOMContentLoaded: {},
           },
         },
@@ -384,6 +423,7 @@ export const SkyFoxBlock = {
     }
     try {
       ChromeUtils.unregisterWindowActor("SkyFoxBlock");
+      ChromeUtils.unregisterWindowActor("SkyFoxVolume");
       ChromeUtils.unregisterWindowActor("SkyFoxPrivacy");
     } catch (e) {}
     this._hosts = null;
@@ -437,9 +477,56 @@ export const SkyFoxBlock = {
       danger: Services.prefs.getBoolPref(DANGER_PREF, true),
       video: Services.prefs.getBoolPref(VIDEO_PREF, true),
       searchAi: Services.prefs.getBoolPref(SEARCH_AI_PREF, true),
+      webrtc: Services.prefs.getBoolPref("skyfox.protect.webrtc", false),
+      battery: Services.prefs.getBoolPref("skyfox.protect.battery", true),
+      gamepad: Services.prefs.getBoolPref("skyfox.protect.gamepad", false),
       heuristics: Services.prefs.getBoolPref(HEURISTIC_PREF, true),
       google: enabled.has("google"),
     };
+    if (Services.appinfo.processType == Ci.nsIXULRuntime.PROCESS_TYPE_DEFAULT) {
+      this.applyProtection();
+    }
+  },
+
+  applyProtection() {
+    try {
+      Services.prefs.setBoolPref(
+        "media.peerconnection.enabled",
+        !Services.prefs.getBoolPref("skyfox.protect.webrtc", false)
+      );
+      Services.prefs.setBoolPref(
+        "dom.battery.enabled",
+        !Services.prefs.getBoolPref("skyfox.protect.battery", true)
+      );
+      Services.prefs.setBoolPref(
+        "dom.gamepad.enabled",
+        !Services.prefs.getBoolPref("skyfox.protect.gamepad", false)
+      );
+    } catch (e) {
+      Cu.reportError(e);
+    }
+  },
+
+  migrateVendors() {
+    if (Services.prefs.getBoolPref("skyfox.block.vendorsMigrated", false)) {
+      return;
+    }
+    Services.prefs.setBoolPref("skyfox.block.vendorsMigrated", true);
+    let current = Services.prefs
+      .getStringPref(VENDORS_PREF, DEFAULT_VENDORS)
+      .split(",")
+      .map(v => v.trim())
+      .filter(Boolean);
+    let next = new Set(current);
+    for (let id of ["tiktok", "linkedin", "pinterest", "snapchat"]) {
+      next.add(id);
+    }
+    Services.prefs.setStringPref(
+      VENDORS_PREF,
+      Object.keys(VENDOR_HOSTS)
+        .filter(id => next.has(id))
+        .join(",")
+    );
   },
 
   migratePrivacy() {
@@ -506,6 +593,7 @@ export const SkyFoxBlock = {
     }
 
     if (topic == "http-on-modify-request") {
+      this.rewriteSearchAi(channel);
       if (this.shouldCancel(channel)) {
         try {
           channel.cancel(this.cancelCode(channel));
@@ -528,6 +616,28 @@ export const SkyFoxBlock = {
       return Cr.NS_ERROR_MALWARE_URI;
     }
     return Cr.NS_BINDING_ABORTED;
+  },
+
+  rewriteSearchAi(channel) {
+    this.ensureReady();
+    if (!this._prefs.searchAi) {
+      return;
+    }
+    try {
+      if (channel.loadInfo?.loadingPrincipal?.isSystemPrincipal) {
+        return;
+      }
+      if (
+        channel.loadInfo?.externalContentPolicyType !==
+        Ci.nsIContentPolicy.TYPE_DOCUMENT
+      ) {
+        return;
+      }
+      let next = this.plainSearchURI(channel.URI);
+      if (next) {
+        channel.redirectTo(next);
+      }
+    } catch (e) {}
   },
 
   shouldCancel(channel) {
@@ -568,21 +678,25 @@ export const SkyFoxBlock = {
     if (this.isDangerous(host)) {
       return true;
     }
+
+    let path = pathOf(uri);
+    let documentLoad =
+      loadInfo?.externalContentPolicyType === Ci.nsIContentPolicy.TYPE_DOCUMENT;
     if (
-      !this._prefs.ads ||
-      loadInfo?.externalContentPolicyType === Ci.nsIContentPolicy.TYPE_DOCUMENT
+      this._prefs.searchAi &&
+      !documentLoad &&
+      this.isSearchAi(path, host, uri)
     ) {
+      return true;
+    }
+    if (!this._prefs.ads || documentLoad) {
       return false;
     }
 
-    let path = pathOf(uri);
     if (this._prefs.video && this.isVideoAd(path, host)) {
       return true;
     }
     if (this._prefs.google && this.isGoogleDisplayAd(path, host)) {
-      return true;
-    }
-    if (this._prefs.searchAi && this.isSearchAi(path, host)) {
       return true;
     }
     return this.hostBlocked(host);
@@ -617,7 +731,7 @@ export const SkyFoxBlock = {
     return false;
   },
 
-  isSearchAi(path, host) {
+  isSearchAi(path, host, uri) {
     if (SEARCH_AI_HOSTS.has(host)) {
       return true;
     }
@@ -625,13 +739,71 @@ export const SkyFoxBlock = {
       return (
         path.includes("/chat") ||
         path.includes("/turing") ||
-        path.includes("/sydney")
+        path.includes("/sydney") ||
+        path.includes("/copilot")
       );
     }
-    if (host == "google.com" || host.endsWith(".google.com")) {
-      return SEARCH_AI_PATHS.some(p => path.includes(p));
+    if (this.isGoogleHost(host)) {
+      return (
+        SEARCH_AI_PATHS.some(p => path.includes(p)) ||
+        path.includes("asearch=arc")
+      );
     }
     return false;
+  },
+
+  isGoogleHost(host) {
+    return /(^|\.)google\.[a-z.]+$/.test(host);
+  },
+
+  plainSearchURI(uri) {
+    if (!uri?.schemeIs("https") && !uri?.schemeIs("http")) {
+      return null;
+    }
+    let host = cleanHost(hostOf(uri));
+    if (!this.isGoogleHost(host)) {
+      return null;
+    }
+    let path = "";
+    try {
+      path = uri.filePath;
+    } catch (e) {
+      return null;
+    }
+    if (path != "/search") {
+      return null;
+    }
+    let params;
+    try {
+      let query = uri.query || "";
+      params = new URLSearchParams(
+        query.startsWith("?") ? query.slice(1) : query
+      );
+    } catch (e) {
+      return null;
+    }
+    if (!params.get("q")) {
+      return null;
+    }
+    let changed = false;
+    if (params.get("udm") == "50") {
+      params.delete("udm");
+      changed = true;
+    }
+    if (!params.has("udm") && !params.has("tbm")) {
+      params.set("udm", "14");
+      changed = true;
+    }
+    if (!changed) {
+      return null;
+    }
+    try {
+      return Services.io.newURI(
+        uri.prePath + uri.filePath + "?" + params.toString()
+      );
+    } catch (e) {
+      return null;
+    }
   },
 
   isVideoAd(path, host) {

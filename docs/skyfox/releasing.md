@@ -7,7 +7,7 @@ SkyFox releases are published on the [releases page](https://github.com/SparksSk
 Update `skyfox.update.version` in `browser/branding/skyfox/pref/firefox-branding.js`:
 
 ```js
-pref("skyfox.update.version", "1.1");
+pref("skyfox.update.version", "1.2");
 ```
 
 The version shown in About SkyFox is the Firefox engine version. `skyfox.update.version` is the SkyFox release number.
@@ -35,7 +35,7 @@ Review what will be committed. Build output, installers, profiles and secrets ar
 
 ```powershell
 git add -A
-git commit -m "Release SkyFox 1.1"
+git commit -m "Release SkyFox 1.2"
 git push origin main
 ```
 
@@ -44,17 +44,13 @@ git push origin main
 Tag the commit with the same version and attach the installer:
 
 ```powershell
-gh release create v1.1 Dist\Installer.exe --repo SparksSkywere/skyfox --target main --title "SkyFox 1.1" --notes-file notes.md
+gh release create v1.2 Dist\Installer.exe --repo SparksSkywere/skyfox --target main --title "SkyFox 1.2" --notes-file notes.md
 ```
 
 Always pass `--repo SparksSkywere/skyfox`. The repository is a GitHub fork of Firefox, and without that flag `gh` can target Mozilla's repository.
 
 ## Update checks
 
-About SkyFox can compare `skyfox.update.version` with the latest GitHub release tag. The check is off by default. To turn it on for a build, set:
+About SkyFox compares `skyfox.update.version` with the latest GitHub release tag. From 1.2 the check uses `SparksSkywere/skyfox`. A leading `v` on the tag is ignored. The check only reports that a newer release exists. Users install it themselves.
 
-```js
-pref("skyfox.update.githubRepo", "SparksSkywere/skyfox");
-```
-
-A leading `v` on the tag is ignored. The check only reports that a newer release exists. Users install it themselves.
+SkyFox 1.1 leaves `skyfox.update.githubRepo` empty, so that build does not check GitHub until the pref is set to `SparksSkywere/skyfox`.

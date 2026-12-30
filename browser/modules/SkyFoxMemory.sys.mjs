@@ -5,44 +5,105 @@
 import {
   setInterval,
   clearInterval,
+  setTimeout,
+  clearTimeout,
 } from "resource://gre/modules/Timer.sys.mjs";
 import { XPCOMUtils } from "resource://gre/modules/XPCOMUtils.sys.mjs";
 
 const lazy = XPCOMUtils.declareLazy({
   BrowserWindowTracker: "resource:///modules/BrowserWindowTracker.sys.mjs",
-  TabUnloader: "moz-src:///browser/components/tabbrowser/TabUnloader.sys.mjs",
+  webrtcUI: "resource:///modules/webrtcUI.sys.mjs",
 });
 
 const ENABLED_PREF = "skyfox.memory.unloadIdleTabs";
 const MINUTES_PREF = "skyfox.memory.unloadIdleMinutes";
-const BUDGET_PREF = "skyfox.memory.budgetMB";
+const EXCLUDE_PREF = "skyfox.memory.unloadExclude";
 const TRIM_PREF = "skyfox.memory.trimBackgroundTabs";
+const FLUSH_TIMEOUT_MS = 5000;
 const CHECK_MS = 30000;
 const TRIM_AFTER_MS = 60000;
 const TRIM_EVERY_MS = 10 * 60000;
 const RETRIM_AFTER_MS = 2 * 60000;
 const RETRIM_GROWTH = 48 * 1024 * 1024;
 const RELEASE_EVERY_MS = 2 * 60000;
-const BUDGET_IDLE_MS = 10 * 60000;
 const ACTOR = "SkyFoxMemory";
 
-function keepLoaded(tab) {
+function siteURL(browser) {
+  let spec = browser.currentURI?.spec || "";
+  if (spec.startsWith("about:reader?")) {
+    spec = new URLSearchParams(spec.slice(spec.indexOf("?") + 1)).get("url");
+  }
+  let url = spec && URL.parse(spec);
+  return url && (url.protocol == "http:" || url.protocol == "https:")
+    ? url
+    : null;
+}
+
+function hostOf(url) {
+  return url.hostname.replace(/\.$/, "").replace(/^www\./, "");
+}
+
+function parseExclusions(text) {
+  let rules = [];
+  for (let entry of text.split(/\s+/)) {
+    entry = entry.replace(/^(\w+:\/\/)?\*\./, "$1");
+    if (!entry) {
+      continue;
+    }
+    let url = URL.parse(
+      /^[a-z][\w+.-]*:\/\//i.test(entry) ? entry : "https://" + entry
+    );
+    if (!url?.hostname) {
+      continue;
+    }
+    rules.push({
+      host: hostOf(url),
+      path: url.pathname.replace(/\/+$/, ""),
+      search: url.search,
+    });
+  }
+  return rules;
+}
+
+function isExcluded(url, rules) {
+  let host = hostOf(url);
+  return rules.some(
+    rule =>
+      (host == rule.host || host.endsWith("." + rule.host)) &&
+      (!rule.path ||
+        url.pathname == rule.path ||
+        url.pathname.startsWith(rule.path + "/")) &&
+      (!rule.search || url.search == rule.search)
+  );
+}
+
+function inUse(tab) {
+  let browser = tab.linkedBrowser;
+  return (
+    tab.selected ||
+    (tab.soundPlaying && !tab.muted) ||
+    tab.pictureinpicture ||
+    tab.hasAttribute("sharing") ||
+    tab.hasAttribute("is-being-shared") ||
+    !!tab.splitview?.tabs.some(other => other.selected) ||
+    lazy.webrtcUI.browserHasStreams(browser)
+  );
+}
+
+function keepLoaded(tab, rules) {
   let browser = tab.linkedBrowser;
   if (
     tab.pinned ||
-    tab.selected ||
-    tab.soundPlaying ||
-    tab.pictureinpicture ||
-    tab.splitview ||
-    tab.hasAttribute("busy") ||
-    tab.hasAttribute("sharing") ||
+    tab.closing ||
+    tab.undiscardable ||
     !browser?.isConnected ||
-    !browser.isRemoteBrowser
+    !browser.isRemoteBrowser ||
+    inUse(tab)
   ) {
     return true;
   }
-  let uri = browser.currentURI;
-  return !uri || !(uri.schemeIs("http") || uri.schemeIs("https"));
+  let url = siteURL(browser);
+  return !url || isExcluded(url, rules);
 }
 
 function* processesOf(bc) {
@@ -57,14 +118,6 @@ function* processesOf(bc) {
   }
 }
 
-function pidsOf(tab) {
-  let pids = new Set();
-  for (let global of processesOf(tab.linkedBrowser.browsingContext)) {
-    pids.add(global.osPid);
-  }
-  return pids;
-}
-
 function* loadedTabs() {
   for (let win of lazy.BrowserWindowTracker.orderedWindows) {
     for (let tab of win.gBrowser.tabs) {
@@ -76,10 +129,19 @@ function* loadedTabs() {
   }
 }
 
-async function discard(info) {
-  let { tab, gBrowser } = info;
-  await gBrowser.prepareDiscardBrowser(tab);
-  return !keepLoaded(tab) && gBrowser.discardBrowser(tab);
+async function flush(gBrowser, tab) {
+  let timer;
+  try {
+    await Promise.race([
+      gBrowser.prepareDiscardBrowser(tab),
+      new Promise(resolve => {
+        timer = setTimeout(resolve, FLUSH_TIMEOUT_MS);
+      }),
+    ]);
+  } catch (e) {
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function send(global, name) {
@@ -98,11 +160,11 @@ function isWeb(global) {
 
 // Releases memory left behind by closed pages, trims idle background tabs
 // and discards tabs that have been idle longer than
-// skyfox.memory.unloadIdleMinutes, or sooner while the browser is over
-// skyfox.memory.budgetMB.
+// skyfox.memory.unloadIdleMinutes, except sites in skyfox.memory.unloadExclude.
 export const SkyFoxMemory = {
   _timer: null,
   _running: false,
+  _lastUsed: new WeakMap(),
   _trimmed: new Map(),
   _pages: new Map(),
   _released: new Map(),
@@ -281,68 +343,47 @@ export const SkyFoxMemory = {
       return 0;
     }
     let idleMs = minutes * 60000;
-    let budget = Services.prefs.getIntPref(BUDGET_PREF, 0) * 1024 * 1024;
-    let candidates = await lazy.TabUnloader.getSortedTabs(
-      budget > 0 ? Math.min(idleMs, BUDGET_IDLE_MS) : idleMs
-    );
-    let now = Date.now();
+    let rules = parseExclusions(Services.prefs.getStringPref(EXCLUDE_PREF, ""));
+    let idle = tab =>
+      Date.now() - Math.max(tab.lastAccessed, this._lastUsed.get(tab) || 0) >=
+      idleMs;
     let unloaded = 0;
-    let recent = [];
-    for (let info of candidates) {
-      if (!lazy.TabUnloader.isDiscardable(info)) {
-        break;
-      }
-      if (keepLoaded(info.tab)) {
-        continue;
-      }
-      if (now - info.tab.lastAccessed < idleMs) {
-        recent.push(info);
-      } else if (await discard(info)) {
-        unloaded++;
-      }
-    }
-    if (budget > 0 && recent.length) {
-      let procs = await ChromeUtils.requestProcInfo();
-      let total = procs.memory;
-      let sizes = new Map();
-      for (let child of procs.children) {
-        total += child.memory;
-        sizes.set(child.pid, child.memory);
-      }
-      recent.sort((a, b) => a.tab.lastAccessed - b.tab.lastAccessed);
-      let eligible = new Set(recent.map(info => info.tab));
-      let pinned = new Set();
-      for (let tab of loadedTabs()) {
-        if (!eligible.has(tab)) {
-          for (let pid of pidsOf(tab)) {
-            pinned.add(pid);
-          }
-        }
-      }
-      for (let info of recent) {
-        if (total <= budget) {
-          break;
-        }
-        let main =
-          info.tab.linkedBrowser.browsingContext?.currentWindowGlobal?.osPid;
-        if (!main || pinned.has(main) || keepLoaded(info.tab)) {
+    for (let win of lazy.BrowserWindowTracker.orderedWindows) {
+      let gBrowser = win.gBrowser;
+      for (let tab of [...gBrowser.tabs]) {
+        let browser = tab.linkedBrowser;
+        if (!browser?.isConnected || !browser.isRemoteBrowser) {
           continue;
         }
-        let pids = pidsOf(info.tab);
-        if (!(await discard(info))) {
+        if (inUse(tab)) {
+          this._lastUsed.set(tab, Date.now());
           continue;
         }
-        unloaded++;
-        let live = new Set();
-        for (let tab of loadedTabs()) {
-          for (let pid of pidsOf(tab)) {
-            live.add(pid);
-          }
+        if (!idle(tab) || keepLoaded(tab, rules)) {
+          continue;
         }
-        for (let pid of pids) {
-          if (!live.has(pid)) {
-            total -= sizes.get(pid) || 0;
+        await flush(gBrowser, tab);
+        if (
+          win.closed ||
+          !Services.prefs.getBoolPref(ENABLED_PREF, false) ||
+          !idle(tab) ||
+          keepLoaded(tab, rules)
+        ) {
+          continue;
+        }
+        try {
+          // Sites with beforeunload handlers would otherwise never unload.
+          if (
+            gBrowser.discardBrowser(tab, {
+              forceDiscard: true,
+              renderDiscarded: false,
+              skipOnClose: false,
+            })
+          ) {
+            unloaded++;
           }
+        } catch (e) {
+          Cu.reportError(e);
         }
       }
     }

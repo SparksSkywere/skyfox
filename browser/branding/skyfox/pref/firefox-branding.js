@@ -18,10 +18,10 @@ pref("devtools.selfxss.count", 5);
 
 // owner/name of the GitHub repo whose latest release the About dialog checks.
 // Empty disables the check.
-pref("skyfox.update.githubRepo", "");
+pref("skyfox.update.githubRepo", "SparksSkywere/skyfox");
 pref("skyfox.update.autoCheck", true);
 // SkyFox release version, compared with the GitHub release tag.
-pref("skyfox.update.version", "1.1");
+pref("skyfox.update.version", "1.2");
 
 // Classic chrome. SkyFoxUI applies the toolbar layout once per profile.
 pref("browser.aboutaddons.novaThemesPickerEnabled", false);
@@ -170,8 +170,8 @@ pref("browser.tabs.unloadOnLowMemory", true);
 pref("browser.tabs.min_inactive_duration_before_unload", 600000);
 pref("skyfox.memory.unloadIdleTabs", true);
 pref("skyfox.memory.unloadIdleMinutes", 20);
-// Above this total, background tabs idle for 10 minutes are unloaded too.
-pref("skyfox.memory.budgetMB", 2048);
+// Sites or URLs that the tab timeout leaves loaded, one per line.
+pref("skyfox.memory.unloadExclude", "");
 pref("skyfox.memory.trimBackgroundTabs", true);
 pref("browser.tabs.fadeOutUnloadedTabs", true);
 pref("browser.tabs.remote.warmup.maxTabs", 1);
@@ -243,12 +243,13 @@ pref("media.mp4.frame-ends-across-fragments.enabled", false);
 pref("media.mediacapabilities.from-database", false);
 pref("media.allowed-to-play.enabled", false);
 pref("media.use-remote-encoder.video.platform", false);
-// Last volume chosen on YouTube and X, in percent. -1 means none yet.
-pref("skyfox.media.rememberVolume", true);
+// Last volume chosen on each site, in percent. -1 means none yet.
 pref("skyfox.media.volume.youtube", -1);
 pref("skyfox.media.volume.x", -1);
+pref("skyfox.media.volumes", "{}");
 pref("media.navigator.enabled", true);
 pref("media.peerconnection.enabled", true);
+pref("media.peerconnection.ice.default_address_only", true);
 pref("media.setsinkid.enabled", true);
 pref("media.navigator.permission.disabled", false);
 pref("permissions.default.microphone", 0);
@@ -327,7 +328,8 @@ pref("browser.newtab.preload", false);
 // Built-in request blocking. No extension, no list updates, no extra process.
 pref("skyfox.block.enabled", true);
 pref("skyfox.block.standard", true);
-pref("skyfox.block.vendors", "google,microsoft,apple,amazon,meta,twitter,twitch,reddit,networks");
+pref("skyfox.block.vendors", "google,microsoft,apple,amazon,meta,twitter,twitch,reddit,tiktok,linkedin,pinterest,snapchat,networks");
+pref("skyfox.block.vendorsMigrated", false);
 pref("skyfox.block.custom", "");
 pref("skyfox.block.videoAds", true);
 pref("skyfox.block.sponsors", true);
@@ -336,6 +338,10 @@ pref("skyfox.block.searchAi", true);
 pref("skyfox.privacy.heuristics", true);
 pref("skyfox.privacy.widgets", true);
 pref("skyfox.protect.dangerous", true);
+pref("skyfox.protect.webrtc", false);
+pref("skyfox.protect.battery", true);
+pref("skyfox.protect.gamepad", false);
+pref("dom.battery.enabled", false);
 
 // Tabs, mouse and colour scheme.
 pref("browser.tabs.opentabfor.middleclick", true);
