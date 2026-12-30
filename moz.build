@@ -340,14 +340,17 @@ DIRS += [
     "build",
     "config",
     "python",
-    "testing",
     "third_party/python",
 ]
+
+# SkyFox release builds skip the test and CI trees.
+if CONFIG["ENABLE_TESTS"]:
+    DIRS += ["testing"]
 
 if CONFIG["MOZ_APPSERVICES_IN_TREE"]:
     DIRS += ["third_party/application-services"]
 
-if not CONFIG["JS_STANDALONE"]:
+if not CONFIG["JS_STANDALONE"] and CONFIG["ENABLE_TESTS"]:
     DIRS += ["taskcluster"]
 
 if not CONFIG["JS_STANDALONE"] or not CONFIG["MOZ_BUILD_APP"]:

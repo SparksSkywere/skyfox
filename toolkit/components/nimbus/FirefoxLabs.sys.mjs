@@ -51,6 +51,7 @@ export class FirefoxLabs {
       throw new Error("FirefoxLabs can only be created in the main process");
     }
 
+    // SkyFox does not ship Firefox Labs.
     return new FirefoxLabs([]);
   }
 

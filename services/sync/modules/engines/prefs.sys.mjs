@@ -183,6 +183,16 @@ PrefStore.prototype = {
       // this is an incoming control pref, which is ignored if there's not already
       // a local control pref for the preference.
       let controlledPref = pref.slice(PREF_SYNC_PREFS_PREFIX.length);
+      // SkyFox: keep prefs that are excluded from sync by default excluded.
+      try {
+        if (
+          !Services.prefs
+            .getDefaultBranch("")
+            .getBoolPref(PREF_SYNC_PREFS_PREFIX + controlledPref, true)
+        ) {
+          return false;
+        }
+      } catch (e) {}
       return isAllowedPrefName(controlledPref);
     }
 

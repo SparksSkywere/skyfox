@@ -155,6 +155,7 @@ export class AboutReaderParent extends JSWindowActorParent {
   }
 
   static updateReaderButton(browser) {
+    // SkyFox: the actor can be missing while a browser is switching processes.
     let windowGlobal = browser.browsingContext?.currentWindowGlobal;
     if (!windowGlobal) {
       return;

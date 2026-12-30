@@ -98,6 +98,15 @@ def get_digest_data(config, run, taskdesc, fetches):
     if tooltool_manifest:
         files.append(tooltool_manifest)
 
+    # SkyFox removes unused sources that toolchain manifests still list.
+    files = [
+        f
+        for f in files
+        if os.path.exists(
+            os.path.join(GECKO, os.path.dirname(f.split("*")[0]) if "*" in f else f)
+        )
+    ]
+
     # Store resources as an attribute for verification
     taskdesc.setdefault("attributes", {})["toolchain-resources"] = sorted(files)
 

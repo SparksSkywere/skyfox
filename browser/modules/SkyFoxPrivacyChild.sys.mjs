@@ -2,6 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+// Replaces third-party social widgets with a click-to-load button.
+
 const WIDGET_HOSTS = [
   ["facebook.com", "Facebook"],
   ["facebook.net", "Facebook"],
@@ -22,18 +24,22 @@ const WIDGET_HOSTS = [
   ["addtoany.com", "AddToAny"],
 ];
 
-const WIDGET_SELECTORS = [
-  ".fb-like",
-  ".fb-share-button",
-  ".fb-comments",
-  ".fb-page",
-  ".twitter-share-button",
-  ".twitter-follow-button",
-  ".twitter-timeline",
-  ".IN-widget",
-  ".pin-it-button",
-  ".addthis_inline_share_toolbox",
-  ".sharethis-inline-share-buttons",
+const WIDGET_CLASSES = [
+  ["fb-like", "Facebook"],
+  ["fb-share-button", "Facebook"],
+  ["fb-comments", "Facebook"],
+  ["fb-page", "Facebook"],
+  ["twitter-share-button", "X"],
+  ["twitter-follow-button", "X"],
+  ["twitter-timeline", "X"],
+  ["IN-widget", "LinkedIn"],
+  ["pin-it-button", "Pinterest"],
+  ["addthis_inline_share_toolbox", "AddThis"],
+  ["sharethis-inline-share-buttons", "ShareThis"],
+];
+
+const WIDGET_SELECTOR = [
+  ...WIDGET_CLASSES.map(([cls]) => "." + cls),
   "iframe[src*='facebook.com/plugins']",
   "iframe[src*='platform.twitter.com']",
   "iframe[src*='platform.x.com']",
@@ -43,117 +49,65 @@ const WIDGET_SELECTORS = [
   "iframe[src*='instagram.com/embed']",
   "iframe[src*='reddit.com/r/'][src*='embed']",
   "iframe[src*='tiktok.com/embed']",
-];
-
-function pageHost(win) {
-  try {
-    return win.location.hostname.toLowerCase().replace(/^www\./, "");
-  } catch (e) {
-    return "";
-  }
-}
-
-function hostFamily(host) {
-  host = (host || "").toLowerCase().replace(/^www\./, "");
-  for (let [suffix] of WIDGET_HOSTS) {
-    if (host == suffix || host.endsWith("." + suffix)) {
-      return suffix;
-    }
-  }
-  return "";
-}
-
-function familyFromClass(node) {
-  let cls = "";
-  try {
-    cls = String(node.className || "").toLowerCase();
-  } catch (e) {
-    return "";
-  }
-  if (cls.includes("fb-") || cls.includes("facebook")) {
-    return "facebook.com";
-  }
-  if (cls.includes("twitter")) {
-    return "twitter.com";
-  }
-  if (cls.includes("in-widget") || cls.includes("linkedin")) {
-    return "linkedin.com";
-  }
-  if (cls.includes("pin-") || cls.includes("pinterest")) {
-    return "pinterest.com";
-  }
-  if (cls.includes("addthis")) {
-    return "addthis.com";
-  }
-  if (cls.includes("sharethis")) {
-    return "sharethis.com";
-  }
-  return "";
-}
+].join(",");
 
 function labelForHost(host) {
-  let family = hostFamily(host);
+  host = (host || "").toLowerCase();
   for (let [suffix, label] of WIDGET_HOSTS) {
-    if (suffix == family) {
+    if (host == suffix || host.endsWith("." + suffix)) {
       return label;
     }
   }
-  return host;
+  return "";
+}
+
+function labelForNode(doc, node) {
+  if (node.localName == "iframe") {
+    try {
+      return labelForHost(new URL(node.src, doc.documentURI).hostname);
+    } catch (e) {
+      return "";
+    }
+  }
+  for (let [cls, label] of WIDGET_CLASSES) {
+    if (node.classList.contains(cls)) {
+      return label;
+    }
+  }
+  return "";
 }
 
 export class SkyFoxPrivacyChild extends JSWindowActorChild {
-  #allowed = new Set();
-
   handleEvent() {
     if (!Services.prefs.getBoolPref("skyfox.privacy.widgets", true)) {
       return;
     }
-    let win = this.contentWindow;
-    if (!win?.document?.documentElement) {
+    let doc = this.document;
+    if (!doc?.documentElement || labelForHost(doc.location.hostname)) {
       return;
     }
-    let first = pageHost(win);
-    if (hostFamily(first)) {
-      return;
-    }
-    this.#scrub(win.document, first);
-  }
-
-  #scrub(doc, first) {
-    for (let sel of WIDGET_SELECTORS) {
-      for (let node of doc.querySelectorAll(sel)) {
-        this.#replace(doc, node, first);
-      }
+    for (let node of doc.querySelectorAll(WIDGET_SELECTOR)) {
+      this.#replace(doc, node);
     }
   }
 
-  #replace(doc, node, first) {
-    if (!node || node.dataset?.skyfoxWidget == "1") {
-      return;
-    }
-    let src = node.src || node.getAttribute("src") || "";
-    let host = "";
-    try {
-      host = src ? new URL(src, doc.documentURI).hostname : "";
-    } catch (e) {}
-    let family = hostFamily(host) || familyFromClass(node) || "social";
-    if (this.#allowed.has(family)) {
-      return;
-    }
-    if (hostFamily(first) == family) {
+  #replace(doc, node) {
+    let label = labelForNode(doc, node);
+    if (!label || !node.parentNode) {
       return;
     }
     let btn = doc.createElement("button");
-    btn.dataset.skyfoxWidget = "1";
     btn.type = "button";
-    btn.textContent = "Load " + labelForHost(host || family) + " content";
+    btn.textContent = "Load " + label + " content";
     btn.style.cssText =
-      "display:inline-block;margin:4px 0;padding:6px 10px;font:inherit;cursor:pointer;border:1px solid currentColor;background:transparent;border-radius:4px;";
-    btn.addEventListener("click", () => {
-      this.#allowed.add(family);
-      btn.replaceWith(node);
+      "color:inherit;display:inline-block;margin:4px 0;padding:6px 10px;" +
+      "font:inherit;cursor:pointer;border:1px solid currentColor;" +
+      "background:transparent;border-radius:4px;";
+    btn.addEventListener("click", event => {
+      if (event.isTrusted) {
+        btn.replaceWith(node);
+      }
     });
-    node.dataset.skyfoxWidget = "1";
     node.replaceWith(btn);
   }
 }

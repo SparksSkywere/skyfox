@@ -660,6 +660,8 @@ class Bootstrapper:
 
 def current_firefox_checkout():
     """Determine whether we're in a Firefox Git checkout or source archive."""
+    # SkyFox: also look from this file's location when the working directory
+    # is outside the checkout.
     starts = [Path.cwd().resolve()]
     try:
         starts.append(Path(__file__).resolve().parents[3])

@@ -9,5 +9,6 @@
 # For mozilla-beta, mozilla-release, or mozilla-central repositories, use
 # "unofficial" branding.
 # For the mozilla-aurora repository, use "aurora".
+# SkyFox branding.
 MOZ_BRANDING_DIRECTORY=browser/branding/skyfox
 MOZ_OFFICIAL_BRANDING_DIRECTORY=browser/branding/official

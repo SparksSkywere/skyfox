@@ -284,7 +284,11 @@ export async function globalCanary() {
 }
 
 export async function parentalControls() {
-  if (lazy.gParentalControlsService.parentalControlsEnabled) {
+  // SkyFox builds without the parental controls service.
+  if (
+    "@mozilla.org/parental-controls-service;1" in Cc &&
+    lazy.gParentalControlsService.parentalControlsEnabled
+  ) {
     return "disable_doh";
   }
 

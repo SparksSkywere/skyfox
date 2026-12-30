@@ -1,6 +1,6 @@
 # Changelog
 
-SkyFox is a Windows desktop browser from Skywere Industries. It is a fork of Firefox Nightly **161.0a1** (Gecko 161, BuildID `20261026212116`).
+SkyFox is a Windows desktop browser from Skywere Industries. It is a fork of Firefox Nightly **164.0a1** (Gecko 164).
 
 This file is an original summary of the Firefox and Gecko lineage that SkyFox inherits, followed by SkyFox-specific changes. It is not Mozilla’s official release notes.
 
@@ -10,7 +10,7 @@ Firefox, Gecko, and related names are trademarks of the Mozilla Foundation. SkyF
 
 ## Firefox (upstream)
 
-SkyFox ships the Gecko engine and desktop chrome from this Nightly snapshot, including security work that had already landed for Firefox 159 (MFSA2026-118, 27 October 2026). Later engine CVEs need a newer mozilla-central pull.
+SkyFox ships the Gecko engine and desktop chrome from this Nightly snapshot, including the security fixes published through Firefox 162 and later Gecko fixes from 29 December 2026. Future engine CVEs need a newer mozilla-central pull.
 
 ### Origins (2002–2004)
 
@@ -160,7 +160,7 @@ From Firefox 5, Mozilla shipped a new major version about every six weeks.
 - **Firefox 119** (24 October 2023) — Firefox View extra; extra PDF; Site-by-site container extras.
 - **Firefox 120** (21 November 2023) — Global Privacy Control on; extra URL paste; cookie extras.
 
-### 121–161 (2023–2026)
+### 121–164 (2023–2026)
 
 - **Firefox 121** (19 December 2023) — Wayland default on Linux; extra CSS; extra AV1.
 - **Firefox 122** (23 January 2024) — Extra translations; extra password; extra CSS.
@@ -200,9 +200,11 @@ From Firefox 5, Mozilla shipped a new major version about every six weeks.
 - **Firefox 156** (15 September 2026) — Extra CSS; extra tab; extra sandbox.
 - **Firefox 157** (29 September 2026) — Extra CSS; extra AI-control policy surface; extra enterprise.
 - **Firefox 158** (13 October 2026) — Extra CSS; extra GPU; extra tab.
-- **Firefox 159** (27 October 2026) — Current Firefox release at SkyFox’s snapshot. Security: MFSA2026-118. Those Gecko fixes are already in this Nightly tree.
-- **Firefox 160** — Beta train at snapshot time.
-- **Firefox 161** — Nightly train. This is SkyFox’s upstream. BuildID `20261026212116` (26 October 2026).
+- **Firefox 159** (27 October 2026) — Security: MFSA2026-118.
+- **Firefox 160–161** — Released trains.
+- **Firefox 162** — Current Firefox release.
+- **Firefox 163** — Beta train.
+- **Firefox 164** — Nightly train. This is SkyFox’s upstream.
 
 Minor point releases (1.0.x, 3.6.x, 52.0.x, 115.0.x, 140.x, 153.x, and so on) are security and stability updates on those trains and are included in the Gecko history even when not listed one-by-one.
 
@@ -211,6 +213,42 @@ Minor point releases (1.0.x, 3.6.x, 52.0.x, 115.0.x, 140.x, 153.x, and so on) ar
 ## SkyFox
 
 Skywere Industries. Windows desktop. Proton chrome, not Nova. Speech synthesis stays. On-device speech recognition, llama, ONNX, and Firefox Labs are gone.
+
+### 1.1 (29 December 2026)
+
+Rebased on Firefox Nightly 164.0a1.
+
+#### Interface
+
+- Classic layout styled after late-2000s Firefox, with a title bar, Home button, separate search box, tabs below the toolbars and a status bar. It can be switched off under Appearance.
+- The File, Edit and View menu bar is hidden until Alt is pressed.
+- Settings use the redesigned layout, with SkyFox controls on the Privacy, Appearance and Tabs pages.
+- New Tab wallpaper now works on the blank New Tab page.
+- More Tools and the other menu subpages are clickable again in the classic layout.
+- The Help menu no longer shows feedback entries that SkyFox has turned off.
+
+#### Security and privacy
+
+- Later Gecko security fixes for images, canvas, WebGL, layout, media sources and the JavaScript garbage collector.
+- Full site isolation: each site runs in its own content process.
+- Remote debugging and chrome debugging are off by default.
+- Web Serial, Web MIDI, speech recognition and experimental Nightly features are off.
+- Trackers cannot reach the local network, and cross-origin subresources cannot open HTTP login prompts.
+- The changelog page runs without browser privileges.
+- Heuristic tracker handling withholds cookies for the session and no longer stores a learned block list.
+- Dangerous-site protection also covers embedded frames and works when ad blocking is off.
+- Compiled website JavaScript is write-protected, and an optional maximum protection mode turns off the JavaScript compiler.
+
+#### Performance and blocking
+
+- Background tabs idle for 20 minutes are unloaded, or after 10 minutes while the browser uses more than 2 GB.
+- Idle background tabs release unused memory, and tabs of the same site share one process.
+- Unused JavaScript data is collected sooner, including after pages are closed, and scripts are only compiled when they run.
+- YouTube ads are removed from page data and playback requests.
+- Smaller image and media caches, and less background memory use.
+- Video playback uses the release Firefox media settings, and Windows video overlays are off to avoid freezes during playback.
+- The volume chosen on YouTube and X is remembered across new videos and reloads.
+- Tests, documentation, mobile code and unused libraries were removed from the source tree.
 
 ### 1.0 (28 October 2026)
 

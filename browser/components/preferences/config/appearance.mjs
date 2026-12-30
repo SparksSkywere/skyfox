@@ -432,6 +432,7 @@ SettingGroupManager.registerGroups({
   },
 });
 
+// SkyFox layout, theme and New Tab wallpaper controls.
 const NT_MODE_PREF = "skyfox.newtab.background.mode";
 const NT_FILE_PREF = "skyfox.newtab.background.file";
 
@@ -463,180 +464,169 @@ async function chooseNewTabImage() {
           PathUtils.profileDir,
           "skyfox-newtab-background." + ext
         );
-        if (await IOUtils.exists(dest)) {
-          await IOUtils.remove(dest);
+        if (src.toLowerCase() != dest.toLowerCase()) {
+          await IOUtils.copy(src, dest);
         }
-        await IOUtils.copy(src, dest);
         Services.prefs.setStringPref(NT_FILE_PREF, dest);
         setNewTabMode("custom");
-      } catch (e) {}
+      } catch (e) {
+        Cu.reportError(e);
+      }
       resolve();
     });
   });
 }
 
+let gRenderingSkyFoxThemes = false;
+
 async function renderSkyFoxThemes() {
-  let host =
-    document.querySelector('setting-group[groupid="appearance"]') ||
-    document.querySelector('setting-group[groupid="browserTheme"]');
-  if (!host || document.getElementById("skyfox-themes")) {
+  let host = document.querySelector(
+    'setting-pane[data-category="paneAppearance"] setting-group[groupid="browserTheme"]'
+  );
+  if (
+    !host ||
+    gRenderingSkyFoxThemes ||
+    document.getElementById("skyfox-themes")
+  ) {
     return;
   }
+  gRenderingSkyFoxThemes = true;
 
   let root = document.createElement("div");
   root.id = "skyfox-themes";
   root.style.cssText =
-    "display:flex;flex-direction:column;gap:12px;max-width:42em;padding:8px 0 20px;";
+    "display:flex;flex-direction:column;gap:var(--space-large);";
 
-  let themeTitle = document.createElement("h2");
-  themeTitle.textContent = "Themes";
-  themeTitle.style.cssText = "font-size:1.2em;margin:8px 0 0;";
-  root.append(themeTitle);
+  let classic = document.createElement("moz-checkbox");
+  classic.id = "skyfox-classic-ui";
+  classic.label = "Classic layout";
+  classic.description =
+    "Title bar, a separate search box and tabs below the toolbars.";
+  classic.checked = Services.prefs.getBoolPref("skyfox.ui.classic", false);
+  classic.addEventListener("change", () => {
+    Services.prefs.setBoolPref("skyfox.ui.classic", classic.checked);
+  });
+  root.append(classic);
 
-  let themeHelp = document.createElement("p");
-  themeHelp.textContent =
+  let themeGroup = document.createElement("moz-radio-group");
+  themeGroup.id = "skyfox-theme-list";
+  themeGroup.label = "Installed themes";
+  themeGroup.description =
     "Pick an installed theme here. New Tab can follow the theme image, use Sparks, or a picture you choose.";
-  themeHelp.style.margin = "0";
-  root.append(themeHelp);
+  root.append(themeGroup);
 
-  let themeList = document.createElement("div");
-  themeList.id = "skyfox-theme-list";
-  themeList.style.cssText = "display:flex;flex-direction:column;gap:6px;";
-  root.append(themeList);
-
+  let themes = [];
   async function refreshThemes() {
-    themeList.replaceChildren();
-    let themes = [];
     try {
-      themes = await lazy.AddonManager.getAddonsByTypes(["theme"]);
+      themes = (await lazy.AddonManager.getAddonsByTypes(["theme"])).filter(
+        addon => !addon.hidden
+      );
     } catch {
       return;
     }
-    for (let addon of themes) {
-      if (addon.hidden) {
-        continue;
-      }
-      let row = document.createElement("label");
-      row.style.cssText = "display:flex;align-items:center;gap:8px;";
-      let radio = document.createElement("input");
-      radio.type = "radio";
-      radio.name = "skyfox-theme";
-      radio.checked = addon.isActive;
-      radio.addEventListener("change", () => {
-        if (radio.checked) {
-          addon.enable();
-        }
-      });
-      let name = document.createElement("span");
-      name.textContent = addon.name + (addon.isActive ? " (in use)" : "");
-      row.append(radio, name);
-      themeList.append(row);
-    }
+    themeGroup.replaceChildren(
+      ...themes.map(addon => {
+        let radio = document.createElement("moz-radio");
+        radio.value = addon.id;
+        radio.label = addon.name;
+        return radio;
+      })
+    );
+    themeGroup.value = themes.find(addon => addon.isActive)?.id ?? "";
   }
+  themeGroup.addEventListener("change", () => {
+    let addon = themes.find(t => t.id == themeGroup.value);
+    if (addon && !addon.isActive) {
+      addon.enable();
+    }
+  });
 
   await refreshThemes();
+  let listener = {
+    onEnabled: refreshThemes,
+    onInstalled: refreshThemes,
+    onUninstalled: refreshThemes,
+  };
   try {
-    lazy.AddonManager.addAddonListener({
-      onEnabled: refreshThemes,
-      onDisabled: refreshThemes,
-      onInstalled: refreshThemes,
-      onUninstalled: refreshThemes,
-    });
+    lazy.AddonManager.addAddonListener(listener);
+    window.addEventListener(
+      "unload",
+      () => lazy.AddonManager.removeAddonListener(listener),
+      { once: true }
+    );
   } catch {}
 
-  let ntTitle = document.createElement("h2");
-  ntTitle.textContent = "New Tab background";
-  ntTitle.style.cssText = "font-size:1.2em;margin:12px 0 0;";
-  root.append(ntTitle);
-
-  let ntHelp = document.createElement("p");
-  ntHelp.textContent =
+  let mode = Services.prefs.getStringPref(NT_MODE_PREF, "none");
+  let ntGroup = document.createElement("moz-radio-group");
+  ntGroup.label = "New Tab background";
+  ntGroup.description =
     "Applies to blank New Tabs. Turn off Firefox Home on the Home page if you want this wallpaper instead of the heavy homepage.";
-  ntHelp.style.margin = "0";
-  root.append(ntHelp);
-
-  let mode = "none";
-  try {
-    mode = Services.prefs.getStringPref(NT_MODE_PREF, "none");
-  } catch {}
-  let filePref = "";
-  try {
-    filePref = Services.prefs.getStringPref(NT_FILE_PREF, "");
-  } catch {}
-
-  let fileLabel = document.createElement("div");
-  fileLabel.style.cssText = "opacity:0.8;font-size:0.9em;";
-  fileLabel.textContent = filePref
-    ? "Using " + filePref.split(/[/\\]/).pop()
-    : "No custom image selected.";
-
-  let customRadio = null;
-  function addMode(value, label, extra) {
-    let row = document.createElement("label");
-    row.style.cssText = "display:flex;align-items:center;gap:8px;";
-    let radio = document.createElement("input");
-    radio.type = "radio";
-    radio.name = "skyfox-nt-bg";
-    radio.checked = mode == value;
-    radio.addEventListener("change", async () => {
-      if (!radio.checked) {
-        return;
-      }
-      if (value == "custom") {
-        if (!Services.prefs.getStringPref(NT_FILE_PREF, "")) {
-          await chooseNewTabImage();
-        }
-        if (!Services.prefs.getStringPref(NT_FILE_PREF, "")) {
-          radio.checked = false;
-          return;
-        }
-      }
-      setNewTabMode(value);
-      mode = value;
-    });
+  let customRadio;
+  for (let [value, label] of [
+    ["none", "None"],
+    ["builtin", "Sparks wallpaper"],
+    ["theme", "Match the current theme (header or New Tab color)"],
+    ["custom", "Custom image"],
+  ]) {
+    let radio = document.createElement("moz-radio");
+    radio.value = value;
+    radio.label = label;
+    ntGroup.append(radio);
     if (value == "custom") {
       customRadio = radio;
     }
-    row.append(radio, document.createTextNode(" " + label));
-    if (extra) {
-      row.append(extra);
-    }
-    root.append(row);
   }
+  ntGroup.value = mode;
+  root.append(ntGroup);
 
-  addMode("none", "None");
-  addMode("builtin", "Sparks wallpaper");
-  addMode("theme", "Match the current theme (header or New Tab color)");
+  let chooseBtn = document.createElement("moz-button");
+  chooseBtn.label = "Choose image";
 
-  let chooseBtn = document.createElement("button");
-  chooseBtn.type = "button";
-  chooseBtn.textContent = "Choose image";
-  chooseBtn.style.marginLeft = "8px";
-  chooseBtn.addEventListener("click", async e => {
-    e.preventDefault();
-    await chooseNewTabImage();
-    filePref = Services.prefs.getStringPref(NT_FILE_PREF, "");
-    fileLabel.textContent = filePref
+  function refreshFile() {
+    let filePref = Services.prefs.getStringPref(NT_FILE_PREF, "");
+    customRadio.description = filePref
       ? "Using " + filePref.split(/[/\\]/).pop()
       : "No custom image selected.";
-    if (customRadio) {
-      customRadio.checked = true;
-    }
-  });
-  addMode("custom", "Custom image", chooseBtn);
-  root.append(fileLabel);
+    chooseBtn.hidden = ntGroup.value != "custom";
+  }
 
-  host.insertAdjacentElement("afterend", root);
+  ntGroup.addEventListener("change", async () => {
+    let next = ntGroup.value;
+    if (next == "custom" && !Services.prefs.getStringPref(NT_FILE_PREF, "")) {
+      await chooseNewTabImage();
+      if (!Services.prefs.getStringPref(NT_FILE_PREF, "")) {
+        ntGroup.value = mode;
+        refreshFile();
+        return;
+      }
+    }
+    setNewTabMode(next);
+    mode = next;
+    refreshFile();
+  });
+  chooseBtn.addEventListener("click", async () => {
+    await chooseNewTabImage();
+    mode = Services.prefs.getStringPref(NT_MODE_PREF, "none");
+    ntGroup.value = mode;
+    refreshFile();
+  });
+  refreshFile();
+  let buttons = document.createElement("div");
+  buttons.append(chooseBtn);
+  root.append(buttons);
+
+  let card = document.createElement("moz-card");
+  card.setAttribute("role", "presentation");
+  card.append(root);
+  host.insertAdjacentElement("afterend", card);
+  gRenderingSkyFoxThemes = false;
 }
 
-if (document.readyState == "loading") {
-  document.addEventListener("DOMContentLoaded", () => renderSkyFoxThemes());
-} else {
+document.addEventListener("paneshown", e => {
+  if (e.detail?.category == "paneAppearance") {
+    renderSkyFoxThemes();
+  }
+});
+if (window.gLastCategory?.category == "paneAppearance") {
   renderSkyFoxThemes();
 }
-window.addEventListener("hashchange", () => renderSkyFoxThemes());
-try {
-  Services.obs.addObserver(renderSkyFoxThemes, "main-pane-loaded");
-  Services.obs.addObserver(renderSkyFoxThemes, "appearance-pane-loaded");
-} catch {}
-

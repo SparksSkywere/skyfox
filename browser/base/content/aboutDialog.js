@@ -210,19 +210,17 @@ function init() {
   }
 }
 
+// SkyFox has no Mozilla updater, so About can check a GitHub release instead.
 function skyfoxRepo() {
   let repo = Services.prefs.getCharPref("skyfox.update.githubRepo", "").trim();
-  return /^[\w.-]+\/[\w.-]+$/.test(repo) ? repo : "";
+  return /^[\w-]+\/[\w-][\w.-]*$/.test(repo) ? repo : "";
 }
 
 function skyfoxApplyLinks() {
   let repo = skyfoxRepo();
   let home = repo ? "https://github.com/" + repo : "https://github.com";
   let releases = repo ? home + "/releases" : home;
-  for (let name of [
-    "community-mozillaLink",
-    "community-exp-mozillaLink",
-  ]) {
+  for (let name of ["community-mozillaLink", "community-exp-mozillaLink"]) {
     let node = document.querySelector(`[data-l10n-name="${name}"]`);
     if (node) {
       node.setAttribute("href", home);
@@ -235,28 +233,17 @@ function skyfoxApplyLinks() {
   }
 }
 
-function skyfoxRequest(url) {
-  return new Promise((resolve, reject) => {
-    let xhr = new XMLHttpRequest();
-    xhr.open("GET", url, true);
-    xhr.timeout = 15000;
-    xhr.setRequestHeader("Accept", "application/vnd.github+json");
-    xhr.setRequestHeader("User-Agent", "SkyFox");
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try {
-          resolve(JSON.parse(xhr.responseText));
-        } catch (err) {
-          reject(err);
-        }
-      } else {
-        reject(new Error(String(xhr.status)));
-      }
-    };
-    xhr.onerror = () => reject(new Error("network"));
-    xhr.ontimeout = () => reject(new Error("timeout"));
-    xhr.send();
+async function skyfoxRequest(url) {
+  let response = await fetch(url, {
+    headers: { Accept: "application/vnd.github+json" },
+    credentials: "omit",
+    cache: "no-store",
+    signal: AbortSignal.timeout(15000),
   });
+  if (!response.ok) {
+    throw new Error(String(response.status));
+  }
+  return response.json();
 }
 
 async function skyfoxCheckForUpdates() {
@@ -273,13 +260,10 @@ async function skyfoxCheckForUpdates() {
       "https://api.github.com/repos/" + repo + "/releases/latest"
     );
     let tag = String(data.tag_name || "").replace(/^v/, "");
-    let newer = false;
-    try {
-      newer = Services.vc.compare(tag, Services.appinfo.version) > 0;
-    } catch (err) {
-      newer = !!tag && tag != Services.appinfo.version;
-    }
-    if (newer) {
+    let current = Services.prefs
+      .getDefaultBranch("")
+      .getCharPref("skyfox.update.version", "0");
+    if (tag && Services.vc.compare(tag, current) > 0) {
       status.textContent = "SkyFox " + tag + " is on GitHub.";
     } else {
       status.textContent = "SkyFox is up to date.";

@@ -1,5 +1,0 @@
-commit ddd050c88f2cf8dbc1a0278633a9af1eb5d0bb6d
-Author: Nicolò Ribaudo <nribaudo@igalia.com>
-Date:   Wed Dec 16 22:37:15 2026 +0100
-
-    Add test for importing already evaluated async module (#4501)

@@ -1009,15 +1009,16 @@ toolbarbutton[constrain-size="true"][cui-areatype="panel"] > .toolbarbutton-badg
   }
 }
 
-/* The outer padding enlarges the click target without growing the visible
-   button, and the equal negative margin cancels the growth of the box so the
-   icon stays put. The two must match, or the icon drifts. */
+/* SkyFox: the sign-in link is a plain anchor. */
 .fxa-menu-sign-in-promo-link {
   cursor: pointer;
   text-decoration: underline;
   color: inherit;
 }
 
+/* The outer padding enlarges the click target without growing the visible
+   button, and the equal negative margin cancels the growth of the box so the
+   icon stays put. The two must match, or the icon drifts. */
 #appMenu-fxa-sign-in-promo-dismiss-button {
   cursor: default;
   --button-outer-padding-inline: 8px;

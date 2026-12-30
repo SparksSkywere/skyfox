@@ -255,8 +255,9 @@ if CONFIG["MOZ_GLEAN_INTERESTING_METRICS_FILES"]:
     FINAL_TARGET_FILES += ["!interesting_serverknobs.json"]
 
 
+TEST_DIRS += ["tests"]
+
 DIRS += [
-    "tests",  # Must be in DIRS, not TEST_DIRS or python-test won't find it.
     "xpcom",
 ]
 

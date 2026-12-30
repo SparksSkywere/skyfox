@@ -2,71 +2,28 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this file,
  * You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-import { SettingGroupManager } from "chrome://browser/content/preferences/config/SettingGroupManager.mjs";
+// SkyFox tab controls shown on the Tabs and browsing settings page.
 
-SettingGroupManager.registerGroup("skyfoxAdvanced", {
-  items: [],
-  hidden: true,
-});
-
-function checkbox(label, pref, { invert = false, onChange = null } = {}) {
-  let row = document.createElement("label");
-  row.style.display = "block";
-  let box = document.createElement("input");
-  box.type = "checkbox";
-  let value = Services.prefs.getBoolPref(pref, !invert);
-  box.checked = invert ? !value : value;
+function checkbox(label, pref) {
+  let box = document.createElement("moz-checkbox");
+  box.label = label;
+  box.checked = Services.prefs.getBoolPref(pref, true);
   box.addEventListener("change", () => {
-    Services.prefs.setBoolPref(pref, invert ? !box.checked : box.checked);
-    onChange?.(box.checked);
+    Services.prefs.setBoolPref(pref, box.checked);
   });
-  row.append(box, " " + label);
-  return row;
-}
-
-function applyDarkMode(enabled) {
-  Services.prefs.setBoolPref("skyfox.darkmode.force", enabled);
-  Services.prefs.setIntPref(
-    "layout.css.prefers-color-scheme.content-override",
-    enabled ? 2 : 1
-  );
-  Services.prefs.setIntPref("browser.display.document_color_use", 0);
-  Services.prefs.setIntPref("browser.theme.content-theme", enabled ? 2 : 1);
-  Services.prefs.setIntPref("browser.theme.toolbar-theme", enabled ? 2 : 1);
-  try {
-    Services.prefs.clearUserPref("ui.systemUsesDarkTheme");
-    Services.prefs.clearUserPref("browser.display.background_color");
-    Services.prefs.clearUserPref("browser.display.foreground_color");
-  } catch (e) {}
-}
-
-function section(id, title) {
-  let root = document.createElement("div");
-  root.id = id;
-  root.style.cssText =
-    "display:flex;flex-direction:column;gap:8px;max-width:42em;padding:8px 0 16px;";
-  let heading = document.createElement("h2");
-  heading.textContent = title;
-  heading.style.cssText = "font-size:1.2em;margin:8px 0 0;";
-  root.append(heading);
-  return root;
-}
-
-function appendTo(selectors, node) {
-  if (document.getElementById(node.id)) {
-    return;
-  }
-  for (let sel of selectors) {
-    let host = document.querySelector(sel);
-    if (host) {
-      host.append(node);
-      return;
-    }
-  }
+  return box;
 }
 
 function renderTabs() {
-  let root = section("skyfox-tabs", "SkyFox tabs");
+  let host = document.querySelector(
+    'setting-pane[data-category="paneTabsBrowsing"] setting-group[groupid="tabs"]'
+  );
+  if (!host || document.getElementById("skyfox-tabs")) {
+    return;
+  }
+  let root = document.createElement("moz-fieldset");
+  root.id = "skyfox-tabs";
+  root.label = "SkyFox tabs";
   root.append(
     checkbox(
       "Close the window when the last tab is closed",
@@ -75,51 +32,24 @@ function renderTabs() {
     checkbox(
       "Unload inactive tabs when memory is low",
       "browser.tabs.unloadOnLowMemory"
+    ),
+    checkbox(
+      `Unload background tabs left unused for ${Services.prefs.getIntPref("skyfox.memory.unloadIdleMinutes", 20)} minutes, or sooner when memory use is high`,
+      "skyfox.memory.unloadIdleTabs"
+    ),
+    checkbox(
+      "Free unused JavaScript and page memory from background tabs and closed pages",
+      "skyfox.memory.trimBackgroundTabs"
     )
   );
-  appendTo(
-    [
-      'setting-pane[data-category="paneTabsBrowsing"] section',
-      'setting-pane[data-category="paneTabsBrowsing"]',
-      'setting-group[groupid="tabs"]',
-    ],
-    root
-  );
+  let card = document.createElement("moz-card");
+  card.setAttribute("role", "presentation");
+  card.append(root);
+  host.insertAdjacentElement("afterend", card);
 }
 
-function renderAppearance() {
-  if (document.getElementById("skyfox-appearance-dark")) {
-    return;
-  }
-  let host =
-    document.getElementById("skyfox-themes") ||
-    document.querySelector('setting-group[groupid="appearance"]') ||
-    document.querySelector('setting-pane[data-category="paneAppearance"] section');
-  if (!host) {
-    return;
-  }
-  let row = checkbox(
-    "Follow Windows dark mode (sites keep their own colors)",
-    "skyfox.darkmode.force",
-    { onChange: applyDarkMode }
-  );
-  row.id = "skyfox-appearance-dark";
-  host.prepend(row);
-}
-
-function tryRender() {
-  try {
+document.addEventListener("paneshown", e => {
+  if (e.detail?.category == "paneTabsBrowsing") {
     renderTabs();
-    renderAppearance();
-  } catch (e) {}
-}
-
-Services.obs.addObserver(tryRender, "advanced-pane-loaded");
-Services.obs.addObserver(tryRender, "appearance-pane-loaded");
-Services.obs.addObserver(tryRender, "main-pane-loaded");
-if (document.readyState == "loading") {
-  document.addEventListener("DOMContentLoaded", tryRender);
-} else {
-  tryRender();
-}
-window.addEventListener("hashchange", tryRender);
+  }
+});

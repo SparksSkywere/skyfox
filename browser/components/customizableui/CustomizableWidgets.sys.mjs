@@ -610,6 +610,7 @@ if (Services.prefs.getBoolPref("identity.fxaccounts.enabled")) {
     },
     handleEvent(aEvent) {
       let button = aEvent.target;
+      // SkyFox: resolve the owning button when the event starts inside it.
       if (button?.nodeType == Node.TEXT_NODE) {
         button = button.parentElement;
       }

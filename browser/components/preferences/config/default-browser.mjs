@@ -69,6 +69,7 @@ Preferences.addSetting({
 export function createDefaultBrowserConfig({
   includeIsDefaultPane = true,
   hiddenFromSearch = false,
+  // SkyFox: lets a pane swap in its own illustration.
   imagesrcHappy = "chrome://global/skin/illustrations/kit-happy.svg",
   imagesrcConcerned = "chrome://global/skin/illustrations/kit-concerned.svg",
 } = {}) {

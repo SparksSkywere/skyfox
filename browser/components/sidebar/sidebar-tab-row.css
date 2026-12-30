@@ -121,7 +121,7 @@
   @media (not (prefers-contrast)) {
     border: 1px solid transparent;
     background:
-      var(--tab-border-color-accent) border-box border-area,
+      var(--tab-border-color-accent, none) border-box border-area,
       var(--tab-background-color-selected) padding-box;
     color: var(--tab-text-color-selected);
   }

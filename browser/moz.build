@@ -19,7 +19,6 @@ DIRS += [
     "modules",
     "themes",
     "extensions",
-    "branding",
 ]
 
 DIRS += [

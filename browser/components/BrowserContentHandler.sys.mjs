@@ -58,6 +58,16 @@ XPCOMUtils.defineLazyServiceGetters(lazy, {
   WindowsUIUtils: ["@mozilla.org/windows-ui-utils;1", Ci.nsIWindowsUIUtils],
 });
 
+// SkyFox builds without the Mozilla updater.
+if (!("@mozilla.org/updates/update-manager;1" in Cc)) {
+  Object.defineProperty(lazy, "UpdateManager", {
+    value: {
+      lastUpdateInstalled: async () => null,
+      updateInstalledAtStartup: async () => null,
+    },
+  });
+}
+
 ChromeUtils.defineLazyGetter(lazy, "gSystemPrincipal", () =>
   Services.scriptSecurityManager.getSystemPrincipal()
 );

@@ -1007,7 +1007,7 @@ export class DevToolsStartup {
         // typically updated a few days after a code uplift.
         continue;
       }
-      // Ctrl+Alt+letter is AltGr on Windows and spam the console.
+      // SkyFox: Ctrl+Alt+letter is AltGr on Windows and spams the console.
       if (
         AppConstants.platform == "win" &&
         key.modifiers?.includes("alt") &&

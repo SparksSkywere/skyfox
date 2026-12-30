@@ -530,6 +530,7 @@ export const ExperimentAPI = new (class {
   }
 
   get labsEnabled() {
+    // SkyFox does not ship Firefox Labs.
     return false;
   }
 

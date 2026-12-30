@@ -468,4 +468,9 @@ bin/libfreebl_64int_3.so
 
 #if defined(BUILT_BY_MOZILLA)
 @RESPATH@/distribution/*
+#else
+; SkyFox privacy policies and installer art.
+@RESPATH@/distribution/policies.json
+@RESPATH@/distribution/modern-header.bmp
+@RESPATH@/distribution/modern-wizard.bmp
 #endif

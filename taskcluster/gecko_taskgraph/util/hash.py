@@ -4,6 +4,7 @@
 
 import functools
 import hashlib
+import os
 
 import mozpack.path as mozpath
 from mozversioncontrol import get_repository_object
@@ -45,6 +46,9 @@ def hash_paths(base_path, patterns):
                 raise Exception("%s did not match anything" % pattern)
         for path in sorted(files.keys()):
             if path.endswith((".pyc", ".pyd", ".pyo")):
+                continue
+            # SkyFox: skip files removed from the working tree.
+            if not os.path.exists(mozpath.join(base_path, path)):
                 continue
             h.update(
                 f"{hash_path(mozpath.abspath(mozpath.join(base_path, path)))} {mozpath.normsep(path)}\n".encode()

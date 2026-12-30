@@ -16,7 +16,7 @@
     border: 1px solid transparent;
     /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens */
     background:
-      var(--tab-border-color-accent) border-box border-area,
+      var(--tab-border-color-accent, none) border-box border-area,
       var(--tab-background-color-selected) padding-box;
     color: var(--tab-text-color-selected);
   }

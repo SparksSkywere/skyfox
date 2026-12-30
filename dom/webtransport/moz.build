@@ -10,9 +10,9 @@ DIRS += [
     "child",
     "parent",
     "shared",
-    "test",
 ]
 
 TEST_DIRS += [
+    "test",
     "gtest",
 ]

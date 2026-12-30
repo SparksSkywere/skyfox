@@ -25,6 +25,7 @@ def FirefoxBranding():
             "VisualElements_150.png",
             "VisualElements_70.png",
         ]
+        # SkyFox: ship PNG icons on Windows for about: pages and the process list.
         FINAL_TARGET_FILES.chrome.icons.default += [
             "default128.png",
             "default16.png",

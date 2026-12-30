@@ -6,8 +6,9 @@
 #
 #   browser:        {ec8030f7-c20a-464f-9b0e-13a3a9e97384}
 #   mobile/android: {aa3c5121-dab2-40e2-81ca-7ea25febc110}
+#   skyfox:         {8f3c2e91-6a47-4d15-9b2e-5c71a0d84e26}
 
-category app-startup nsBrowserGlue @mozilla.org/browser/browserglue;1 application={ec8030f7-c20a-464f-9b0e-13a3a9e97384} application={aa3c5121-dab2-40e2-81ca-7ea25febc110}
+category app-startup nsBrowserGlue @mozilla.org/browser/browserglue;1 application={ec8030f7-c20a-464f-9b0e-13a3a9e97384} application={aa3c5121-dab2-40e2-81ca-7ea25febc110} application={8f3c2e91-6a47-4d15-9b2e-5c71a0d84e26}
 
 category first-startup-new-profile resource:///modules/AboutNewTabResourceMapping.sys.mjs AboutNewTabResourceMapping.firstStartupNewProfile
 
@@ -23,8 +24,13 @@ category browser-before-ui-startup moz-src:///browser/components/privatebrowsing
 category browser-before-ui-startup moz-src:///browser/components/remotecontrol/RemoteControlPanel.sys.mjs RemoteControlPanel.init
 #endif
 category browser-before-ui-startup resource:///modules/AboutHomeStartupCache.sys.mjs AboutHomeStartupCache.init
+# SkyFox blocking, classic layout and idle tab unloading.
 category browser-before-ui-startup resource:///modules/SkyFoxBlock.sys.mjs SkyFoxBlock.init
 category browser-quit-application-granted resource:///modules/SkyFoxBlock.sys.mjs SkyFoxBlock.uninit
+category browser-before-ui-startup resource:///modules/SkyFoxUI.sys.mjs SkyFoxUI.init
+category browser-window-load resource:///modules/SkyFoxUI.sys.mjs SkyFoxUI.initWindow
+category browser-idle-startup resource:///modules/SkyFoxMemory.sys.mjs SkyFoxMemory.init
+category browser-quit-application-granted resource:///modules/SkyFoxMemory.sys.mjs SkyFoxMemory.uninit
 category browser-before-ui-startup moz-src:///browser/components/AccountsGlue.sys.mjs AccountsGlue.init
 category browser-before-ui-startup moz-src:///browser/modules/ObserverForwarder.sys.mjs ObserverForwarder.init
 #if defined(XP_MACOSX) || defined(XP_WIN)
@@ -103,9 +109,7 @@ category browser-window-delayed-startup chrome://browser/content/browser-fullScr
 #ifdef MOZ_DATA_REPORTING
 category browser-window-delayed-startup moz-src:///browser/modules/DataNotificationInfoBar.sys.mjs DataNotificationInfoBar.init
 #endif
-#ifndef MOZILLA_OFFICIAL
-category browser-window-delayed-startup moz-src:///browser/modules/DevelopmentHelpers.sys.mjs DevelopmentHelpers.init
-#endif
+# SkyFox: the developer restart shortcut is not shipped.
 category browser-window-delayed-startup chrome://browser/content/browser-addons.js gExtensionsNotifications.init
 category browser-window-delayed-startup chrome://browser/content/browser-captivePortal.js CaptivePortalWatcher.delayedStartup
 
@@ -229,7 +233,9 @@ category browser-idle-startup resource:///modules/UpdatePolicyEnforcer.sys.mjs U
 #endif
 #ifdef XP_WIN
 category browser-idle-startup resource:///modules/WindowsJumpLists.sys.mjs WinTaskbarJumpList.startup
+#ifdef MOZ_PUSH_NOTIFICATION_HELPER
 category browser-idle-startup resource://gre/modules/PushNotificationHelper.sys.mjs PushNotificationHelper.init
+#endif
 category browser-idle-startup moz-src:///browser/components/preferences/NotificationPermissionsCleanup.sys.mjs NotificationPermissionsCleanup.init
 #endif
 #ifdef MOZ_DEFAULT_BROWSER_AGENT

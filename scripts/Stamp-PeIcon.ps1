@@ -1,4 +1,5 @@
 #Requires -Version 5.1
+# Replaces the icon resource of a Windows executable.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
@@ -10,10 +11,11 @@ param(
 $ErrorActionPreference = 'Continue'
 if ($PSVersionTable.PSEdition -eq 'Core') {
     $winPs = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    & $winPs -NoProfile -File $PSCommandPath -Icon $Icon -Target $Target
+    & $winPs -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Icon $Icon -Target $Target
     exit $LASTEXITCODE
 }
 
+if (-not ('PeIconStamp' -as [type])) {
 Add-Type -TypeDefinition @'
 using System;
 using System.IO;
@@ -85,6 +87,7 @@ public static class PeIconStamp {
     }
 }
 '@
+}
 
 $iconPath = [IO.Path]::GetFullPath($Icon)
 if (-not (Test-Path -LiteralPath $iconPath)) {

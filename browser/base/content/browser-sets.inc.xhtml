@@ -311,20 +311,19 @@
     <key id="key_stop_mac" modifiers="accel" data-l10n-id="nav-stop-shortcut" command="Browser:Stop"/>
 #endif
 
+    <!-- SkyFox: Ctrl+Alt shortcuts are unbound outside macOS. -->
     <key id="viewOpenTabsSidebarKb"
+#ifdef XP_MACOSX
          data-l10n-id="open-tabs-sidebar-shortcut2"
-#ifdef XP_MACOSX
-         key="u"
          modifiers="control"
 #endif
-         reserved="true"/>
+         />
     <key id="toggleSidebarKb"
-         data-l10n-id="toggle-sidebar-shortcut"
 #ifdef XP_MACOSX
-         key="z"
+         data-l10n-id="toggle-sidebar-shortcut"
          modifiers="control"
 #endif
-         reserved="true"/>
+        />
     <key id="key_gotoHistory"
          data-l10n-id="history-sidebar-shortcut"
 #ifdef XP_MACOSX

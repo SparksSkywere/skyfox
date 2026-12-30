@@ -1,22 +1,23 @@
-# Firefox Security FAQ
+# Security policy
 
-General information about security at Mozilla is available at [https://www.mozilla.org/en-US/security/](https://www.mozilla.org/en-US/security/).
+## Supported versions
 
-## I want to report a security bug\!
+Only the latest SkyFox release is supported. SkyFox does not update itself, so install new releases from the [releases page](https://github.com/SparksSkywere/skyfox/releases).
 
-Please report Firefox bugs in our Bugzilla instance by using [our bug bounty form](https://bugzilla.mozilla.org/form.client.bounty). Be aware that your e-mail address will be made public. See our [Bugzilla etiquette](https://bugzilla.mozilla.org/page.cgi?id=etiquette.html) for more.
+## Reporting a vulnerability
 
-## Do you have a bounty program?
+Please do not post security problems in public.
 
-We have two:
+Report them privately through [GitHub security advisories](https://github.com/SparksSkywere/skyfox/security/advisories/new). Include the SkyFox version, the steps to reproduce the problem and what an attacker could do with it.
 
-* Firefox browsers fall under the [Firefox bug bounty program](https://www.mozilla.org/en-US/security/client-bug-bounty/) which is handled on Bugzilla.
-* The general [Mozilla Security Bug Bounty Program](https://www.mozilla.org/en-US/security/bug-bounty/) also covers other products and services and is on HackerOne.
+If the problem is in the Firefox engine itself, also report it to Mozilla through their [bug bounty form](https://bugzilla.mozilla.org/form.client.bounty).
 
-## I have a question\! Who can help?
+## Bug bounty
 
-Questions regarding security bugs or our bounty programs can be directed to [security@mozilla.com](mailto:security@mozilla.com). An encryption key for sending [GPG encrypted mails](https://www.mozilla.org/en-US/security/#pgpkey) is also available.
+SkyFox does not run a bug bounty program.
 
-## Where can I find security advisories?
+## How fixes are delivered
 
-We publish [Firefox security advisories](https://www.mozilla.org/en-US/security/known-vulnerabilities/firefox/) for all released versions of Firefox Desktop. For other products including Firefox for iOS and Android please refer to the [overview](https://www.mozilla.org/en-US/security/advisories/).
+Security fixes are included in new SkyFox releases and listed in the [changelog](CHANGELOG.md). Fixes for the Firefox engine arrive when newer Firefox changes are merged into SkyFox.
+
+See [Privacy and security](docs/skyfox/privacy.md) for the protections built into SkyFox.

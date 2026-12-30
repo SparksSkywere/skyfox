@@ -487,6 +487,7 @@ const PanelUI = {
   // here. Bear this in mind if you want to write code that applies to
   // all commands, for which this wouldn't work well.
   onCommand(aEvent) {
+    // SkyFox: resolve the owning button when the event starts inside it.
     const handled = aEvent.target?.closest?.(
       "#appMenu-update-banner, #appMenu-fxa-label2, #appMenu-bookmarks-button, #appMenu-history-button, #appMenu-tab-groups-button, #appMenu-passwords-button, #appMenu-fullscreen-button2, #appMenu-settings-button, #appMenu-more-button2, #appMenu-help-button2"
     );
@@ -800,6 +801,7 @@ const PanelUI = {
   },
 
   _onMainViewShow(event) {
+    // SkyFox: make sure the account menu is wired before it is shown.
     gSync.init();
     let panelview = event.target;
     try {
@@ -912,9 +914,6 @@ const PanelUI = {
         id;
     }
     switch (id) {
-      case "appMenu_help_reportBrokenSite":
-        ReportBrokenSite.handleParentMenuButtonCommand(aEvent.target);
-        break;
       case "appMenu_menu_openHelp":
         openHelpLink("firefox-help");
         break;

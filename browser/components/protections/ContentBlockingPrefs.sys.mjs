@@ -344,9 +344,11 @@ export let ContentBlockingPrefs = {
    * @param {CBCategory} category
    */
   prefsMatch(category) {
-    // The category pref must be either unset, or match.
+    // The category pref must be either unset, or match. SkyFox defaults to
+    // strict, so that default counts as a chosen category.
     if (
-      Services.prefs.prefHasUserValue(this.PREF_CB_CATEGORY) &&
+      (Services.prefs.prefHasUserValue(this.PREF_CB_CATEGORY) ||
+        Services.prefs.getStringPref(this.PREF_CB_CATEGORY, "") == "strict") &&
       Services.prefs.getStringPref(this.PREF_CB_CATEGORY) != category
     ) {
       return false;
@@ -413,7 +415,8 @@ export let ContentBlockingPrefs = {
   updateCBCategory(preserveAllowListSettings = true) {
     if (
       this.switchingCategory ||
-      !Services.prefs.prefHasUserValue(this.PREF_CB_CATEGORY)
+      (!Services.prefs.prefHasUserValue(this.PREF_CB_CATEGORY) &&
+        Services.prefs.getStringPref(this.PREF_CB_CATEGORY, "") != "strict")
     ) {
       return;
     }

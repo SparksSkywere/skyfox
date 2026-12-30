@@ -93,13 +93,40 @@ security/manager/.nss.checkout
 
 # Build directories
 /obj*/
-/obj-skyfox/
 
 # SkyFox packaged output — never push installers or copied trees
 /Dist/
 /dist/
-/Installer.exe
+/Release/
+/release/
+/out/
 /*.exe
+/*.msi
+/*.msix
+/*.zip
+/*.7z
+/*.mar
+/*.dll
+/*.lib
+/*.obj
+/*.dmp
+/*.log
+/*.tmp
+/*.bak
+/build/*.exe
+/build/*.obj
+/build/*.lib
+/build/*.exp
+/build/*.ilk
+/build/*.dll
+/build/*.log
+/build/mozconfig.local*
+/Build-*.ps1
+/mozilla-build/
+/.mozbuild/
+/.venv/
+/venv/
+__pycache__/
 
 # Hazard analysis results
 /haz-*/
@@ -446,9 +473,90 @@ CLAUDE.local.md
 # MFBT test result logs
 mfbt/zmij/test/output
 
-# SkyFox — local editor junk, one-shot helpers, bundled XPIs
+# SkyFox — local editor junk and one-shot helpers
 .cursor/
+.grok/
+.aider*
+.history/
+AGENTS.local.md
 scripts/_*
-browser/app/distribution/extensions/*.xpi
+scripts/*.log
+scripts/*.tmp
+scripts/*.bak
+scripts/*.exe
+scripts/*.dll
+scripts/*.obj
+scripts/*.local.*
+scripts/local/
+Assets/*.tmp
+Assets/*.bak
 Thumbs.db
 Desktop.ini
+$RECYCLE.BIN/
+
+# Secrets, credentials and signing keys
+.env
+.env.*
+.netrc
+_netrc
+.git-credentials
+id_rsa
+id_rsa.*
+id_ed25519
+id_ed25519.*
+*.secrets
+*.secret
+secrets.json
+secrets.txt
+secrets/
+credentials.json
+credentials.txt
+/secrets*
+/credentials*
+/*.pem
+/*.key
+/*.pfx
+/*.p12
+/*.cer
+/*.crt
+/*.keystore
+/*.jks
+/*.token
+/scripts/*.pem
+/scripts/*.key
+/scripts/*.pfx
+/scripts/*.p12
+/scripts/*.cer
+/scripts/*.crt
+/scripts/*.token
+/scripts/secrets*
+/scripts/credentials*
+/build/*.pem
+/build/*.key
+/build/*.pfx
+/build/*.p12
+/build/*.keystore
+/build/*.jks
+/scripts/*.keystore
+/scripts/*.jks
+/Assets/*.pem
+/Assets/*.key
+/Assets/*.pfx
+/Assets/*.p12
+/.envrc
+/scripts/.envrc
+
+# Browser profiles and local test data
+/profile/
+/profiles/
+/tmp/
+/temp/
+/logs/
+/*.sqlite
+/*.sqlite-wal
+/*.sqlite-shm
+/*.jsonlz4
+/prefs.js
+/user.js
+/skyfox-learned.json
+browser/modules/SkyProbe*

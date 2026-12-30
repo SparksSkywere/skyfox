@@ -1,8 +1,10 @@
-# Community Participation Guidelines
+# Code of conduct
 
-This repository is governed by Mozilla's code of conduct and etiquette guidelines.
-For more details, please read the
-[Mozilla Community Participation Guidelines](https://www.mozilla.org/about/governance/policies/participation/).
+SkyFox is an independent project from Skywere Industries. Everyone taking part in this repository is expected to be respectful.
 
-## How to Report
-For more information on how to report violations of the Community Participation Guidelines, please read our '[How to Report](https://www.mozilla.org/about/governance/policies/participation/reporting/)' page.
+- Be considerate and constructive when discussing bugs and changes.
+- Harassment, threats, discrimination and personal attacks are not welcome.
+- Do not share anyone's private information.
+- Report security problems privately, as described in the [security policy](SECURITY.md).
+
+The maintainer may remove comments or contributions and block people who do not follow these rules.

@@ -1342,7 +1342,24 @@ set_config("MOZ_CARGO_CXXFLAGS_FILTER", cargo_computed_flags_filter.cxxflags)
 set_config("MOZ_CARGO_HOST_CFLAGS_FILTER", cargo_computed_flags_filter.host_cflags)
 set_config("MOZ_CARGO_HOST_CXXFLAGS_FILTER", cargo_computed_flags_filter.host_cxxflags)
 
-set_config("MOZ_RUSTC_WRAPPER", ccache, when=using_sccache | using_buildcache)
+# SkyFox: on Windows, sccache cannot take the long gkrust command line, so
+# rustc runs through the response-file wrapper that Build.ps1 compiles.
+@depends(host, build_environment, ccache, using_sccache, using_buildcache)
+@imports("os")
+def rustc_wrapper(host, build_environment, ccache, using_sccache, using_buildcache):
+    if not (using_sccache or using_buildcache):
+        return None
+    if host.kernel == "WINNT":
+        wrapper = os.path.join(
+            build_environment.topsrcdir, "build", "rustc-wrapper.exe"
+        )
+        if os.path.exists(wrapper):
+            return wrapper.replace("\\", "/")
+        return None
+    return ccache
+
+
+set_config("MOZ_RUSTC_WRAPPER", rustc_wrapper, when=rustc_wrapper)
 
 
 # Cargo linker wrappers and build script environment

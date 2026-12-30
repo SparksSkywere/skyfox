@@ -160,6 +160,7 @@ if CONFIG["CC_TYPE"] == "clang-cl":
 
 if CONFIG["OS_ARCH"] == "WINNT":
     RCINCLUDE = "splash.rc"
+    # SkyFox: embed the branded icons in the executable.
     _brand_ico = f'{TOPSRCDIR}/{CONFIG["MOZ_BRANDING_DIRECTORY"]}'
     DEFINES["FIREFOX_ICO"] = f'"{_brand_ico}/firefox.ico"'
     DEFINES["DOCUMENT_ICO"] = f'"{_brand_ico}/document.ico"'

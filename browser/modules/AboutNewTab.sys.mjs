@@ -187,6 +187,7 @@ export const AboutNewTab = {
     if (this.activityStream && this.activityStream.initialized) {
       return;
     }
+    // SkyFox: skip Activity Stream while the blank New Tab page is used.
     if (!Services.prefs.getBoolPref("browser.newtabpage.enabled", true)) {
       this._activityStreamResolver?.();
       return;

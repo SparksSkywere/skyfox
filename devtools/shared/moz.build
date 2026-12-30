@@ -26,11 +26,12 @@ DIRS += [
     "specs",
     "storage",
     "test-helpers",
-    "tests/objects",
     "transport",
     "webconsole",
     "worker",
 ]
+
+TEST_DIRS += ["tests/objects"]
 
 if CONFIG["MOZ_BUILD_APP"] != "mobile/android":
     BROWSER_CHROME_MANIFESTS += ["tests/browser/browser.toml"]

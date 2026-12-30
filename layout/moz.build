@@ -17,11 +17,11 @@ DIRS += [
     "ipc",
     "mathml",
     "inspector",
-    "reftests",
     "painting",
     "printing",
 ]
 
+TEST_DIRS += ["reftests"]
 
 IPDL_SOURCES = [
     "printing/ipc/PRemotePrintJob.ipdl",

@@ -34,7 +34,9 @@
   skin/classic/global/design-system/toolbar.css            (../../shared/design-system/src/toolbar.css)
   skin/classic/global/design-system/tokens-brand.css       (../../shared/design-system/dist/tokens-brand.css)
   skin/classic/global/design-system/tokens-platform.css    (../../shared/design-system/dist/tokens-platform.css)
-  skin/classic/global/design-system/tokens-shared.css      (../../shared/design-system/dist/tokens-shared.css)
+# SkyFox wraps the shared tokens with fallbacks for non-Nova chrome.
+  skin/classic/global/design-system/tokens-shared.css      (../../shared/skyfox-tokens.css)
+  skin/classic/global/design-system/tokens-shared-base.css (../../shared/design-system/dist/tokens-shared.css)
   skin/classic/global/error-pages.css                      (../../shared/error-pages.css)
   skin/classic/global/eyedropper.css                       (../../shared/eyedropper.css)
   skin/classic/global/findbar.css                          (../../shared/findbar.css)

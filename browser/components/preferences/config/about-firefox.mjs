@@ -151,14 +151,15 @@ const UpdatesHelpers = {
   },
 };
 
+// SkyFox has no Mozilla updater, so its update controls are hidden.
 Preferences.addSetting({
   id: "updatesManagedByOS",
-  visible: () => !UpdatesHelpers.showUpdatesSettings,
+  visible: () => false,
 });
 
 Preferences.addSetting({
   id: "updateApp",
-  visible: () => UpdatesHelpers.showUpdatesSettings,
+  visible: () => !AppConstants.MOZ_UPDATER || UpdatesHelpers.showUpdatesSettings,
 });
 
 if (AppConstants.MOZ_UPDATER && typeof appUpdater === "undefined") {
@@ -171,6 +172,7 @@ if (AppConstants.MOZ_UPDATER && typeof appUpdater === "undefined") {
 Preferences.addSetting(
   /** @type {{ _panel: string, _options: {linkURL?: string, updateVersion?: string, transfer?: string} } & SettingConfig} */ ({
     id: "updateState",
+    visible: () => AppConstants.MOZ_UPDATER,
     _panel: "",
     _options: {},
     setup(emitChange) {
@@ -277,6 +279,7 @@ Preferences.addSetting({
 });
 Preferences.addSetting({
   id: "showUpdateHistory",
+  visible: () => AppConstants.MOZ_UPDATER,
   deps: ["disableShowUpdateHistory"],
   disabled: deps => deps.disableShowUpdateHistory.locked,
   onUserClick: () => UpdatesHelpers.showUpdates(),
@@ -478,6 +481,8 @@ Preferences.addSetting({
 });
 Preferences.addSetting({
   id: "supportShareIdeas",
+  visible: () =>
+    !Services.policies || Services.policies.isAllowed("feedbackCommands"),
 });
 
 // Firefox newsletter settings

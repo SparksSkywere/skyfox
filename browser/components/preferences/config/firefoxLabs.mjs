@@ -196,7 +196,11 @@ function renderFeatures() {
  * @param {boolean} shouldHide
  */
 function setCategoryVisibility(shouldHide) {
-  document.getElementById("category-experimental").hidden = shouldHide;
+  // SkyFox hides the Firefox Labs category.
+  let category = document.getElementById("category-experimental");
+  if (category) {
+    category.hidden = shouldHide;
+  }
 
   Services.prefs.setBoolPref(
     "browser.preferences.experimental.hidden",
@@ -287,6 +291,3 @@ if (!ExperimentAPI.labsEnabled) {
     queueRender();
   }
 }
-try {
-  Services.prefs.setBoolPref("browser.preferences.experimental.hidden", true);
-} catch (e) {}

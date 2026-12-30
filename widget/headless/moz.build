@@ -5,7 +5,7 @@
 with Files("**"):
     BUG_COMPONENT = ("Firefox", "Headless")
 
-DIRS += ["tests"]
+TEST_DIRS += ["tests"]
 
 LOCAL_INCLUDES += [
     "/widget",

@@ -72,7 +72,7 @@ BROWSER_CHROME_MANIFESTS += [
     "content/test/browser-zoom/browser.toml",
 ]
 
-DIRS += [
+TEST_DIRS += [
     "content/test/browser-fullscreen/",
     "content/test/browser-performance/",
 ]

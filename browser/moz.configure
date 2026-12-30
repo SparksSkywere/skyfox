@@ -3,6 +3,7 @@
 # file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
 imply_option("MOZ_PLACES", True)
+# SkyFox does not collect health report data.
 imply_option("MOZ_SERVICES_HEALTHREPORT", False)
 imply_option("MOZ_SERVICES_SYNC", True)
 imply_option("MOZ_DEDICATED_PROFILES", True)
@@ -10,6 +11,7 @@ imply_option("MOZ_BLOCK_PROFILE_DOWNGRADE", True)
 imply_option("MOZ_PROFILE_MIGRATOR", True)
 
 
+# SkyFox identity, kept separate from Firefox installs and profiles.
 imply_option("MOZ_APP_VENDOR", "Skywere Industries")
 imply_option("MOZ_APP_UA_NAME", "SkyFox")
 imply_option("MOZ_APP_PROFILE", "SkyFox")

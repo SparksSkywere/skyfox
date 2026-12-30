@@ -16,17 +16,23 @@ pref("app.update.checkInstallTime.days", 2);
 pref("app.update.badgeWaitTime", 0);
 pref("devtools.selfxss.count", 5);
 
-// owner/name. Empty until the GitHub repo exists. About dialog reads this.
+// owner/name of the GitHub repo whose latest release the About dialog checks.
+// Empty disables the check.
 pref("skyfox.update.githubRepo", "");
 pref("skyfox.update.autoCheck", true);
+// SkyFox release version, compared with the GitHub release tag.
+pref("skyfox.update.version", "1.1");
 
-// Proton chrome. Settings stay on classic menulists; the redesign
-// dropdowns do not open. Occlusion tracking is off so clicks land.
-pref("browser.nova.enabled", false);
-pref("browser.newtabpage.activity-stream.nova.enabled", false);
+// Classic chrome. SkyFoxUI applies the toolbar layout once per profile.
 pref("browser.aboutaddons.novaThemesPickerEnabled", false);
-
-pref("browser.settings-redesign.enabled", false);
+pref("skyfox.ui.classic", true);
+pref("skyfox.ui.classicApplied", false);
+pref("skyfox.ui.menubarAutohideMigrated", false);
+pref("browser.tabs.inTitlebar", 0);
+pref("browser.uidensity", 1);
+pref("browser.toolbars.bookmarks.visibility", "always");
+pref("sidebar.revamp", false);
+pref("sidebar.animation.enabled", false);
 
 // AI surfaces. browser.ml.enable does not hide the chatbot or translations.
 pref("browser.ml.enable", false);
@@ -38,7 +44,6 @@ pref("browser.ai.control.linkPreviewKeyPoints", "blocked");
 pref("browser.ai.control.sidebarChatbot", "blocked");
 pref("browser.ai.control.smartWindow", "blocked");
 pref("browser.ai.control.speechRecognition", "blocked");
-pref("extensions.ml.enabled", false);
 pref("browser.preferences.aiControls", false);
 pref("browser.preferences.experimental", false);
 pref("browser.preferences.experimental.hidden", true);
@@ -78,7 +83,6 @@ pref("toolkit.telemetry.firstShutdownPing.enabled", false);
 pref("toolkit.telemetry.bhrPing.enabled", false);
 pref("browser.search.serpEventTelemetryCategorization.enabled", false);
 pref("browser.newtabpage.activity-stream.telemetry.privatePing.enabled", false);
-pref("app.normandy.enabled", false);
 pref("app.shield.optoutstudies.enabled", false);
 pref("nimbus.rollouts.enabled", false);
 pref("nimbus.telemetry.targetingContextEnabled", false);
@@ -93,6 +97,7 @@ pref("extensions.systemAddon.update.enabled", false);
 pref("browser.urlbar.trending.featureGate", false);
 pref("browser.urlbar.suggest.trending", false);
 pref("browser.urlbar.quicksuggest.enabled", false);
+pref("browser.urlbar.quicksuggest.rustEnabled", false);
 pref("browser.urlbar.merino.endpointURL", "");
 pref("browser.urlbar.merino.ohttpConfigURL", "");
 pref("browser.urlbar.merino.ohttpRelayURL", "");
@@ -100,7 +105,6 @@ pref("dap.ohttp.relayURL", "");
 pref("toolkit.telemetry.updatePing.enabled", false);
 pref("toolkit.telemetry.healthping.enabled", false);
 pref("toolkit.telemetry.server", "");
-pref("app.normandy.api_url", "");
 pref("identity.fxaccounts.telemetry.clientAssociationPing.enabled", false);
 pref("identity.fxaccounts.telemetry.clientInfoPing.enabled", false);
 pref("browser.tabs.crashReporting.sendReport", false);
@@ -132,52 +136,81 @@ pref("browser.newtabpage.sponsor-protection.enabled", false);
 // Strict tracking, HTTPS-only, and fingerprinting protection.
 // Resist Fingerprinting stays off: it spoofs screen size, timezone, and locale.
 pref("browser.contentblocking.category", "strict");
-pref("privacy.trackingprotection.enabled", true);
-pref("privacy.trackingprotection.socialtracking.enabled", true);
-pref("privacy.trackingprotection.emailtracking.enabled", true);
-pref("privacy.trackingprotection.cryptomining.enabled", true);
-pref("privacy.trackingprotection.fingerprinting.enabled", true);
-pref("privacy.query_stripping.enabled", true);
-pref("privacy.query_stripping.enabled.pbmode", true);
-pref("privacy.fingerprintingProtection", true);
 pref("privacy.resistFingerprinting", false);
 pref("privacy.globalprivacycontrol.enabled", true);
 pref("dom.security.https_only_mode", true);
-pref("network.cookie.cookieBehavior", 5);
+
+// Compiled website JavaScript is never writable and executable at once.
+pref("javascript.options.content_process_write_protect_code", true);
+// Nightly-only JavaScript experiment that release Firefox keeps off.
+pref("javascript.options.experimental.legacy_regexp", false);
 
 // Shutdown sanitizing stays off. History, cookies, passwords, and the session remain.
+// The clearOnShutdown categories keep their upstream defaults for users who opt in.
 pref("privacy.sanitize.sanitizeOnShutdown", false);
 pref("browser.privatebrowsing.autostart", false);
-pref("privacy.clearOnShutdown.history", false);
-pref("privacy.clearOnShutdown.formdata", false);
-pref("privacy.clearOnShutdown.downloads", false);
-pref("privacy.clearOnShutdown.cookies", false);
-pref("privacy.clearOnShutdown.sessions", false);
-pref("privacy.clearOnShutdown.offlineApps", false);
-pref("privacy.clearOnShutdown.siteSettings", false);
-pref("privacy.clearOnShutdown_v2.historyFormDataAndDownloads", false);
-pref("privacy.clearOnShutdown_v2.browsingHistoryAndDownloads", false);
-pref("privacy.clearOnShutdown_v2.cookiesAndStorage", false);
-pref("privacy.clearOnShutdown_v2.siteSettings", false);
 pref("places.history.enabled", true);
 pref("signon.rememberSignons", true);
 pref("browser.sessionstore.resume_from_crash", true);
 
-// Enough processes for chrome clicks, without a process per site.
-pref("dom.ipc.processCount", 4);
-pref("dom.ipc.processCount.webIsolated", 2);
+// Memory savings. Site isolation stays at the upstream default so each site
+// gets its own content process.
+pref("dom.ipc.processCount", 2);
+// Tabs of the same site share one process and its loaded scripts.
+pref("dom.ipc.processCount.webIsolated", 1);
 pref("dom.ipc.processPrelaunch.enabled", false);
 pref("dom.ipc.keepProcessesAlive.privilegedabout", 0);
-pref("browser.sessionhistory.max_total_viewers", 2);
+pref("browser.sessionhistory.max_total_viewers", 1);
+pref("dom.script_loader.experimental.navigation_cache", false);
+pref("dom.memory.foreground_content_processes_have_larger_page_cache", false);
+// The heap checker only feeds crash reports, which SkyFox does not build.
+pref("memory.phc.enabled", false);
+pref("dom.serviceWorkers.idle_timeout", 15000);
 pref("browser.tabs.unloadOnLowMemory", true);
 pref("browser.tabs.min_inactive_duration_before_unload", 600000);
+pref("skyfox.memory.unloadIdleTabs", true);
+pref("skyfox.memory.unloadIdleMinutes", 20);
+// Above this total, background tabs idle for 10 minutes are unloaded too.
+pref("skyfox.memory.budgetMB", 2048);
+pref("skyfox.memory.trimBackgroundTabs", true);
+pref("browser.tabs.fadeOutUnloadedTabs", true);
+pref("browser.tabs.remote.warmup.maxTabs", 1);
+pref("browser.sessionstore.restore_pinned_tabs_on_demand", true);
+pref("gfx.canvas.accelerated.cache-size", 64);
+pref("gfx.canvas.accelerated.reserve-empty-cache", 8);
+// Collect unused JavaScript data sooner and only compile functions that run.
+pref("javascript.options.mem.gc_high_frequency_small_heap_growth", 200);
+pref("javascript.options.mem.gc_high_frequency_large_heap_growth", 130);
+pref("javascript.options.mem.gc_low_frequency_heap_growth", 130);
+pref("javascript.options.mem.gc_allocation_threshold_mb", 16);
+pref("javascript.options.mem.gc_malloc_threshold_base_mb", 24);
+pref("javascript.options.mem.gc_min_empty_chunk_count", 0);
+pref("javascript.options.gc_delay.first", 5000);
+pref("javascript.options.gc_delay.full", 30000);
+pref("dom.script_loader.delazification.strategy", 0);
+pref("browser.contextual-password-manager.enabled", false);
+pref("browser.urlbar.suggest.quickactions", false);
+pref("browser.urlbar.suggest.calculator", false);
+pref("browser.urlbar.unitConversion.enabled", false);
+pref("browser.urlbar.richSuggestions.featureGate", false);
+pref("browser.urlbar.resultExplanations.featureGate", false);
 pref("browser.low_commit_space_threshold_mb", 200);
 pref("browser.tabs.closeWindowWithLastTab", true);
 pref("browser.cache.memory.capacity", 16384);
-pref("image.mem.surfacecache.max_size_kb", 32768);
-pref("media.memory_cache_max_size", 4096);
+pref("image.mem.surfacecache.max_size_kb", 131072);
+pref("image.mem.surfacecache.min_expiration_ms", 20000);
+pref("image.mem.shared.unmap.min_expiration_ms", 20000);
+pref("browser.cache.disk.max_chunks_memory_usage", 16384);
+pref("browser.cache.disk.max_priority_chunks_memory_usage", 16384);
+pref("gfx.canvas.accelerated.cache-items", 2048);
+pref("gfx.canvas.accelerated.max-export-surface-memory", 134217728);
+pref("gfx.canvas.accelerated.max-snapshot-pbo-memory", 16777216);
 pref("media.memory_caches_combined_limit_kb", 131072);
-pref("media.memory_caches_combined_limit_pc_sysmem", 2);
+// Streaming players buffer up to 150 MB of video by default.
+pref("media.mediasource.eviction_threshold.video", 83886080);
+pref("media.mediasource.eviction_threshold.audio", 10485760);
+pref("javascript.options.mem.nursery.max_kb", 32768);
+pref("javascript.options.mem.worker.nursery.max_kb", 16384);
 pref("browser.pagethumbnails.capturing_disabled", true);
 pref("browser.sessionstore.max_tabs_undo", 5);
 pref("browser.sessionstore.max_windows_undo", 1);
@@ -185,13 +218,35 @@ pref("browser.sessionstore.persist_closed_tabs_between_sessions", false);
 pref("browser.sessionstore.interval", 30000);
 pref("media.autoplay.default", 0);
 pref("media.autoplay.blocking_policy", 0);
-pref("media.block-autoplay-until-in-foreground", false);
+pref("media.block-autoplay-until-in-foreground", true);
 pref("media.eme.enabled", true);
 pref("browser.eme.ui.enabled", true);
 pref("media.gmp-provider.enabled", true);
 pref("media.gmp-widevinecdm.visible", true);
 pref("media.gmp-widevinecdm.enabled", true);
 pref("media.hardware-video-decoding.enabled", true);
+// The Nightly ffvpx hardware decoder resets NVIDIA GPUs between videos.
+pref("media.ffvpx-hw.enabled", false);
+pref("media.gpu-process-encoder", false);
+// DirectComposition video overlays can freeze the whole window during
+// playback (bug 1954406). Hardware decoding stays on.
+pref("gfx.webrender.dcomp-video-hw-overlay-win", false);
+pref("gfx.webrender.dcomp-video-sw-overlay-win", false);
+// Nightly-only media experiments that release Firefox keeps off.
+pref("media.audio.reuse-stream-on-seek", false);
+pref("dom.media.muted-state.enabled", false);
+pref("dom.audio_session.enabled", false);
+pref("dom.audio_session.state_enabled", false);
+pref("dom.audio_session.block_start_during_interrupt.enabled", false);
+pref("media.mediacontrol.webaudio.activation.enabled", false);
+pref("media.mp4.frame-ends-across-fragments.enabled", false);
+pref("media.mediacapabilities.from-database", false);
+pref("media.allowed-to-play.enabled", false);
+pref("media.use-remote-encoder.video.platform", false);
+// Last volume chosen on YouTube and X, in percent. -1 means none yet.
+pref("skyfox.media.rememberVolume", true);
+pref("skyfox.media.volume.youtube", -1);
+pref("skyfox.media.volume.x", -1);
 pref("media.navigator.enabled", true);
 pref("media.peerconnection.enabled", true);
 pref("media.setsinkid.enabled", true);
@@ -215,10 +270,6 @@ pref("signon.management.page.breach-alerts.enabled", true);
 pref("extensions.formautofill.addresses.enabled", true);
 pref("extensions.formautofill.creditCards.enabled", true);
 
-// Launch web/GPU/utility processes as skyfox.exe so Task Manager groups
-// them under SkyFox and can show GPU Process / Web Content names.
-pref("dom.ipc.alwaysUseParentBinary", true);
-
 // Windows can stop delivering clicks when it thinks the window is covered.
 pref("widget.windows.window_occlusion_tracking.enabled", false);
 pref("browser.tabs.hoverPreview.enabled", false);
@@ -229,10 +280,9 @@ pref("toolkit.aboutProcesses.showThreads", true);
 pref("toolkit.aboutProcesses.showAllSubframes", true);
 pref("toolkit.aboutProcesses.showProfilerIcons", true);
 
-// Bundled search-config. Skip geoip so the urlbar search buttons init.
+// Bundled search-config. Skip region lookups so the urlbar search buttons init.
 pref("keyword.enabled", true);
 pref("browser.search.region", "US");
-pref("browser.search.geoip.url", "");
 pref("browser.region.network.url", "");
 pref("browser.region.update.enabled", false);
 pref("browser.search.update", true);
@@ -248,14 +298,10 @@ pref("browser.urlbar.suggest.recentsearches", true);
 pref("browser.urlbar.autoFill", true);
 pref("browser.urlbar.maxRichResults", 10);
 pref("browser.urlbar.scotchBonnet.enableOverride", true);
-pref("browser.fixup.alternate.enabled", true);
-pref("network.proxy.type", 0);
 pref("network.trr.mode", 0);
 pref("network.prefetch-next", false);
 pref("network.dns.disablePrefetch", true);
 pref("network.http.speculative-parallel-limit", 0);
-pref("network.predictor.enabled", false);
-pref("network.predictor.enable-prefetch", false);
 pref("browser.urlbar.speculativeConnect.enabled", false);
 pref("network.captive-portal-service.enabled", false);
 pref("network.connectivity-service.enabled", false);
@@ -290,6 +336,8 @@ pref("skyfox.block.searchAi", true);
 pref("skyfox.privacy.heuristics", true);
 pref("skyfox.privacy.widgets", true);
 pref("skyfox.protect.dangerous", true);
+
+// Tabs, mouse and colour scheme.
 pref("browser.tabs.opentabfor.middleclick", true);
 pref("middlemouse.openNewWindow", false);
 pref("general.autoScroll", true);
@@ -298,13 +346,10 @@ pref("layout.css.prefers-color-scheme.content-override", 2);
 pref("browser.display.document_color_use", 0);
 pref("browser.theme.content-theme", 2);
 pref("browser.theme.toolbar-theme", 2);
+
 pref("extensions.autoDisableScopes", 15);
-pref("extensions.pocket.enabled", false);
-pref("browser.pocket.enabled", false);
-pref("browser.tabs.firefox-view", false);
-pref("browser.tabs.firefox-view-next", false);
-pref("browser.shopping.experience2023.enabled", false);
-pref("browser.shopping.experience2023.optedIn", 2);
+
+// Activity Stream feeds stay off while the blank New Tab page is used.
 pref("browser.newtabpage.activity-stream.feeds.topsites", false);
 pref("browser.newtabpage.activity-stream.feeds.system.topsites", false);
 pref("browser.newtabpage.activity-stream.feeds.section.highlights", false);
@@ -337,14 +382,111 @@ pref("browser.newtabpage.activity-stream.feeds.newtabinit", false);
 pref("browser.newtabpage.activity-stream.feeds.startupcacheinit", false);
 pref("browser.newtabpage.activity-stream.feeds.sections", false);
 
-// Phishing, malware, and dangerous downloads stay blocked.
+// Keep the Widevine DRM plugin up to date.
 pref("media.gmp-widevinecdm.allow-chromium-update", true);
 pref("media.gmp-widevinecdm-l1.allow-chromium-update", true);
 
+// Phishing, malware, and dangerous download protection.
 pref("browser.safebrowsing.malware.enabled", true);
 pref("browser.safebrowsing.phishing.enabled", true);
 pref("browser.safebrowsing.downloads.enabled", true);
-pref("browser.safebrowsing.downloads.remote.enabled", true);
+// Without a Google API key the remote reputation check only leaks download
+// metadata, so it stays off.
+pref("browser.safebrowsing.downloads.remote.enabled", false);
 pref("browser.safebrowsing.downloads.remote.block_potentially_unwanted", true);
 pref("browser.safebrowsing.downloads.remote.block_uncommon", true);
 pref("browser.safebrowsing.blockedURIs.enabled", true);
+
+// Security hardening. Unofficial Nightly builds enable remote debugging and
+// experimental features that release Firefox keeps off.
+pref("devtools.debugger.remote-enabled", false, sticky);
+pref("devtools.chrome.enabled", false, sticky);
+pref("devtools.debugger.prompt-connection", true, sticky);
+pref("browser.dom.window.dump.enabled", false, sticky);
+pref("devtools.console.stdout.chrome", false, sticky);
+pref("remote.experimental.enabled", false);
+pref("dom.element.set-html-unsafe.run-scripts.enabled", false);
+pref("dom.reporting.crash.enabled", false);
+pref("network.ssl_tokens_cache_persistence", false);
+pref("media.eme.mfcdm.origin-filter.enabled", 4);
+pref("media.gmp-widevinecdm-l1.visible", false);
+pref("media.gmp-widevinecdm-l1.enabled", false);
+pref("media.getusermedia.browser.enabled", false);
+pref("media.webspeech.recognition.enable", false);
+pref("dom.speculation_rules.enabled", false);
+pref("dom.webserial.enabled", false);
+pref("dom.webmidi.enabled", false);
+pref("network.lna.block_trackers", true);
+pref("network.auth.subresource-http-auth-allow", 1);
+pref("dom.security.https_only_mode_send_http_background_request", false);
+pref("security.ssl.treat_unsafe_negotiation_as_broken", true);
+pref("media.aboutwebrtc.hist.enabled", false);
+pref("browser.safebrowsing.realTime.simulation.enabled", false);
+pref("dom.security.unexpected_system_load_telemetry_enabled", false);
+pref("browser.sessionstore.loglevel", "Warn");
+pref("browser.sessionstore.log.appender.file.logOnSuccess", false);
+pref("services.sync.log.appender.file.logOnSuccess", false);
+
+// Keep SkyFox privacy defaults local; synced Firefox profiles would weaken them.
+pref("services.sync.prefs.sync.app.shield.optoutstudies.enabled", false);
+pref("services.sync.prefs.sync.browser.contentblocking.category", false);
+pref("services.sync.prefs.sync.browser.contentblocking.features.strict", false);
+pref("services.sync.prefs.sync.browser.crashReports.unsubmittedCheck.autoSubmit2", false);
+pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons", false);
+pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features", false);
+pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.showSponsored", false);
+pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.showSponsoredTopSites", false);
+pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.feeds.topsites", false);
+pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.feeds.section.topstories", false);
+pref("services.sync.prefs.sync.browser.newtabpage.activity-stream.feeds.section.highlights", false);
+pref("services.sync.prefs.sync.browser.safebrowsing.downloads.enabled", false);
+pref("services.sync.prefs.sync.browser.safebrowsing.downloads.remote.block_potentially_unwanted", false);
+pref("services.sync.prefs.sync.browser.safebrowsing.malware.enabled", false);
+pref("services.sync.prefs.sync.browser.safebrowsing.phishing.enabled", false);
+pref("services.sync.prefs.sync.browser.search.update", false);
+pref("services.sync.prefs.sync.browser.urlbar.suggest.quickactions", false);
+pref("services.sync.prefs.sync.browser.urlbar.suggest.quicksuggest.all", false);
+pref("services.sync.prefs.sync.browser.urlbar.suggest.quicksuggest.sponsored", false);
+pref("services.sync.prefs.sync.browser.urlbar.quicksuggest.online.enabled", false);
+pref("services.sync.prefs.sync.dom.security.https_only_mode", false);
+pref("services.sync.prefs.sync.dom.security.https_only_mode_ever_enabled", false);
+pref("services.sync.prefs.sync.dom.security.https_only_mode_ever_enabled_pbm", false);
+pref("services.sync.prefs.sync.dom.security.https_only_mode_pbm", false);
+pref("services.sync.prefs.sync.media.autoplay.default", false);
+pref("services.sync.prefs.sync.network.cookie.cookieBehavior", false);
+pref("services.sync.prefs.sync.nimbus.rollouts.enabled", false);
+pref("services.sync.prefs.sync.privacy.clearOnShutdown.cache", false);
+pref("services.sync.prefs.sync.privacy.clearOnShutdown_v2.cache", false);
+pref("services.sync.prefs.sync.privacy.clearOnShutdown.cookies", false);
+pref("services.sync.prefs.sync.privacy.clearOnShutdown_v2.cookiesAndStorage", false);
+pref("services.sync.prefs.sync.privacy.clearOnShutdown.downloads", false);
+pref("services.sync.prefs.sync.privacy.clearOnShutdown_v2.downloads", false);
+pref("services.sync.prefs.sync.privacy.clearOnShutdown.formdata", false);
+pref("services.sync.prefs.sync.privacy.clearOnShutdown_v2.formdata", false);
+pref("services.sync.prefs.sync.privacy.clearOnShutdown.history", false);
+pref("services.sync.prefs.sync.privacy.clearOnShutdown_v2.historyFormDataAndDownloads", false);
+pref("services.sync.prefs.sync.privacy.clearOnShutdown_v2.browsingHistoryAndDownloads", false);
+pref("services.sync.prefs.sync.privacy.clearOnShutdown.offlineApps", false);
+pref("services.sync.prefs.sync.privacy.clearOnShutdown.sessions", false);
+pref("services.sync.prefs.sync.privacy.clearOnShutdown.siteSettings", false);
+pref("services.sync.prefs.sync.privacy.clearOnShutdown_v2.siteSettings", false);
+pref("services.sync.prefs.sync.privacy.donottrackheader.enabled", false);
+pref("services.sync.prefs.sync.privacy.globalprivacycontrol.enabled", false);
+pref("services.sync.prefs.sync.privacy.sanitize.sanitizeOnShutdown", false);
+pref("services.sync.prefs.sync.privacy.trackingprotection.enabled", false);
+pref("services.sync.prefs.sync.privacy.trackingprotection.harmfuladdon.enabled", false);
+pref("services.sync.prefs.sync.privacy.trackingprotection.cryptomining.enabled", false);
+pref("services.sync.prefs.sync.privacy.trackingprotection.fingerprinting.enabled", false);
+pref("services.sync.prefs.sync.privacy.trackingprotection.pbmode.enabled", false);
+pref("services.sync.prefs.sync.privacy.reduceTimerPrecision", false);
+pref("services.sync.prefs.sync.privacy.resistFingerprinting.reduceTimerPrecision.microseconds", false);
+pref("services.sync.prefs.sync.privacy.resistFingerprinting.reduceTimerPrecision.jitter", false);
+pref("services.sync.prefs.sync.security.default_personal_cert", false);
+pref("services.sync.prefs.sync.browser.safebrowsing.downloads.remote.enabled", false);
+pref("services.sync.prefs.sync.browser.safebrowsing.downloads.remote.block_uncommon", false);
+pref("services.sync.prefs.sync.browser.safebrowsing.blockedURIs.enabled", false);
+pref("services.sync.prefs.sync.dom.security.https_only_mode_send_http_background_request", false);
+pref("services.sync.prefs.sync.dom.webmidi.enabled", false);
+pref("services.sync.prefs.sync.network.auth.subresource-http-auth-allow", false);
+pref("services.sync.prefs.sync.devtools.chrome.enabled", false);
+pref("services.sync.prefs.sync.devtools.debugger.remote-enabled", false);

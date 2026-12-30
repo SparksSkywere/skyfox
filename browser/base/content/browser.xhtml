@@ -62,6 +62,8 @@
     rel="stylesheet"
     href="chrome://browser/content/aiwindow/smart-actions-toolbar.css"
   />
+  <!-- SkyFox classic layout. -->
+  <link rel="stylesheet" href="chrome://browser/skin/skyfox-classic.css" />
 
   <link rel="localization" href="branding/brand.ftl"/>
   <link rel="localization" href="browser/allTabsMenu.ftl"/>
@@ -157,6 +159,8 @@
 #include navigator-toolbox.inc.xhtml
 
 #include browser-box.inc.xhtml
+  <!-- SkyFox classic status bar, filled by SkyFoxUI. -->
+  <html:div id="skyfox-statusbar" aria-hidden="true"/>
 
   <html:template id="customizationPanel">
     <box id="customization-container" flex="1" hidden="true">

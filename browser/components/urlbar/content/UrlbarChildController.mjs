@@ -28,33 +28,6 @@ const lazy = XPCOMUtils?.declareLazy({
  * @import {OpenLinkInWhere} from "resource:///modules/URILoadingHelper.sys.mjs"
  */
 
-function resolveUrlbarActor(input) {
-  const win = input.browserWindow || globalThis.window;
-  const getters = [
-    () => win.windowGlobalChild?.parentActor?.getActor("Urlbar"),
-    () => win.windowGlobalChild?.getActor?.("Urlbar"),
-    () => win.browsingContext?.currentWindowGlobal?.getActor("Urlbar"),
-  ];
-  for (const get of getters) {
-    try {
-      const actor = get();
-      if (actor) {
-        return actor;
-      }
-    } catch {}
-  }
-  return {
-    browsingContext: {
-      topChromeWindow: win,
-      isContent: false,
-      get top() {
-        return this;
-      },
-      embedderElement: null,
-    },
-  };
-}
-
 /**
  * The in-process face of the address bar controller. Lives next to the
  * `<moz-urlbar>` custom element and forwards work that has to happen in
@@ -144,7 +117,11 @@ export class UrlbarChildController {
       : new lazy.UrlbarParentController({
           sapName: options.input.sapName,
           isPrivate: options.input.isPrivate,
-          actor: resolveUrlbarActor(options.input),
+          actor: /** @type {UrlbarParent} */ (
+            options.input.browserWindow.windowGlobalChild.parentActor.getActor(
+              "Urlbar"
+            )
+          ),
         });
     this.#parentController.setChild(this);
 
@@ -403,11 +380,7 @@ export class UrlbarChildController {
    */
   // eslint-disable-next-line complexity
   handleKeyNavigation(event, executeAction = true) {
-    if (!this.view || this.view.isResultMenuOpen()) {
-      if (event.keyCode === KeyEvent.DOM_VK_RETURN && executeAction) {
-        this.input.handleCommand(event);
-        event.preventDefault();
-      }
+    if (this.view.isResultMenuOpen()) {
       return;
     }
 

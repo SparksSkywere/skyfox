@@ -1,0 +1,36 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+@import url("tokens-shared-base.css");
+
+/* Tokens that exist only in the Nova layers but are read unconditionally. */
+@media not -moz-pref("browser.nova.enabled") {
+  :root {
+    @layer tokens-foundation {
+      --border-radius-xlarge: var(--border-radius-medium);
+      --color-gray-05: var(--color-gray-0);
+      --color-gray-10: var(--color-gray-20);
+      --color-gray-15: var(--color-gray-20);
+      --color-gray-25: var(--color-gray-30);
+      --color-gray-35: var(--color-gray-50);
+      --color-gray-40: var(--color-gray-50);
+      --color-gray-45: var(--color-gray-50);
+      --color-gray-55: var(--color-gray-60);
+      --color-gray-65: var(--color-gray-70);
+      --color-gray-75: var(--color-gray-80);
+      --color-gray-85: var(--color-gray-80);
+      --color-violet-desaturated-0: var(--color-violet-0);
+      --color-violet-desaturated-10: var(--color-violet-10);
+      --color-violet-desaturated-20: var(--color-violet-20);
+      --color-violet-desaturated-30: var(--color-violet-30);
+      --color-violet-desaturated-40: var(--color-violet-40);
+      --color-violet-desaturated-50: var(--color-violet-50);
+      --color-violet-desaturated-60: var(--color-violet-60);
+      --color-violet-desaturated-70: var(--color-violet-90);
+      --color-violet-desaturated-80: var(--color-violet-100);
+      --color-violet-desaturated-90: var(--color-violet-110);
+      --icon-color-accent-primary-desaturated: var(--icon-color-information);
+    }
+  }
+}

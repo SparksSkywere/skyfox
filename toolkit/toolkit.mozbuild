@@ -17,9 +17,11 @@ PYTHON_UNITTEST_MANIFESTS += [
     "/testing/talos/talos/unittests/python.toml",
 ]
 
-DIRS += [
-    "/tools",
-]
+# SkyFox release builds skip developer tools.
+if CONFIG["ENABLE_TESTS"]:
+    DIRS += [
+        "/tools",
+    ]
 
 if CONFIG["COMPILE_ENVIRONMENT"]:
     DIRS += [
@@ -123,10 +125,14 @@ else:
 
 # toolkit
 
+if CONFIG["MOZ_CODE_COVERAGE"]:
+    DIRS += ["/tools/code-coverage"]
+
+if CONFIG["OS_ARCH"] != "WINNT":
+    DIRS += ["/tools/power"]
+
 DIRS += [
-    "/tools/code-coverage",
     "/tools/performance",
-    "/tools/power",
     "/tools/profiler",
     "/extensions/spellcheck",
     "/security/certverifier",
@@ -154,8 +160,10 @@ if CONFIG["MOZ_WIDGET_TOOLKIT"] == "gtk":
 if CONFIG["ENABLE_WEBDRIVER"]:
     DIRS += [
         "/remote",
-        "/testing/firefox-ui",
         "/testing/marionette",
+    ]
+    TEST_DIRS += [
+        "/testing/firefox-ui",
         "/toolkit/components/telemetry/tests/marionette",
     ]
 

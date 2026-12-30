@@ -31,10 +31,8 @@ DIRS += [
     "driftcontrol",
     "eme",
     "encoder",
-    "fake-cdm",
     "flac",
     "gmp",
-    "gmp-plugin-openh264",
     "imagecapture",
     "ipc",
     "mediacapabilities",
@@ -67,6 +65,8 @@ if CONFIG["MOZ_WEBSPEECH"]:
     DIRS += ["webspeech"]
 
 TEST_DIRS += [
+    "fake-cdm",
+    "gmp-plugin-openh264",
     "gtest",
 ]
 

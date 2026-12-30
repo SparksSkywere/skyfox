@@ -364,18 +364,20 @@ var CustomizableUIInternal = {
       false
     );
 
+    // SkyFox: the classic layout keeps Home and a separate search box.
+    let classic = Services.prefs.getBoolPref("skyfox.ui.classic", false);
     let navbarPlacements = [
       lazy.sidebarRevampEnabled ? "sidebar-button" : null,
       "back-button",
       "forward-button",
       "stop-reload-button",
-      Services.policies.isAllowed("removeHomeButtonByDefault")
+      !classic && Services.policies.isAllowed("removeHomeButtonByDefault")
         ? null
         : "home-button",
-      "spring",
+      classic ? null : "spring",
       "vertical-spacer",
       "urlbar-container",
-      "spring",
+      classic ? "search-container" : "spring",
       "downloads-button",
       AppConstants.MOZ_DEV_EDITION ? "developer-button" : null,
       lazy.ippEnabled ? "ipprotection-button" : null,
@@ -446,7 +448,7 @@ var CustomizableUIInternal = {
       {
         type: CustomizableUI.TYPE_TOOLBAR,
         defaultPlacements: ["personal-bookmarks"],
-        defaultCollapsed: "newtab",
+        defaultCollapsed: classic ? "always" : "newtab",
       },
       true
     );

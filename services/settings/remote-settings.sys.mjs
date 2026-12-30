@@ -16,6 +16,8 @@ ChromeUtils.defineESModuleGetters(lazy, {
   pushBroadcastService: "moz-src:///dom/push/PushBroadcastService.sys.mjs",
   RemoteSettingsClient:
     "resource://services-settings/RemoteSettingsClient.sys.mjs",
+  skyfoxSkipsCollection:
+    "resource://services-settings/RemoteSettingsClient.sys.mjs",
   SyncHistory: "resource://services-settings/SyncHistory.sys.mjs",
   UptakeTelemetry: "resource://services-settings/UptakeTelemetry.sys.mjs",
   Utils: "resource://services-settings/Utils.sys.mjs",
@@ -541,12 +543,7 @@ function remoteSettingsFunction() {
     for (const change of changes) {
       const { bucket, collection, last_modified } = change;
 
-      if (
-        collection.startsWith("ai-window") ||
-        collection == "nimbus-desktop-experiments" ||
-        collection == "nimbus-secure-experiments" ||
-        collection == "messaging-experiments"
-      ) {
+      if (lazy.skyfoxSkipsCollection(collection)) {
         continue;
       }
       const client = await _client(bucket, collection);

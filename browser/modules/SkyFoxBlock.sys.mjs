@@ -2,6 +2,9 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
+// Built-in request blocker. Runs as a content policy in every process and
+// as an HTTP observer in the parent process.
+
 import { isDangerHost } from "resource:///modules/SkyFoxDangerHosts.sys.mjs";
 
 const ENABLED_PREF = "skyfox.block.enabled";
@@ -37,11 +40,7 @@ const VENDOR_HOSTS = {
     "metrics.apple.com",
   ],
   amazon: ["amazon-adsystem.com", "advertising.amazon.com"],
-  meta: [
-    "an.facebook.com",
-    "pixel.facebook.com",
-    "ads.facebook.com",
-  ],
+  meta: ["an.facebook.com", "pixel.facebook.com", "ads.facebook.com"],
   twitter: [
     "ads-twitter.com",
     "ads.twitter.com",
@@ -101,6 +100,7 @@ const ALLOW_HOSTS = new Set([
   "firefox.com",
   "services.mozilla.com",
   "cdn.mozilla.net",
+  "awswaf.com",
   "hcaptcha.com",
   "arkoselabs.com",
   "funcaptcha.com",
@@ -130,40 +130,10 @@ const VIDEO_AD_PATHS = [
   "/youtubei/v1/player/ad",
   "/youtubei/v1/next/ad",
   "/adview",
-  "/pagead/adview",
-  "/pagead/conversion",
-  "/pagead/interaction",
-  "/pagead/viewthroughconversion",
-  "/pagead/1p-user-list",
-  "/get_midroll_",
   "/ad_break",
   "/api/stats/qoe?adformat",
-  "/get_midroll_info",
-  "/youtubei/v1/player/ad_break",
   "/static/doubleclick",
   "/instream/ad",
-];
-
-const VIDEO_AD_QUERIES = [
-  "oad=",
-  "ctier=l",
-  "ctier=a",
-  "source=youtube_live_ad",
-  "yt_pt=oaff",
-  "xtags=ac%3dad",
-  "xtags=ac=ad",
-  "&aitags=",
-  "d_ad=",
-  "adformat=",
-  "adunit=",
-];
-
-const AD_OBJECT_KEYS = [
-  "adPlacements",
-  "playerAds",
-  "adSlots",
-  "adBreakHeartbeatParams",
-  "adParams",
 ];
 
 const SHARED_PLATFORM_SUFFIXES = [
@@ -174,17 +144,15 @@ const SHARED_PLATFORM_SUFFIXES = [
 ];
 
 const DEFAULT_VENDORS = Object.keys(VENDOR_HOSTS).join(",");
-const LEGACY_VENDORS = "google,microsoft,apple,amazon,meta,twitter,networks";
-const LEARNED_FILE = "skyfox-learned.json";
-const HEURISTIC_THRESHOLD = 3;
+const LEGACY_LEARNED_FILE = "skyfox-learned.json";
 const COOKIEBLOCK_THRESHOLD = 2;
-const TRACKING_TYPES = new Set([
-  Ci.nsIContentPolicy.TYPE_IMAGE,
-  Ci.nsIContentPolicy.TYPE_IMAGESET,
-  Ci.nsIContentPolicy.TYPE_PING,
-  Ci.nsIContentPolicy.TYPE_CSP_REPORT,
-  Ci.nsIContentPolicy.TYPE_BEACON,
-]);
+const HEURISTIC_LIMIT = 500;
+const PREF_BRANCHES = ["skyfox.block.", "skyfox.privacy.", "skyfox.protect."];
+const OBSERVER_TOPICS = [
+  "http-on-modify-request",
+  "http-on-examine-response",
+  "sanitizer-sanitization-complete",
+];
 
 function isSharedPlatform(host) {
   host = cleanHost(host);
@@ -204,12 +172,20 @@ function hostOf(uri) {
   }
 }
 
+const CLEAN_HOST = /^[a-z0-9_-][a-z0-9._-]*\.[a-z0-9_-]+$/;
+
 function cleanHost(raw) {
+  if (!raw) {
+    return "";
+  }
+  if (CLEAN_HOST.test(raw)) {
+    return raw.startsWith("www.") ? raw.slice(4) : raw;
+  }
   let host = raw.trim().toLowerCase().replace(/^\*\./, "").replace(/\.$/, "");
   if (host.startsWith("www.")) {
     host = host.slice(4);
   }
-  if (!/^[a-z0-9.-]+$/.test(host) || !host.includes(".")) {
+  if (!/^[a-z0-9._-]+$/.test(host) || !host.includes(".")) {
     return "";
   }
   return host;
@@ -219,11 +195,7 @@ function pathOf(uri) {
   try {
     return uri.pathQueryRef.toLowerCase();
   } catch (e) {
-    try {
-      return uri.path.toLowerCase();
-    } catch (err) {
-      return "";
-    }
+    return "";
   }
 }
 
@@ -247,18 +219,83 @@ function headerOf(channel, name) {
   }
 }
 
+let standardList = null;
+
+// The standard list is searched in place. Building a Set of it in every
+// content process costs several megabytes each.
+function loadStandardList() {
+  if (standardList) {
+    return standardList;
+  }
+  const { SKYFOX_BLOCK_HOSTS: text } = ChromeUtils.importESModule(
+    "resource:///modules/SkyFoxBlockHosts.sys.mjs"
+  );
+  let count = 0;
+  for (let i = text.indexOf("\n"); i != -1; i = text.indexOf("\n", i + 1)) {
+    count++;
+  }
+  let starts = new Uint32Array(count + 1);
+  let at = 0;
+  for (let i = 0; i < count; i++) {
+    starts[i] = at;
+    at = text.indexOf("\n", at) + 1;
+  }
+  starts[count] = at;
+  standardList = {
+    has(host) {
+      let lo = 0;
+      let hi = count - 1;
+      while (lo <= hi) {
+        let mid = (lo + hi) >> 1;
+        let start = starts[mid];
+        let end = starts[mid + 1] - 1;
+        let len = end - start;
+        let n = Math.min(len, host.length);
+        let diff = 0;
+        for (let i = 0; i < n; i++) {
+          diff = text.charCodeAt(start + i) - host.charCodeAt(i);
+          if (diff) {
+            break;
+          }
+        }
+        if (!diff) {
+          diff = len - host.length;
+        }
+        if (!diff) {
+          return true;
+        }
+        if (diff < 0) {
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+      return false;
+    },
+  };
+  return standardList;
+}
+
 export const SkyFoxBlock = {
   QueryInterface: ChromeUtils.generateQI(["nsIObserver"]),
   _started: false,
   _hosts: null,
-  _learned: new Set(),
+  _prefs: null,
   _cookieblock: new Set(),
   _seen: new Map(),
-  _saveTimer: null,
 
   ensureReady() {
     if (!this._hosts) {
       this.rebuild();
+      if (
+        !this._started &&
+        Services.appinfo.processType != Ci.nsIXULRuntime.PROCESS_TYPE_DEFAULT
+      ) {
+        this._started = true;
+        for (let branch of PREF_BRANCHES) {
+          Services.prefs.addObserver(branch, this);
+        }
+      }
     }
   },
 
@@ -267,29 +304,36 @@ export const SkyFoxBlock = {
       return;
     }
     this._started = true;
-    this.migrateWindowsDarkMode();
-    this.loadLearned();
-    Services.obs.addObserver(this, "http-on-opening-request");
-    Services.obs.addObserver(this, "http-on-modify-request");
-    Services.obs.addObserver(this, "http-on-examine-response");
-    Services.obs.addObserver(this, "http-on-examine-cached-response");
     try {
-      Services.prefs.addObserver("skyfox.block.", this);
-      Services.prefs.addObserver("skyfox.privacy.", this);
-      Services.prefs.addObserver("skyfox.protect.", this);
+      if (Services.prefs.prefIsLocked("toolkit.telemetry.enabled")) {
+        Services.prefs.unlockPref("toolkit.telemetry.enabled");
+      }
+      Services.prefs.setBoolPref("toolkit.telemetry.enabled", false);
     } catch (e) {}
+    this.migrateWindowsDarkMode();
+    this.migratePrivacy();
+    IOUtils.remove(PathUtils.join(PathUtils.profileDir, LEGACY_LEARNED_FILE), {
+      ignoreAbsent: true,
+    }).catch(Cu.reportError);
+    for (let topic of OBSERVER_TOPICS) {
+      Services.obs.addObserver(this, topic);
+    }
+    for (let branch of PREF_BRANCHES) {
+      Services.prefs.addObserver(branch, this);
+    }
     try {
       ChromeUtils.registerWindowActor("SkyFoxBlock", {
+        parent: {
+          esModuleURI: "resource:///modules/SkyFoxBlockParent.sys.mjs",
+        },
         child: {
           esModuleURI: "resource:///modules/SkyFoxBlockChild.sys.mjs",
           events: {
-            DOMWindowCreated: {},
             DOMDocElementInserted: {},
-            DOMContentLoaded: {},
-            pageshow: {},
           },
         },
         allFrames: true,
+        safeForUntrustedWebProcess: true,
         matches: [
           "*://*.youtube.com/*",
           "*://youtube.com/*",
@@ -302,13 +346,14 @@ export const SkyFoxBlock = {
           "*://reddit.com/*",
           "*://*.facebook.com/*",
           "*://facebook.com/*",
-          "*://*.x.com/*",
-          "*://x.com/*",
-          "*://*.twitter.com/*",
-          "*://twitter.com/*",
+          "https://x.com/*",
+          "https://twitter.com/*",
+          "https://www.twitter.com/*",
         ],
       });
-    } catch (e) {}
+    } catch (e) {
+      Cu.reportError(e);
+    }
     try {
       ChromeUtils.registerWindowActor("SkyFoxPrivacy", {
         child: {
@@ -317,10 +362,13 @@ export const SkyFoxBlock = {
             DOMContentLoaded: {},
           },
         },
-        allFrames: true,
+        allFrames: false,
+        safeForUntrustedWebProcess: true,
         matches: ["http://*/*", "https://*/*"],
       });
-    } catch (e) {}
+    } catch (e) {
+      Cu.reportError(e);
+    }
   },
 
   uninit() {
@@ -328,37 +376,30 @@ export const SkyFoxBlock = {
       return;
     }
     this._started = false;
+    for (let topic of OBSERVER_TOPICS) {
+      Services.obs.removeObserver(this, topic);
+    }
+    for (let branch of PREF_BRANCHES) {
+      Services.prefs.removeObserver(branch, this);
+    }
     try {
-      Services.obs.removeObserver(this, "http-on-opening-request");
-      Services.obs.removeObserver(this, "http-on-modify-request");
-      Services.obs.removeObserver(this, "http-on-examine-response");
-      Services.obs.removeObserver(this, "http-on-examine-cached-response");
-      Services.prefs.removeObserver("skyfox.block.", this);
-      Services.prefs.removeObserver("skyfox.privacy.", this);
-      Services.prefs.removeObserver("skyfox.protect.", this);
+      ChromeUtils.unregisterWindowActor("SkyFoxBlock");
+      ChromeUtils.unregisterWindowActor("SkyFoxPrivacy");
     } catch (e) {}
-    this.flushLearned();
     this._hosts = null;
   },
 
   rebuild() {
-    let hosts = new Set();
-    if (Services.prefs.getBoolPref(STANDARD_PREF, true)) {
-      const { SKYFOX_BLOCK_HOSTS } = ChromeUtils.importESModule(
-        "resource:///modules/SkyFoxBlockHosts.sys.mjs"
-      );
-      for (let host of SKYFOX_BLOCK_HOSTS) {
-        hosts.add(host);
-      }
-    }
+    let standard = Services.prefs.getBoolPref(STANDARD_PREF, true)
+      ? loadStandardList()
+      : null;
+    let removed = new Set(ALLOW_HOSTS);
+    let hosts = {
+      has: host => !!standard && !removed.has(host) && standard.has(host),
+    };
+    let explicit = new Set();
 
     let vendors = Services.prefs.getStringPref(VENDORS_PREF, DEFAULT_VENDORS);
-    if (vendors == LEGACY_VENDORS) {
-      vendors = DEFAULT_VENDORS;
-      try {
-        Services.prefs.setStringPref(VENDORS_PREF, vendors);
-      } catch (e) {}
-    }
     let enabled = new Set(
       vendors
         .split(",")
@@ -368,11 +409,11 @@ export const SkyFoxBlock = {
     for (let [id, list] of Object.entries(VENDOR_HOSTS)) {
       if (enabled.has(id)) {
         for (let host of list) {
-          hosts.add(host);
+          explicit.add(host);
         }
       } else {
         for (let host of list) {
-          hosts.delete(host);
+          removed.add(host);
         }
       }
     }
@@ -382,74 +423,44 @@ export const SkyFoxBlock = {
       .split(/[\s,]+/)) {
       let host = cleanHost(line);
       if (host) {
-        hosts.add(host);
+        explicit.add(host);
       }
     }
 
     for (let host of ALLOW_HOSTS) {
-      hosts.delete(host);
+      explicit.delete(host);
     }
     this._hosts = hosts;
+    this._explicit = explicit;
+    this._prefs = {
+      ads: Services.prefs.getBoolPref(ENABLED_PREF, true),
+      danger: Services.prefs.getBoolPref(DANGER_PREF, true),
+      video: Services.prefs.getBoolPref(VIDEO_PREF, true),
+      searchAi: Services.prefs.getBoolPref(SEARCH_AI_PREF, true),
+      heuristics: Services.prefs.getBoolPref(HEURISTIC_PREF, true),
+      google: enabled.has("google"),
+    };
   },
 
-  async loadLearned() {
-    try {
-      let path = PathUtils.join(PathUtils.profileDir, LEARNED_FILE);
-      let data = await IOUtils.readJSON(path);
-      if (Array.isArray(data?.blocked)) {
-        for (let host of data.blocked) {
-          let clean = cleanHost(host);
-          if (clean && !this.isAllowed(clean)) {
-            this._learned.add(clean);
-          }
-        }
-      }
-      if (data?.seen && typeof data.seen == "object") {
-        for (let [third, firsts] of Object.entries(data.seen)) {
-          let clean = cleanHost(third);
-          if (!clean || !Array.isArray(firsts)) {
-            continue;
-          }
-          this._seen.set(clean, new Set(firsts.map(cleanHost).filter(Boolean)));
-        }
-      }
-      this.refreshHeuristicSets();
-    } catch (e) {}
-  },
-
-  scheduleSaveLearned() {
-    if (this._saveTimer) {
+  migratePrivacy() {
+    if (Services.prefs.getBoolPref("skyfox.privacy.strictMigrated", false)) {
       return;
     }
-    this._saveTimer = true;
-    lazySetTimeout(() => {
-      this._saveTimer = null;
-      this.flushLearned();
-    }, 2000);
-  },
-
-  async flushLearned() {
-    try {
-      let seen = {};
-      for (let [third, firsts] of this._seen) {
-        seen[third] = [...firsts];
-      }
-      await IOUtils.writeJSON(
-        PathUtils.join(PathUtils.profileDir, LEARNED_FILE),
-        { blocked: [...this._learned], seen },
-        { tmpPath: PathUtils.join(PathUtils.profileDir, LEARNED_FILE + ".tmp") }
+    Services.prefs.setBoolPref("skyfox.privacy.strictMigrated", true);
+    if (
+      Services.prefs.getStringPref("browser.contentblocking.category", "") ==
+      "standard"
+    ) {
+      let { ContentBlockingPrefs } = ChromeUtils.importESModule(
+        "moz-src:///browser/components/protections/ContentBlockingPrefs.sys.mjs"
       );
-    } catch (e) {}
-  },
-
-  refreshHeuristicSets() {
-    this._cookieblock.clear();
-    for (let [third, firsts] of this._seen) {
-      if (this.isAllowed(third) || this._learned.has(third)) {
-        continue;
-      }
-      if (firsts.size >= COOKIEBLOCK_THRESHOLD) {
-        this._cookieblock.add(third);
+      ContentBlockingPrefs.switchingCategory = true;
+      try {
+        Services.prefs.clearUserPref("browser.contentblocking.category");
+        ContentBlockingPrefs.setPrefExpectations();
+        ContentBlockingPrefs.setPrefsToCategory("strict", null, false);
+      } finally {
+        ContentBlockingPrefs.switchingCategory = false;
       }
     }
   },
@@ -481,7 +492,9 @@ export const SkyFoxBlock = {
       this.rebuild();
       return;
     }
-    if (!Services.prefs.getBoolPref(ENABLED_PREF, true)) {
+    if (topic == "sanitizer-sanitization-complete") {
+      this._cookieblock.clear();
+      this._seen.clear();
       return;
     }
 
@@ -492,42 +505,26 @@ export const SkyFoxBlock = {
       return;
     }
 
-    if (
-      topic == "http-on-opening-request" ||
-      topic == "http-on-modify-request"
-    ) {
+    if (topic == "http-on-modify-request") {
       if (this.shouldCancel(channel)) {
         try {
           channel.cancel(this.cancelCode(channel));
         } catch (e) {}
         return;
       }
-      if (topic == "http-on-opening-request") {
-        return;
+      if (this._cookieblock.size) {
+        this.stripTrackingHeaders(channel);
       }
-      this.stripTrackingHeaders(channel);
       return;
     }
 
-    if (
-      topic != "http-on-examine-response" &&
-      topic != "http-on-examine-cached-response"
-    ) {
-      return;
+    if (topic == "http-on-examine-response") {
+      this.noteThirdParty(channel);
     }
-    this.noteThirdParty(channel);
-    if (
-      !Services.prefs.getBoolPref(VIDEO_PREF, true) ||
-      !this.shouldStripYoutube(channel.URI) ||
-      !this.responseIsText(channel)
-    ) {
-      return;
-    }
-    this.attachAdStripper(channel);
   },
 
   cancelCode(channel) {
-    if (this.isDangerousDocument(channel)) {
+    if (this.isDangerous(hostOf(channel.URI))) {
       return Cr.NS_ERROR_MALWARE_URI;
     }
     return Cr.NS_BINDING_ABORTED;
@@ -549,10 +546,10 @@ export const SkyFoxBlock = {
   },
 
   shouldReject(uri, loadInfo) {
-    this.ensureReady();
     if (!uri || (!uri.schemeIs("http") && !uri.schemeIs("https"))) {
       return false;
     }
+    this.ensureReady();
 
     let host = hostOf(uri);
     if (this.isTelemetryHost(host)) {
@@ -564,55 +561,41 @@ export const SkyFoxBlock = {
       }
     } catch (e) {}
 
-    let isDocument =
-      loadInfo &&
-      loadInfo.externalContentPolicyType === Ci.nsIContentPolicy.TYPE_DOCUMENT;
-
-    if (isDocument) {
-      return this.isDangerousDocument({ URI: uri, loadInfo });
+    host = cleanHost(host);
+    if (!host) {
+      return false;
     }
-
-    let path = pathOf(uri);
+    if (this.isDangerous(host)) {
+      return true;
+    }
     if (
-      path.includes("/complete/search") ||
-      path.includes("/osjson.aspx") ||
-      path.includes("/ac/?") ||
-      path.includes("suggestqueries")
+      !this._prefs.ads ||
+      loadInfo?.externalContentPolicyType === Ci.nsIContentPolicy.TYPE_DOCUMENT
     ) {
       return false;
     }
 
-    if (
-      Services.prefs.getBoolPref(VIDEO_PREF, true) &&
-      this.isVideoAd(uri, host)
-    ) {
+    let path = pathOf(uri);
+    if (this._prefs.video && this.isVideoAd(path, host)) {
       return true;
     }
-    if (this.isGoogleDisplayAd(uri, host)) {
+    if (this._prefs.google && this.isGoogleDisplayAd(path, host)) {
       return true;
     }
-    if (this.isAllowed(host)) {
-      return (
-        Services.prefs.getBoolPref(SEARCH_AI_PREF, true) &&
-        this.isSearchAi(uri, host)
-      );
-    }
-
-    if (
-      Services.prefs.getBoolPref(SEARCH_AI_PREF, true) &&
-      this.isSearchAi(uri, host)
-    ) {
+    if (this._prefs.searchAi && this.isSearchAi(path, host)) {
       return true;
     }
     return this.hostBlocked(host);
   },
 
-  isDangerousDocument(channel) {
-    if (!Services.prefs.getBoolPref(DANGER_PREF, true)) {
-      return false;
-    }
-    let host = cleanHost(hostOf(channel.URI));
-    return !!(host && isDangerHost(host) && !this.isAllowed(host));
+  isDangerous(host) {
+    host = cleanHost(host);
+    return !!(
+      host &&
+      this._prefs?.danger &&
+      isDangerHost(host) &&
+      !this.isAllowed(host)
+    );
   },
 
   isAllowed(host) {
@@ -634,13 +617,11 @@ export const SkyFoxBlock = {
     return false;
   },
 
-  isSearchAi(uri, host) {
-    host = cleanHost(host);
+  isSearchAi(path, host) {
     if (SEARCH_AI_HOSTS.has(host)) {
       return true;
     }
     if (host == "bing.com" || host.endsWith(".bing.com")) {
-      let path = pathOf(uri);
       return (
         path.includes("/chat") ||
         path.includes("/turing") ||
@@ -648,15 +629,12 @@ export const SkyFoxBlock = {
       );
     }
     if (host == "google.com" || host.endsWith(".google.com")) {
-      let path = pathOf(uri);
       return SEARCH_AI_PATHS.some(p => path.includes(p));
     }
     return false;
   },
 
-  isVideoAd(uri, host) {
-    host = cleanHost(host);
-    let path = pathOf(uri);
+  isVideoAd(path, host) {
     if (
       host == "youtube.com" ||
       host.endsWith(".youtube.com") ||
@@ -664,9 +642,6 @@ export const SkyFoxBlock = {
       host.endsWith(".youtube-nocookie.com")
     ) {
       return VIDEO_AD_PATHS.some(p => path.includes(p));
-    }
-    if (host == "googlevideo.com" || host.endsWith(".googlevideo.com")) {
-      return VIDEO_AD_QUERIES.some(q => path.includes(q));
     }
     if (host == "twitch.tv" || host.endsWith(".twitch.tv")) {
       return (
@@ -679,8 +654,7 @@ export const SkyFoxBlock = {
     return false;
   },
 
-  isGoogleDisplayAd(uri, host) {
-    host = cleanHost(host);
+  isGoogleDisplayAd(path, host) {
     if (
       host == "googlesyndication.com" ||
       host.endsWith(".googlesyndication.com") ||
@@ -693,57 +667,11 @@ export const SkyFoxBlock = {
     ) {
       return true;
     }
-    let path = pathOf(uri);
     return (
       path.includes("/pagead/ads") ||
       path.includes("/pagead/js/adsbygoogle") ||
       path.includes("/aclk?")
     );
-  },
-
-  shouldStripYoutube(uri) {
-    return this.isYoutubeFeedPayload(uri);
-  },
-
-  isYoutubeFeedPayload(uri) {
-    let host = hostOf(uri);
-    let path = pathOf(uri);
-    let youtube =
-      host == "youtube.com" ||
-      host.endsWith(".youtube.com") ||
-      host == "youtubei.googleapis.com" ||
-      host.endsWith(".youtube-nocookie.com");
-    if (!youtube) {
-      return false;
-    }
-    return (
-      path.includes("/youtubei/v1/browse") ||
-      path.includes("/youtubei/v1/search") ||
-      path.includes("/youtubei/v1/guide")
-    );
-  },
-
-  responseIsText(channel) {
-    let ct = headerOf(channel, "Content-Type").toLowerCase();
-    return (
-      !ct ||
-      ct.includes("json") ||
-      ct.includes("html") ||
-      ct.includes("javascript") ||
-      ct.includes("text/")
-    );
-  },
-
-  attachAdStripper(channel) {
-    try {
-      try {
-        channel.QueryInterface(Ci.nsIEncodedChannel);
-        channel.applyConversion = true;
-      } catch (e) {}
-      channel.QueryInterface(Ci.nsITraceableChannel);
-      let listener = new YoutubeAdStripper();
-      listener.next = channel.setNewListener(listener);
-    } catch (e) {}
   },
 
   firstPartyHost(channel) {
@@ -765,8 +693,24 @@ export const SkyFoxBlock = {
     return "";
   },
 
+  // Heuristics only withhold cookies from third parties that set them across
+  // several sites. Nothing is persisted or hard-blocked, so a page cannot
+  // poison the list into taking another site down.
   noteThirdParty(channel) {
-    if (!Services.prefs.getBoolPref(HEURISTIC_PREF, true)) {
+    this.ensureReady();
+    if (!this._prefs.heuristics) {
+      return;
+    }
+    let loadInfo = channel.loadInfo;
+    if (
+      !loadInfo ||
+      loadInfo.originAttributes.privateBrowsingId ||
+      loadInfo.loadingPrincipal?.isSystemPrincipal ||
+      !loadInfo.isThirdPartyContextToTopWindow
+    ) {
+      return;
+    }
+    if (!headerOf(channel, "Set-Cookie")) {
       return;
     }
     let third = cleanHost(hostOf(channel.URI));
@@ -774,49 +718,49 @@ export const SkyFoxBlock = {
     if (
       !third ||
       !first ||
+      this._cookieblock.has(third) ||
       this.isAllowed(third) ||
-      isSharedPlatform(third) ||
-      this._learned.has(third)
+      isSharedPlatform(third)
     ) {
       return;
     }
-    if (baseDomain(first) == baseDomain(third)) {
-      return;
-    }
-    let type = channel.loadInfo?.externalContentPolicyType;
-    let setCookie = !!headerOf(channel, "Set-Cookie");
-    if (!setCookie && (!type || !TRACKING_TYPES.has(type))) {
+    let firstSite = baseDomain(first) || first;
+    if (firstSite == baseDomain(third)) {
       return;
     }
     let firsts = this._seen.get(third);
     if (!firsts) {
+      if (this._seen.size >= HEURISTIC_LIMIT) {
+        this._seen.delete(this._seen.keys().next().value);
+      }
       firsts = new Set();
       this._seen.set(third, firsts);
     }
-    let before = firsts.size;
-    firsts.add(baseDomain(first) || first);
-    if (firsts.size == before) {
-      return;
+    firsts.add(firstSite);
+    if (firsts.size >= COOKIEBLOCK_THRESHOLD) {
+      this._cookieblock.add(third);
+      if (this._cookieblock.size > HEURISTIC_LIMIT) {
+        this._cookieblock.delete(this._cookieblock.values().next().value);
+      }
+      this._seen.delete(third);
     }
-    if (firsts.size >= HEURISTIC_THRESHOLD) {
-      this._learned.add(third);
-      this._cookieblock.delete(third);
-    }
-    this.refreshHeuristicSets();
-    this.scheduleSaveLearned();
   },
 
   stripTrackingHeaders(channel) {
     try {
-      if (channel.loadInfo?.loadingPrincipal?.isSystemPrincipal) {
+      let loadInfo = channel.loadInfo;
+      if (
+        !this._prefs?.heuristics ||
+        loadInfo?.loadingPrincipal?.isSystemPrincipal ||
+        !loadInfo?.isThirdPartyContextToTopWindow
+      ) {
         return;
       }
-    } catch (e) {}
-    let host = cleanHost(hostOf(channel.URI));
-    if (!host || this.isAllowed(host) || this.isTelemetryHost(host)) {
+    } catch (e) {
       return;
     }
-    if (!this.inSet(this._cookieblock, host) && !this.hostBlocked(host)) {
+    let host = cleanHost(hostOf(channel.URI));
+    if (!host || !this._cookieblock.has(host) || this.isAllowed(host)) {
       return;
     }
     try {
@@ -827,10 +771,30 @@ export const SkyFoxBlock = {
     } catch (e) {}
   },
 
-  inSet(set, host) {
-    let cur = cleanHost(host);
+  hostBlocked(host) {
+    if (!host || !this._hosts) {
+      return false;
+    }
+    host = cleanHost(host);
+    if (!host) {
+      return false;
+    }
+    // An explicitly chosen subdomain (such as bat.bing.com) wins over an
+    // allowed parent domain; the standard list never does.
+    let allowed = this.isAllowed(host);
+    let cur = host;
     while (cur) {
-      if (set.has(cur) && !SHARED_PLATFORM_SUFFIXES.includes(cur)) {
+      if (ALLOW_HOSTS.has(cur)) {
+        return false;
+      }
+      if (this._explicit.has(cur)) {
+        return true;
+      }
+      if (
+        !allowed &&
+        this._hosts.has(cur) &&
+        !SHARED_PLATFORM_SUFFIXES.includes(cur)
+      ) {
         return true;
       }
       let dot = cur.indexOf(".");
@@ -844,258 +808,6 @@ export const SkyFoxBlock = {
     }
     return false;
   },
-
-  hostBlocked(host) {
-    if (!host || !this._hosts) {
-      return false;
-    }
-    host = cleanHost(host);
-    if (!host || this.isAllowed(host)) {
-      return false;
-    }
-    if (this.inSet(this._hosts, host)) {
-      return true;
-    }
-    if (isSharedPlatform(host)) {
-      return false;
-    }
-    if (this.inSet(this._learned, host)) {
-      return Services.prefs.getBoolPref(HEURISTIC_PREF, true);
-    }
-    return false;
-  },
-
-  learnedCount() {
-    return this._learned.size;
-  },
-};
-
-const HOME_AD_KEYS = [
-  "adSlotRenderer",
-  "promotedSparklesWebRenderer",
-  "promotedSparklesTextSearchRenderer",
-  "promotedVideoRenderer",
-  "compactPromotedVideoRenderer",
-  "inFeedAdLayoutRenderer",
-  "brandVideoShelfRenderer",
-  "primetimePromoRenderer",
-  "displayAdRenderer",
-  "adHoverTextButtonRenderer",
-  "brandAdRenderer",
-  "videoMastheadAdRenderer",
-  "companionAdRenderer",
-  "instreamVideoAdRenderer",
-  "statementBannerRenderer",
-  "adBreakServiceRenderer",
-  "reelPlayerAdRenderer",
-  "adBreakRenderer",
-  "adsEngagementPanelContentRenderer",
-  "playerLegacyDesktopWatchAdsRenderer",
-  "adPlacementRenderer",
-];
-
-function isHomeAdItem(item) {
-  if (!item || typeof item != "object") {
-    return false;
-  }
-  if (HOME_AD_KEYS.some(key => key in item)) {
-    return true;
-  }
-  let nested =
-    item.richItemRenderer?.content ||
-    item.richSectionRenderer?.content ||
-    item.itemSectionRenderer;
-  if (nested && typeof nested == "object") {
-    if (HOME_AD_KEYS.some(key => key in nested)) {
-      return true;
-    }
-    if (nested.content && HOME_AD_KEYS.some(key => key in nested.content)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function stripAdObject(obj) {
-  if (!obj || typeof obj != "object") {
-    return;
-  }
-  if (Array.isArray(obj)) {
-    for (let i = obj.length - 1; i >= 0; i--) {
-      if (isHomeAdItem(obj[i])) {
-        obj.splice(i, 1);
-      } else {
-        stripAdObject(obj[i]);
-      }
-    }
-    return;
-  }
-  for (let key of AD_OBJECT_KEYS) {
-    if (key in obj) {
-      obj[key] = [];
-    }
-  }
-  for (let key of HOME_AD_KEYS) {
-    if (key in obj) {
-      delete obj[key];
-    }
-  }
-  if (obj.playerConfig) {
-    delete obj.playerConfig.adRequestConfig;
-    delete obj.playerConfig.ads;
-    delete obj.playerConfig.daiConfig;
-  }
-  if (obj.adBreakHeartbeatParams) {
-    delete obj.adBreakHeartbeatParams;
-  }
-  if (obj.playerResponse) {
-    stripAdObject(obj.playerResponse);
-  }
-  if (obj.watchNextResponse) {
-    stripAdObject(obj.watchNextResponse);
-  }
-  if (obj.contents) {
-    stripAdObject(obj.contents);
-  }
-  if (obj.onResponseReceivedActions) {
-    stripAdObject(obj.onResponseReceivedActions);
-  }
-  if (obj.onResponseReceivedEndpoints) {
-    stripAdObject(obj.onResponseReceivedEndpoints);
-  }
-  if (obj.frameworkUpdates) {
-    stripAdObject(obj.frameworkUpdates);
-  }
-}
-
-function findJsonEnd(text, start) {
-  let depth = 0;
-  let inStr = false;
-  let esc = false;
-  for (let i = start; i < text.length; i++) {
-    let c = text[i];
-    if (inStr) {
-      if (esc) {
-        esc = false;
-        continue;
-      }
-      if (c == "\\") {
-        esc = true;
-        continue;
-      }
-      if (c == '"') {
-        inStr = false;
-      }
-      continue;
-    }
-    if (c == '"') {
-      inStr = true;
-      continue;
-    }
-    if (c == "{") {
-      depth++;
-    } else if (c == "}") {
-      depth--;
-      if (depth == 0) {
-        return i;
-      }
-    }
-  }
-  return -1;
-}
-
-function stripEmbeddedJson(html, marker) {
-  let start = html.indexOf(marker);
-  if (start == -1) {
-    return html;
-  }
-  let brace = html.indexOf("{", start);
-  if (brace == -1) {
-    return html;
-  }
-  let end = findJsonEnd(html, brace);
-  if (end == -1) {
-    return html;
-  }
-  try {
-    let json = JSON.parse(html.slice(brace, end + 1));
-    stripAdObject(json);
-    return html.slice(0, brace) + JSON.stringify(json) + html.slice(end + 1);
-  } catch (e) {
-    return html;
-  }
-}
-
-function stripYoutubeAdPayload(text) {
-  if (!text) {
-    return text;
-  }
-  text = text.replace(/^\uFEFF/, "").replace(/^\)\]\}(')?\n?/, "");
-  let trimmed = text.trimStart();
-  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
-    try {
-      let json = JSON.parse(text);
-      stripAdObject(json);
-      return JSON.stringify(json);
-    } catch (e) {
-      return text;
-    }
-  }
-  text = stripEmbeddedJson(text, "ytInitialPlayerResponse");
-  return stripEmbeddedJson(text, "ytInitialData");
-}
-
-function YoutubeAdStripper() {
-  this.chunks = [];
-  this.next = null;
-}
-
-YoutubeAdStripper.prototype = {
-  QueryInterface: ChromeUtils.generateQI([
-    "nsIStreamListener",
-    "nsIRequestObserver",
-  ]),
-
-  onStartRequest(request) {
-    this.next?.onStartRequest(request);
-  },
-
-  onDataAvailable(request, inputStream, offset, count) {
-    let bin = Cc["@mozilla.org/binaryinputstream;1"].createInstance(
-      Ci.nsIBinaryInputStream
-    );
-    bin.setInputStream(inputStream);
-    this.chunks.push(bin.readBytes(count));
-  },
-
-  onStopRequest(request, status) {
-    let data = this.chunks.join("");
-    if (Components.isSuccessCode(status)) {
-      try {
-        try {
-          data = decodeURIComponent(escape(data));
-        } catch (e) {}
-        data = stripYoutubeAdPayload(data);
-      } catch (e) {}
-    }
-    try {
-      let stream = Cc["@mozilla.org/io/string-input-stream;1"].createInstance(
-        Ci.nsIStringInputStream
-      );
-      if (stream.setUTF8Data) {
-        stream.setUTF8Data(data);
-      } else {
-        stream.setData(data, data.length);
-      }
-      try {
-        request
-          .QueryInterface(Ci.nsIHttpChannel)
-          .setResponseHeader("Content-Length", String(data.length), false);
-      } catch (e) {}
-      this.next?.onDataAvailable(request, stream, 0, data.length);
-    } catch (e) {}
-    this.next?.onStopRequest(request, status);
-  },
 };
 
 export function SkyFoxContentPolicy() {}
@@ -1108,7 +820,12 @@ SkyFoxContentPolicy.prototype = {
 
   shouldLoad(contentLocation, loadInfo) {
     try {
-      if (!Services.prefs.getBoolPref(ENABLED_PREF, true)) {
+      // Top-level documents are left to the HTTP observer so dangerous
+      // sites get the malware error page.
+      if (
+        loadInfo?.externalContentPolicyType ===
+        Ci.nsIContentPolicy.TYPE_DOCUMENT
+      ) {
         return Ci.nsIContentPolicy.ACCEPT;
       }
       if (SkyFoxBlock.shouldReject(contentLocation, loadInfo)) {
@@ -1122,15 +839,3 @@ SkyFoxContentPolicy.prototype = {
     return Ci.nsIContentPolicy.ACCEPT;
   },
 };
-
-function lazySetTimeout(fn, ms) {
-  let timer = Cc["@mozilla.org/timer;1"].createInstance(Ci.nsITimer);
-  timer.initWithCallback(
-    () => {
-      fn();
-    },
-    ms,
-    Ci.nsITimer.TYPE_ONE_SHOT
-  );
-  return timer;
-}

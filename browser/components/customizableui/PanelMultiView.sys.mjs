@@ -1233,7 +1233,10 @@ export var PanelMultiView = class extends AssociatedToNode {
       "(prefers-reduced-motion: reduce)"
     ).matches;
     let animate = !reduceMotion || AppConstants.platform == "macosx";
-    let drilling = animate && !viewNode.getAttribute("no-panelview-transition");
+    let drilling =
+      animate &&
+      !viewNode.getAttribute("no-panelview-transition") &&
+      this.#hasDrillTransition(reverse, reduceMotion);
     // The deeper of the two views is stacked on top of the shallower one, so
     // that both can drill in place instead of sliding side by side.
     let deepestNode = reverse ? previousViewNode : viewNode;
@@ -1332,6 +1335,13 @@ export var PanelMultiView = class extends AssociatedToNode {
             resolve();
           })
         );
+        if (
+          !transitionNode
+            .getAnimations()
+            .some(a => a.transitionProperty == transitionProperty)
+        ) {
+          resolve();
+        }
       });
     }
 
@@ -1349,6 +1359,17 @@ export var PanelMultiView = class extends AssociatedToNode {
     // for more information.
     await this.window.promiseDocumentFlushed(() => {});
     nextPanelView.focusSelectedElement();
+  }
+
+  // A zero-length transition never fires transitionend.
+  #hasDrillTransition(reverse, reduceMotion) {
+    let name = reduceMotion
+      ? "--panel-subview-motion-duration-fade-reduced"
+      : reverse
+        ? "--panel-subview-motion-duration-parent-exit"
+        : "--panel-subview-motion-duration-enter";
+    let value = this.window.getComputedStyle(this.node).getPropertyValue(name);
+    return parseFloat(value) !== 0;
   }
 
   /**

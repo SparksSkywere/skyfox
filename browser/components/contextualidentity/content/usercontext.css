@@ -10,9 +10,11 @@
    Under nova every container surface (tab stroke, selected tab outline, icons,
    URL-bar button, container editor color swatches) uses --identity-color,
    a per-color light/dark shade. */
+/* SkyFox: --identity-color falls back to the icon color outside Nova. */
 .identity-color-blue {
   --identity-tab-color: #37adff;
   --identity-icon-color: #37adff;
+  --identity-color: var(--identity-icon-color);
 
   @media -moz-pref("browser.nova.enabled") {
     --identity-color: light-dark(var(--color-blue-50), var(--color-blue-40));
@@ -22,6 +24,7 @@
 .identity-color-cyan {
   --identity-tab-color: #00c79a;
   --identity-icon-color: #00c79a;
+  --identity-color: var(--identity-icon-color);
 
   @media -moz-pref("browser.nova.enabled") {
     --identity-color: var(--color-cyan-40);
@@ -31,6 +34,7 @@
 .identity-color-green {
   --identity-tab-color: #51cd00;
   --identity-icon-color: #51cd00;
+  --identity-color: var(--identity-icon-color);
 
   @media -moz-pref("browser.nova.enabled") {
     --identity-color: light-dark(var(--color-green-50), var(--color-green-40));
@@ -40,6 +44,7 @@
 .identity-color-yellow {
   --identity-tab-color: #ffcb00;
   --identity-icon-color: #ffcb00;
+  --identity-color: var(--identity-icon-color);
 
   @media -moz-pref("browser.nova.enabled") {
     --identity-color: var(--color-yellow-30);
@@ -49,6 +54,7 @@
 .identity-color-orange {
   --identity-tab-color: #ff9f00;
   --identity-icon-color: #ff9f00;
+  --identity-color: var(--identity-icon-color);
 
   @media -moz-pref("browser.nova.enabled") {
     --identity-color: var(--color-orange-40);
@@ -58,6 +64,7 @@
 .identity-color-red {
   --identity-tab-color: #ff613d;
   --identity-icon-color: #ff613d;
+  --identity-color: var(--identity-icon-color);
 
   @media -moz-pref("browser.nova.enabled") {
     --identity-color: var(--color-red-40);
@@ -67,6 +74,7 @@
 .identity-color-pink {
   --identity-tab-color: #ff4bda;
   --identity-icon-color: #ff4bda;
+  --identity-color: var(--identity-icon-color);
 
   @media -moz-pref("browser.nova.enabled") {
     --identity-color: var(--color-pink-40);
@@ -76,6 +84,7 @@
 .identity-color-purple {
   --identity-tab-color: #af51f5;
   --identity-icon-color: #af51f5;
+  --identity-color: var(--identity-icon-color);
 
   @media -moz-pref("browser.nova.enabled") {
     --identity-color: var(--color-purple-40);
@@ -85,6 +94,7 @@
 .identity-color-violet {
   --identity-tab-color: #764edd;
   --identity-icon-color: #764edd;
+  --identity-color: var(--identity-icon-color);
 
   @media -moz-pref("browser.nova.enabled") {
     --identity-color: var(--color-violet-50);
@@ -94,6 +104,7 @@
 .identity-color-gray {
   --identity-tab-color: currentColor;
   --identity-icon-color: currentColor;
+  --identity-color: var(--identity-icon-color);
 
   @media -moz-pref("browser.nova.enabled") {
     --identity-color: light-dark(var(--color-gray-40), var(--color-gray-15));

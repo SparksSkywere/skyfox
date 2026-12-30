@@ -1,0 +1,256 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+/* stylelint-disable stylelint-plugin-mozilla/use-design-tokens, stylelint-plugin-mozilla/use-paired-color-tokens */
+
+/* SkyFox classic layout, styled after late-2000s Firefox. */
+@media -moz-pref("skyfox.ui.classic") {
+  #main-window {
+    --skyfox-classic-edge: color-mix(in srgb, currentColor 35%, transparent);
+    --skyfox-classic-shine: light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.08));
+    --skyfox-classic-accent: light-dark(#e68b2c, #f0a04b);
+    --skyfox-classic-radius: 3px;
+    --skyfox-classic-statusbar-height: 20px;
+
+    --button-border-radius: var(--skyfox-classic-radius);
+    --toolbarbutton-border-radius: var(--skyfox-classic-radius);
+    --input-border-radius: 2px;
+    --popup-border-radius: 2px;
+    --panel-border-radius: 2px;
+    --panel-menuitem-border-radius: 0;
+    --panel-menuitem-margin-inline: 2px;
+    --panel-menuitem-padding-block: 4px;
+    --panel-motion-duration-enter: 0s;
+    --panel-motion-duration-exit: 0s;
+    --panel-motion-duration-fade: 0s;
+    --panel-subview-motion-duration-enter: 0s;
+    --panel-subview-motion-duration-exit: 0s;
+    --panel-subview-motion-duration-parent-exit: 0s;
+    --sidebar-motion-duration-enter: 0s;
+    --sidebar-motion-duration-exit: 0s;
+    --toolbarbutton-motion-duration-hover: 0s;
+    --toolbarbutton-motion-duration-press: 0s;
+    --toolbarbutton-motion-duration-release: 0s;
+    --toolbarbutton-motion-scale: 1;
+    --inactive-window-transition: 0s;
+    --urlbar-motion-duration-enter: 0s;
+    --urlbar-motion-duration-exit: 0s;
+
+    --urlbar-border-radius: 2px;
+    --urlbarview-border-radius: 2px;
+    --urlbar-inner-border-radius: 2px;
+    --urlbar-padding-block: 3px;
+    --urlbar-margin-inline: 3px;
+    --urlbarview-row-min-height: 24px;
+    --urlbarview-row-padding-block: 2px;
+    --urlbarview-favicon-size: 16px;
+    --urlbarview-row-icon-column-width: 24px;
+
+    --tab-border-radius: var(--skyfox-classic-radius);
+    --tab-box-shadow-selected: none;
+    --tab-label-line-height: 1.4;
+    --tab-padding-inline: 6px;
+    --tab-content-button-size: 16px;
+    --tab-content-button-padding: 2px;
+    --tab-margin-overflow-clip: 1px;
+    --tab-margin-block: 0px;
+    --tab-min-height: max(24px, 1.8em);
+    --tabstrip-min-height: var(--tab-min-height);
+    --toolbarbutton-padding-inner: 4px;
+    --toolbarbutton-padding-outer: 1px;
+    --urlbar-height: max(24px, 1.6em);
+
+    &[uidensity="touch"] {
+      --tab-min-height: 36px;
+      --toolbarbutton-padding-inner: var(--toolbarbutton-padding-inner-touch);
+      --urlbar-height: max(34px, 1.4em);
+    }
+  }
+
+  @media not ((forced-colors) or (prefers-contrast)) {
+    #main-window {
+      --toolbarbutton-outline-color-hover: var(--skyfox-classic-edge);
+      --toolbarbutton-outline-color-active: var(--skyfox-classic-edge);
+      --toolbarbutton-outline-color-selected: var(--skyfox-classic-edge);
+      --tab-border-color: var(--skyfox-classic-edge);
+      --tab-border-color-hover: var(--skyfox-classic-edge);
+      --tab-border-color-selected: var(--skyfox-classic-edge);
+      --tab-background-color: color-mix(in srgb, currentColor 6%, transparent);
+      --tab-background-color-hover: color-mix(in srgb, currentColor 12%, transparent);
+      --toolbar-field-border-color: var(--skyfox-classic-edge);
+      --chrome-content-separator-color: var(--skyfox-classic-edge);
+      --popup-border-color: var(--skyfox-classic-edge);
+      --panel-border-color: var(--skyfox-classic-edge);
+      --tabs-navbar-separator-style: none;
+    }
+
+    #main-window:is([theme-in-app], :not([lwtheme])):not([privatebrowsingmode="temporary"], [mini-window], [ai-window]) {
+      --toolbox-background-color: light-dark(#ece9d8, #2e2e30);
+      --toolbox-background-color-inactive: var(--toolbox-background-color);
+      --toolbox-text-color: light-dark(#000, #f2f2f2);
+      --toolbox-text-color-inactive: var(--toolbox-text-color);
+      --toolbar-background-color: var(--toolbox-background-color);
+      --toolbar-text-color: var(--toolbox-text-color);
+      --toolbar-field-background-color: light-dark(#fff, #1c1c1e);
+      --toolbar-field-background-color-focus: var(--toolbar-field-background-color);
+      --toolbar-field-text-color: light-dark(#000, #f2f2f2);
+      --toolbar-field-text-color-focus: var(--toolbar-field-text-color);
+      --toolbar-field-border-color: light-dark(#7f9db9, #6b6b70);
+      --urlbar-background-color: var(--toolbar-field-background-color);
+      --urlbar-background-color-focus: var(--toolbar-field-background-color-focus);
+      --urlbar-box-background-color: transparent;
+      --toolbarbutton-icon-fill: currentColor;
+      --toolbarbutton-background-color-hover: light-dark(#fff6e0, #45454a);
+      --toolbarbutton-background-color-active: light-dark(#f3e3bd, #242426);
+      --toolbarbutton-outline-color-hover: light-dark(#c9b98a, #6b6b70);
+      --toolbarbutton-outline-color-active: light-dark(#a99a6c, #7a7a80);
+      --toolbarbutton-outline-color-selected: var(--toolbarbutton-outline-color-active);
+      --tab-background-color: light-dark(#dcd8c2, #262628);
+      --tab-background-color-hover: light-dark(#f4f1e2, #3a3a3e);
+      --tab-background-color-selected: light-dark(#fffdf5, #48484d);
+      --tab-text-color-selected: var(--toolbox-text-color);
+      --tab-border-color: light-dark(#a39d84, #55555a);
+      --tab-border-color-hover: var(--tab-border-color);
+      --tab-border-color-selected: light-dark(#8f896f, #7a7a80);
+      --panel-background-color: light-dark(#fff, #2e2e30);
+      --panel-text-color: light-dark(#000, #f2f2f2);
+      --popup-border-color: light-dark(#aca899, #6b6b70);
+      --panel-border-color: var(--popup-border-color);
+      --sidebar-background-color: light-dark(#fff, #262628);
+      --sidebar-text-color: light-dark(#000, #f2f2f2);
+      --chrome-content-separator-color: light-dark(#a39d84, #55555a);
+      --skyfox-classic-edge: var(--chrome-content-separator-color);
+    }
+  }
+
+  #main-window > body {
+    will-change: auto;
+    transition: none;
+  }
+
+  #main-window:not([customtitlebar], [inFullscreen], [popup-window], [taskbartab], [mini-window]) {
+    #TabsToolbar {
+      order: 1;
+    }
+
+    #notifications-toolbar {
+      order: 2;
+    }
+
+    #toolbar-menubar:not([autohide][inactive]),
+    #nav-bar,
+    #PersonalToolbar:not([collapsed]) {
+      border-bottom: 1px solid var(--skyfox-classic-edge);
+    }
+
+    #toolbar-menubar {
+      padding-inline: 2px;
+    }
+
+    #TabsToolbar {
+      padding-block-start: 3px;
+      padding-inline-start: 2px;
+    }
+
+    @media not ((forced-colors) or (prefers-contrast)) {
+      #nav-bar,
+      #PersonalToolbar:not([collapsed]) {
+        box-shadow: inset 0 1px var(--skyfox-classic-shine);
+      }
+
+      &:is([theme-in-app], :not([lwtheme])):not([privatebrowsingmode="temporary"]) #TabsToolbar {
+        background-color: light-dark(#d6d2bb, #222224);
+      }
+    }
+
+    #tabbrowser-tabs[orient="horizontal"] {
+      .tab-background {
+        border-end-start-radius: 0;
+        border-end-end-radius: 0;
+        margin-block: 2px 0;
+
+        &:is([selected], [multiselected]) {
+          margin-block-start: 0;
+        }
+      }
+
+      @media not ((forced-colors) or (prefers-contrast)) {
+        .tab-background[selected] {
+          background-image: linear-gradient(var(--skyfox-classic-accent), var(--skyfox-classic-accent));
+          background-repeat: no-repeat;
+          background-size: 100% 2px;
+          background-origin: border-box;
+        }
+      }
+
+      .tab-content {
+        padding-block-start: 2px;
+      }
+    }
+  }
+
+  #main-window #main-menubar > menu {
+    border-radius: 0;
+    padding-block: 2px;
+  }
+
+  #main-window #PersonalToolbar:not(.instant) {
+    transition: none;
+  }
+
+  #main-window .urlbar {
+    --urlbar-input-growth-open-inline: 0px;
+    --urlbar-input-growth-open-block: 0px;
+    --urlbar-background-box-shadow-open: none;
+    --urlbar-background-outline-focused: 1px solid var(--focus-outline-color);
+  }
+
+  #main-window #sidebar-header {
+    font-size: 1em;
+    font-weight: 600;
+    padding-block: 2px;
+  }
+
+  #main-window .tab-close-button {
+    border-radius: 2px;
+  }
+
+  #main-window .tab-loading-burst {
+    display: none;
+  }
+
+  #main-window #tabbrowser-tabpanels > :not(.split-view-panel) .browserContainer {
+    --content-area-start-radius: 0;
+  }
+
+  #main-window #skyfox-statusbar {
+    display: block;
+    flex: none;
+    box-sizing: border-box;
+    height: var(--skyfox-classic-statusbar-height);
+    border-top: 1px solid var(--chrome-content-separator-color);
+    background-color: var(--toolbar-background-color);
+    color: var(--toolbar-text-color);
+    padding-inline: 6px;
+    line-height: calc(var(--skyfox-classic-statusbar-height) - 1px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    unicode-bidi: plaintext;
+    text-align: start;
+    user-select: none;
+  }
+
+  #main-window:is([inFullscreen], [inDOMFullscreen], [customizing], [popup-window], [taskbartab], [mini-window], [chromeless-window]) #skyfox-statusbar {
+    display: none;
+  }
+
+  #main-window:not([inFullscreen], [inDOMFullscreen], [customizing], [popup-window], [taskbartab], [mini-window], [chromeless-window]) #statuspanel {
+    display: none;
+  }
+}
+
+#skyfox-statusbar {
+  display: none;
+}

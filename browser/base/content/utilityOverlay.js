@@ -523,6 +523,7 @@ function openTroubleshootingPage() {
   openTrustedLinkIn("about:support", "tab");
 }
 
+// Opens the SkyFox changelog.
 function openChangelogPage() {
   openTrustedLinkIn("about:changelog", "tab");
 }
@@ -549,8 +550,10 @@ function openSwitchingDevicesPage() {
 }
 
 function buildHelpMenu() {
-  document.getElementById("feedbackPage").disabled =
-    !Services.policies.isAllowed("feedbackCommands");
+  let feedback = document.getElementById("feedbackPage");
+  feedback.disabled = !Services.policies.isAllowed("feedbackCommands");
+  // SkyFox disables feedback commands, so hide the unusable entry.
+  feedback.hidden = feedback.disabled;
 
   document.getElementById("helpSafeMode").disabled =
     !Services.policies.isAllowed("safeMode");

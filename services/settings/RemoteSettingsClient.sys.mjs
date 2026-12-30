@@ -328,6 +328,21 @@ class AttachmentDownloader extends Downloader {
   }
 }
 
+// SkyFox never syncs experiment, messaging, telemetry or AI collections.
+const SKYFOX_SKIPPED = new Set([
+  "nimbus-desktop-experiments",
+  "nimbus-secure-experiments",
+  "messaging-experiments",
+  "cfr",
+  "message-groups",
+  "search-telemetry-v2",
+  "search-categorization",
+]);
+
+export function skyfoxSkipsCollection(collection) {
+  return collection.startsWith("ai-window") || SKYFOX_SKIPPED.has(collection);
+}
+
 /**
  * Client of a Remote Settings collection.
  *
@@ -812,12 +827,7 @@ export class RemoteSettingsClient extends EventEmitter {
    */
   // eslint-disable-next-line complexity
   async maybeSync(expectedTimestamp, options = {}) {
-    if (
-      this.collectionName.startsWith("ai-window") ||
-      this.collectionName == "nimbus-desktop-experiments" ||
-      this.collectionName == "nimbus-secure-experiments" ||
-      this.collectionName == "messaging-experiments"
-    ) {
+    if (skyfoxSkipsCollection(this.collectionName)) {
       return;
     }
 

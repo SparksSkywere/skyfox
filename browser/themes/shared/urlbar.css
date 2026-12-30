@@ -516,6 +516,7 @@ toolbar[inactive="true"] .urlbar,
 
 #urlbar-input {
   --urlbar-overflow-fade-size: 3ch;
+  /* SkyFox: keep the text cursor and caret visible. */
   cursor: text;
   caret-color: currentColor;
   mask-repeat: no-repeat;

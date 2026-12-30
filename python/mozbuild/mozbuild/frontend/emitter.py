@@ -1862,6 +1862,10 @@ class TreeMetadataEmitter(LoggingMixin):
                 all_files = context.get(var)
             if not all_files:
                 continue
+            if var == "TEST_HARNESS_FILES" and not context.config.substs.get(
+                "ENABLE_TESTS"
+            ):
+                continue
             if skipped_programs and var in (
                 "FINAL_TARGET_FILES",
                 "OBJDIR_FILES",
@@ -2240,6 +2244,8 @@ class TreeMetadataEmitter(LoggingMixin):
                 )
 
     def _process_test_manifests(self, context):
+        if not context.config.substs.get("ENABLE_TESTS"):
+            return
         converter = SupportFilesConverter()
         for prefix, info in TEST_MANIFESTS.items():
             for path, manifest in context.get("%s_MANIFESTS" % prefix, []):

@@ -3589,6 +3589,9 @@ void RestyleManager::MaybeRestyleForNthOfCustomState(ServoStyleSet& aStyleSet,
   if (!(parentFlags & NodeStyleFlags::HasSlowSelectorNthOf)) {
     return;
   }
+  if (!aChild.HasServoData()) {
+    return;
+  }
 
   if (aStyleSet.HasNthOfCustomStateDependency(aChild, aState)) {
     RestyleSiblingsForNthOf(&aChild, parentFlags);

@@ -627,7 +627,7 @@ menuseparator + #sidebar-extensions-separator {
        * TODO(bug 2070647): Consider moving this to the
        * launcher-expanded/ongoing-animations block. */
       color: var(--toolbox-text-color);
-      background-image: var(--toolbox-background-gradient), image(var(--toolbox-background-color));
+      background-image: var(--toolbox-background-gradient, none), image(var(--toolbox-background-color));
       /* stylelint-disable-next-line stylelint-plugin-mozilla/use-design-tokens -- Matches the toolbox gradient across the window */
       background-size:
         100vw 100vh,

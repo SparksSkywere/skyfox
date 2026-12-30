@@ -1,3 +1,9 @@
+# SkyFox
+
+This repository is SkyFox, an independent fork of Firefox maintained at `SparksSkywere/skyfox`. Never open pull requests against Mozilla's repositories or submit patches to Mozilla. Pass `--repo SparksSkywere/skyfox` to `gh` commands.
+
+Read `docs/skyfox/development.md` before changing SkyFox code. Tests, Mozilla documentation and CI tooling were removed from this tree, so the `./mach test`, `./mach doc` and `mach try` instructions below do not apply. Build with `Build.ps1`.
+
 # Global instructions
 Limit the amount of comments you put in the code to a strict minimum. You should almost never add comments, except sometimes on non-trivial code, function definitions if the arguments aren't self-explanatory, and class definitions and their members.
 

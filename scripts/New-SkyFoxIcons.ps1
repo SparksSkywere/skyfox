@@ -1,4 +1,5 @@
 #Requires -Version 5.1
+# Generates the SkyFox branding icons and images from the master artwork.
 [CmdletBinding()]
 param(
     [string] $Source,
@@ -14,7 +15,11 @@ if ($PSVersionTable.PSEdition -eq 'Core') {
     if (-not (Test-Path -LiteralPath $winPs)) {
         throw "Windows PowerShell 5.1 is required to build the icons."
     }
-    & $winPs -NoProfile -File $PSCommandPath @PSBoundParameters
+    $forward = @()
+    foreach ($key in $PSBoundParameters.Keys) {
+        $forward += "-$key", $PSBoundParameters[$key]
+    }
+    & $winPs -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath @forward
     exit $LASTEXITCODE
 }
 

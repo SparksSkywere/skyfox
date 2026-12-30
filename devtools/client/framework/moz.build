@@ -19,8 +19,9 @@ DIRS += [
     "browser-toolbox",
     "components",
     "reducers",
-    "test/allocations",
 ]
+
+TEST_DIRS += ["test/allocations"]
 
 DevToolsModules(
     "browser-menus.js",

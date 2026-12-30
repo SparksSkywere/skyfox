@@ -17,19 +17,19 @@ var gSafeBrowsing = {
     const reportMenu = document.getElementById(
       "menu_HelpPopup_reportPhishingtoolmenu"
     );
-    reportMenu.hidden = isPhishingPage;
+    const disabledByPolicy = !Services.policies.isAllowed("feedbackCommands");
+    // SkyFox disables feedback commands, so hide the unusable entries.
+    reportMenu.hidden = disabledByPolicy || isPhishingPage;
     const reportErrorMenu = document.getElementById(
       "menu_HelpPopup_reportPhishingErrortoolmenu"
     );
-    reportErrorMenu.hidden = !isPhishingPage;
+    reportErrorMenu.hidden = disabledByPolicy || !isPhishingPage;
 
     // Now look at the currentURI to learn which page we were trying
     // to browse to.
     const uri = gBrowser.currentURI;
     const isReportablePage =
       uri && (uri.schemeIs("http") || uri.schemeIs("https"));
-
-    const disabledByPolicy = !Services.policies.isAllowed("feedbackCommands");
 
     if (disabledByPolicy || isPhishingPage || !isReportablePage) {
       reportMenu.setAttribute("disabled", "true");

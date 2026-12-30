@@ -4,6 +4,7 @@
 
 DIST_SUBDIR = ""
 
+# SkyFox installer art and bundled privacy policies.
 FINAL_TARGET_FILES.distribution += [
     "modern-header.bmp",
     "modern-wizard.bmp",

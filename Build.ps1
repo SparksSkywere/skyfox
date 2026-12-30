@@ -13,12 +13,6 @@
 .PARAMETER Bootstrap
     Force mach bootstrap even if this user already has toolchains.
 
-.PARAMETER Package
-    Ignored. Packaging always runs after a compile.
-
-.PARAMETER Installer
-    Ignored. Dist\Installer.exe is always produced after a compile.
-
 .PARAMETER Icons
     Rebuild branding and Dist icons from the master artwork.
 
@@ -48,13 +42,12 @@ param(
     [string] $Configuration = 'Release',
 
     [switch] $Bootstrap,
-    [switch] $Package,
-    [switch] $Installer,
     [switch] $Icons,
     [switch] $Clean,
     [switch] $SkipBuild,
     [switch] $VerboseBuild,
 
+    [ValidateRange(1, 1024)]
     [int] $Jobs = [Environment]::ProcessorCount
 )
 
@@ -68,14 +61,20 @@ Set-Location -LiteralPath $Root
 [Environment]::CurrentDirectory = $Root
 
 # cmd.exe refuses a UNC working directory unless this user setting is on.
-# NSS gyp and other build steps start cmd in the source tree.
-New-Item -Path 'HKCU:\Software\Microsoft\Command Processor' -Force | Out-Null
-Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Command Processor' -Name DisableUNCCheck -Type DWord -Value 1
+# NSS gyp and other build steps start cmd in the source tree, so enable it
+# only when the tree lives on a network share.
+$rootDrive = [IO.Path]::GetPathRoot($Root)
+if ($Root.StartsWith('\\') -or ([IO.DriveInfo]::new($rootDrive).DriveType -eq 'Network')) {
+    $cmdKey = 'HKCU:\Software\Microsoft\Command Processor'
+    if (-not (Test-Path -LiteralPath $cmdKey)) {
+        New-Item -Path $cmdKey | Out-Null
+    }
+    Set-ItemProperty -LiteralPath $cmdKey -Name DisableUNCCheck -Type DWord -Value 1
+}
 
 $Mozconfig = 'build\mozconfig.skyfox'
 $ObjDir = 'obj-skyfox'
 $DistRoot = 'Dist'
-$MachPs1 = 'mach.ps1'
 $IconScript = 'scripts\New-SkyFoxIcons.ps1'
 $MozillaBuildUrl = 'https://ftp.mozilla.org/pub/mozilla/libraries/win32/MozillaBuildSetup-Latest.exe'
 $VsBuildToolsUrl = 'https://aka.ms/vs/17/release/vs_BuildTools.exe'
@@ -84,8 +83,11 @@ $RustupUrl = 'https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/ru
 if (-not (Test-Path -LiteralPath $Mozconfig)) {
     throw "Missing $Mozconfig"
 }
-if (-not (Test-Path -LiteralPath $MachPs1)) {
-    throw "Missing $MachPs1"
+if (-not (Test-Path -LiteralPath 'mach')) {
+    throw "Missing mach in $Root"
+}
+if ($SkipBuild -and $Clean) {
+    throw "-SkipBuild and -Clean cannot be used together."
 }
 
 function Write-Step {
@@ -105,22 +107,58 @@ function Test-NoSpacePath {
     return -not [string]::IsNullOrWhiteSpace($Path) -and $Path -notmatch ' '
 }
 
+# Each download gets its own directory so a stale or planted file in %TEMP%
+# is never run.
+function New-DownloadPath {
+    param([string] $Name)
+    $dir = Join-Path $env:TEMP ('skyfox-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    return Join-Path $dir $Name
+}
+
+function Remove-Download {
+    param([string] $Path)
+    Remove-Item -LiteralPath (Split-Path -Parent $Path) -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# Downloads an installer and checks it before it is executed. Signed
+# installers must carry a valid signature from $Signer; unsigned ones must
+# match the SHA-256 published next to them.
 function Get-DownloadFile {
     param(
         [string] $Url,
         [string] $OutFile,
+        [string] $Signer,
+        [switch] $Sha256Sidecar,
         [int] $MinBytes = 200KB
     )
     $prev = $ProgressPreference
     $ProgressPreference = 'SilentlyContinue'
     try {
         Invoke-WebRequest -Uri $Url -OutFile $OutFile -UseBasicParsing
+        if (-not (Test-Path -LiteralPath $OutFile) -or (Get-Item -LiteralPath $OutFile).Length -lt $MinBytes) {
+            throw "Download failed or was too small: $Url"
+        }
+        if ($Signer) {
+            $sig = Get-AuthenticodeSignature -LiteralPath $OutFile
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch [regex]::Escape("O=$Signer")) {
+                throw "Installer from $Url is not validly signed by $Signer."
+            }
+        }
+        if ($Sha256Sidecar) {
+            $expected = (Invoke-WebRequest -Uri "$Url.sha256" -UseBasicParsing).Content
+            if ($expected -is [byte[]]) {
+                $expected = [Text.Encoding]::ASCII.GetString($expected)
+            }
+            $expected = ($expected.Trim() -split '\s+')[0]
+            $actual = (Get-FileHash -LiteralPath $OutFile -Algorithm SHA256).Hash
+            if ($actual -ne $expected) {
+                throw "Checksum mismatch for $Url."
+            }
+        }
     }
     finally {
         $ProgressPreference = $prev
-    }
-    if (-not (Test-Path -LiteralPath $OutFile) -or (Get-Item -LiteralPath $OutFile).Length -lt $MinBytes) {
-        throw "Download failed or was too small: $Url"
     }
 }
 
@@ -129,13 +167,51 @@ function Invoke-ElevatedProcess {
         [string] $FilePath,
         [string[]] $ArgumentList
     )
-    $arg = if ($ArgumentList -and $ArgumentList.Count) { $ArgumentList } else { @() }
-    if (Test-IsAdmin) {
-        $p = Start-Process -FilePath $FilePath -ArgumentList $arg -Wait -PassThru
-        return $p.ExitCode
+    $start = @{ FilePath = $FilePath; Wait = $true; PassThru = $true }
+    if ($ArgumentList -and $ArgumentList.Count) {
+        $start.ArgumentList = $ArgumentList
     }
-    $p = Start-Process -FilePath $FilePath -ArgumentList $arg -Verb RunAs -Wait -PassThru
+    if (-not (Test-IsAdmin)) {
+        $start.Verb = 'RunAs'
+    }
+    $p = Start-Process @start
     return $p.ExitCode
+}
+
+# Junctions need no elevation on a writable parent, so try that first.
+function Invoke-LinkCommand {
+    param([string] $Command)
+    $cmdExe = Join-Path $env:SystemRoot 'System32\cmd.exe'
+    $cmdArgs = "/d /s /c `"$Command`""
+    $p = Start-Process -FilePath $cmdExe -ArgumentList $cmdArgs -Wait -PassThru -WindowStyle Hidden
+    if ($p.ExitCode -eq 0) {
+        return 0
+    }
+    return Invoke-ElevatedProcess -FilePath $cmdExe -ArgumentList @($cmdArgs)
+}
+
+# Points a space-free junction at $Target, replacing a stale junction.
+function Set-Junction {
+    param(
+        [string] $Link,
+        [string] $Target
+    )
+    $existing = Get-Item -LiteralPath $Link -Force -ErrorAction SilentlyContinue
+    if ($existing) {
+        if ($existing.LinkType -ne 'Junction') {
+            throw "$Link exists and is not a junction. Move it aside and rerun Build.ps1."
+        }
+        $current = @($existing.Target) | ForEach-Object { "$_".TrimEnd('\') }
+        if ($current -contains $Target.TrimEnd('\')) {
+            return
+        }
+        if ((Invoke-LinkCommand "rmdir `"$Link`"") -ne 0) {
+            throw "Could not replace the junction at $Link"
+        }
+    }
+    if ((Invoke-LinkCommand "mklink /J `"$Link`" `"$Target`"") -ne 0) {
+        throw "Could not create the junction $Link -> $Target"
+    }
 }
 
 function Test-MozillaBuildRoot {
@@ -226,30 +302,35 @@ function Wait-MozillaBuildRoot {
 }
 
 function Install-MozillaBuild {
-    $setup = Join-Path $env:TEMP 'MozillaBuildSetup.exe'
+    $setup = New-DownloadPath 'MozillaBuildSetup.exe'
     Write-Host "MozillaBuild is missing. Downloading $MozillaBuildUrl"
-    Get-DownloadFile -Url $MozillaBuildUrl -OutFile $setup
+    try {
+        Get-DownloadFile -Url $MozillaBuildUrl -OutFile $setup -Signer 'Mozilla Corporation'
 
-    foreach ($dest in Get-MozillaBuildInstallRoots) {
-        Write-Host "Installing MozillaBuild to $dest"
-        $elevate = -not (Test-CanCreateDirectory $dest)
-        # NSIS: /S silent, /D=path must be last and unquoted.
-        $arg = @('/S', "/D=$dest")
-        if ($elevate) {
-            $code = Invoke-ElevatedProcess -FilePath $setup -ArgumentList $arg
+        foreach ($dest in Get-MozillaBuildInstallRoots) {
+            Write-Host "Installing MozillaBuild to $dest"
+            $elevate = -not (Test-CanCreateDirectory $dest)
+            # NSIS: /S silent, /D=path must be last and unquoted.
+            $arg = @('/S', "/D=$dest")
+            if ($elevate) {
+                $code = Invoke-ElevatedProcess -FilePath $setup -ArgumentList $arg
+            }
+            else {
+                $p = Start-Process -FilePath $setup -ArgumentList $arg -Wait -PassThru
+                $code = $p.ExitCode
+            }
+            if ($null -ne $code -and $code -ne 0) {
+                Write-Host "MozillaBuild installer exited $code for $dest"
+                continue
+            }
+            if (Wait-MozillaBuildRoot $dest) {
+                return $dest
+            }
+            Write-Host "Installer finished but $dest is not a MozillaBuild root."
         }
-        else {
-            $p = Start-Process -FilePath $setup -ArgumentList $arg -Wait -PassThru
-            $code = $p.ExitCode
-        }
-        if ($null -ne $code -and $code -ne 0) {
-            Write-Host "MozillaBuild installer exited $code for $dest"
-            continue
-        }
-        if (Wait-MozillaBuildRoot $dest) {
-            return $dest
-        }
-        Write-Host "Installer finished but $dest is not a MozillaBuild root."
+    }
+    finally {
+        Remove-Download $setup
     }
     throw "MozillaBuild could not be installed. Allow the installer to run, or set MOZILLABUILD to an existing copy."
 }
@@ -261,7 +342,6 @@ function Use-MozillaBuild {
         throw "MozillaBuild is at '$full', which contains a space. Move it to a path without spaces."
     }
     $env:MOZILLABUILD = $full
-    $env:MACH_PS1_USE_MOZILLABUILD = '1'
     $bin = Join-Path $full 'bin'
     $msys = Join-Path $full 'msys2\usr\bin'
     if (-not (Test-Path -LiteralPath $msys)) {
@@ -338,7 +418,7 @@ function Get-VisualCppTools {
 
 function Install-VisualStudioBuildTools {
     Write-Host "Visual C++ with ATL is missing. Installing Visual Studio 2022 Build Tools."
-    $args = @(
+    $vsArgs = @(
         '--wait',
         '--passive',
         '--norestart',
@@ -356,7 +436,7 @@ function Install-VisualStudioBuildTools {
             '--accept-package-agreements',
             '--accept-source-agreements',
             '--disable-interactivity',
-            '--override', ($args -join ' ')
+            '--override', ('"' + ($vsArgs -join ' ') + '"')
         )
         if ($code -eq 0 -and (Get-VisualCppTools)) {
             return
@@ -364,10 +444,15 @@ function Install-VisualStudioBuildTools {
         Write-Host "winget Build Tools install did not produce ATL headers; trying the official bootstrapper."
     }
 
-    $setup = Join-Path $env:TEMP 'vs_BuildTools.exe'
+    $setup = New-DownloadPath 'vs_BuildTools.exe'
     Write-Host "Downloading $VsBuildToolsUrl"
-    Get-DownloadFile -Url $VsBuildToolsUrl -OutFile $setup
-    $code = Invoke-ElevatedProcess -FilePath $setup -ArgumentList $args
+    try {
+        Get-DownloadFile -Url $VsBuildToolsUrl -OutFile $setup -Signer 'Microsoft Corporation'
+        $code = Invoke-ElevatedProcess -FilePath $setup -ArgumentList $vsArgs
+    }
+    finally {
+        Remove-Download $setup
+    }
     if ($null -ne $code -and $code -ne 0 -and $code -ne 3010) {
         throw "Visual Studio Build Tools installer exited $code."
     }
@@ -408,11 +493,16 @@ function Ensure-Rust {
         return
     }
     Write-Host "Rust is missing. Installing rustup for the current user."
-    $setup = Join-Path $env:TEMP 'rustup-init.exe'
-    Get-DownloadFile -Url $RustupUrl -OutFile $setup
-    & $setup -y --default-toolchain stable --default-host x86_64-pc-windows-msvc
-    if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {
-        throw "rustup-init failed with exit $LASTEXITCODE."
+    $setup = New-DownloadPath 'rustup-init.exe'
+    try {
+        Get-DownloadFile -Url $RustupUrl -OutFile $setup -Sha256Sidecar
+        & $setup -y --default-toolchain stable --default-host x86_64-pc-windows-msvc
+        if ($LASTEXITCODE -ne 0) {
+            throw "rustup-init failed with exit $LASTEXITCODE."
+        }
+    }
+    finally {
+        Remove-Download $setup
     }
     if (($env:PATH -split ';') -notcontains $cargoBin) {
         $env:PATH = "$cargoBin;$env:PATH"
@@ -422,12 +512,57 @@ function Ensure-Rust {
     }
 }
 
+# Builds the response-file wrapper that rust.configure uses for rustc when
+# sccache is enabled.
+function Compile-RustcWrapper {
+    if ([string]::IsNullOrWhiteSpace($env:SKYFOX_SCCACHE)) {
+        return
+    }
+    $src = Join-Path $Root 'build\rustc-wrapper.c'
+    $exe = Join-Path $Root 'build\rustc-wrapper.exe'
+    $obj = Join-Path $Root 'build\rustc-wrapper.obj'
+    $needBuild = -not (Test-Path -LiteralPath $exe)
+    if (-not $needBuild) {
+        $needBuild = (Get-Item -LiteralPath $src).LastWriteTimeUtc -gt (Get-Item -LiteralPath $exe).LastWriteTimeUtc
+    }
+    if (-not $needBuild) {
+        return
+    }
+    $vc = Get-VisualCppTools
+    if (-not $vc) {
+        throw "Visual C++ is required to compile the Rust wrapper."
+    }
+    $vcvars = Join-Path $vc.Install 'VC\Auxiliary\Build\vcvars64.bat'
+    if (-not (Test-Path -LiteralPath $vcvars)) {
+        throw "Missing $vcvars"
+    }
+    Write-Host "Compiling rustc-wrapper.exe"
+    $line = "call `"$vcvars`" >nul && cl /nologo /O2 /MT /Fe:`"$exe`" /Fo:`"$obj`" `"$src`""
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
+    $info.Arguments = "/d /s /c `"$line`""
+    $info.UseShellExecute = $false
+    $p = [System.Diagnostics.Process]::Start($info)
+    # Wait for cmd only; the compiler can leave a telemetry process running.
+    $p.WaitForExit()
+    Remove-Item -LiteralPath $obj -Force -ErrorAction SilentlyContinue
+    if ($p.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $exe)) {
+        throw "Failed to compile $exe"
+    }
+}
+
 function Set-BuildEnvironment {
+    # Trust only this checkout, which may be owned by another account on a
+    # shared or network drive.
     $env:GIT_CONFIG_COUNT = '1'
     $env:GIT_CONFIG_KEY_0 = 'safe.directory'
-    $env:GIT_CONFIG_VALUE_0 = '*'
+    $env:GIT_CONFIG_VALUE_0 = $Root -replace '\\', '/'
+    $env:GIT_ALLOC_LIMIT = '4294967295'
+    $env:GIX_ALLOC_BYTES = '4294967295'
     $env:MOZBUILD_STATE_PATH = Join-Path $env:USERPROFILE '.mozbuild'
 
+    # The build system mishandles toolchain paths with spaces, so expose them
+    # through space-free junctions.
     $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10'
     if (Test-Path -LiteralPath $kits) {
         if ($kits -notmatch ' ') {
@@ -435,13 +570,7 @@ function Set-BuildEnvironment {
         }
         else {
             $sdkLink = Join-Path $env:SystemDrive 'WinKits'
-            $sdkTarget = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits'
-            if (-not (Test-Path -LiteralPath $sdkLink)) {
-                $code = Invoke-ElevatedProcess -FilePath 'cmd.exe' -ArgumentList @('/c', "mklink /J `"$sdkLink`" `"$sdkTarget`"")
-                if ($code -ne 0) {
-                    throw "Windows SDK path has spaces and no 8.3 name. Junction $sdkLink -> $sdkTarget failed."
-                }
-            }
+            Set-Junction -Link $sdkLink -Target (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits')
             $kits = Join-Path $sdkLink '10'
             if (-not (Test-Path -LiteralPath (Join-Path $kits 'Include'))) {
                 throw "Windows SDK junction is not a SDK: $kits"
@@ -456,26 +585,10 @@ function Set-BuildEnvironment {
         throw "Visual C++ is installed, but no toolset includes the ATL headers Firefox needs."
     }
     $tools = $vc.Tools
-    $bestInstall = $vc.Install
-    $bestVersion = $vc.Version
     if ($tools -match ' ') {
         $vcLink = Join-Path $env:SystemDrive 'VSBuildTools'
-        $existing = Get-Item -LiteralPath $vcLink -ErrorAction SilentlyContinue
-        $targetOk = $existing -and $existing.LinkType -eq 'Junction' -and @($existing.Target) -contains $bestInstall
-        if ($existing -and -not $targetOk) {
-            $code = Invoke-ElevatedProcess -FilePath 'cmd.exe' -ArgumentList @('/c', "rmdir `"$vcLink`"")
-            if ($code -ne 0) {
-                throw "Could not replace the Visual C++ junction at $vcLink"
-            }
-            $existing = $null
-        }
-        if (-not $existing) {
-            $code = Invoke-ElevatedProcess -FilePath 'cmd.exe' -ArgumentList @('/c', "mklink /J `"$vcLink`" `"$bestInstall`"")
-            if ($code -ne 0) {
-                throw "Visual C++ path has spaces and no 8.3 name. Junction $vcLink -> $bestInstall failed."
-            }
-        }
-        $tools = Join-Path $vcLink ("VC\Tools\MSVC\" + $bestVersion.ToString())
+        Set-Junction -Link $vcLink -Target $vc.Install
+        $tools = Join-Path $vcLink ("VC\Tools\MSVC\" + (Split-Path -Leaf $vc.Tools))
     }
     if (-not (Test-Path -LiteralPath (Join-Path $tools 'bin'))) {
         throw "Visual C++ tools are not at $tools"
@@ -503,9 +616,11 @@ function Set-BuildEnvironment {
             break
         }
     }
+    # sccache caches C and C++ only. rust.configure picks the rustc wrapper,
+    # so an inherited RUSTC_WRAPPER is cleared.
+    Remove-Item Env:RUSTC_WRAPPER -ErrorAction SilentlyContinue
     if ($sccache) {
         $env:SKYFOX_SCCACHE = $sccache
-        $env:RUSTC_WRAPPER = $sccache
         Write-Host "sccache: $sccache"
     }
     else {
@@ -567,7 +682,6 @@ function Invoke-Mach {
     if ([string]::IsNullOrWhiteSpace($env:MOZILLABUILD) -or -not (Test-MozillaBuildRoot $env:MOZILLABUILD)) {
         throw "MozillaBuild is not ready. The environment setup step should have installed it."
     }
-    $env:MACH_PS1_USE_MOZILLABUILD = '1'
     $env:CHERE_INVOKING = '1'
     if ($MachArgs -notcontains '--no-interactive') {
         $MachArgs = @('--no-interactive') + @($MachArgs)
@@ -580,7 +694,7 @@ function Invoke-Mach {
     $shell = Join-Path $env:MOZILLABUILD 'start-shell.bat'
     Write-Host "mach: $cmd"
     & $shell -no-start -defterm -c $cmd
-    if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {
+    if ($LASTEXITCODE -ne 0) {
         throw "mach $($MachArgs -join ' ') failed with exit $LASTEXITCODE."
     }
 }
@@ -605,8 +719,9 @@ function Invoke-StampIcon {
         return
     }
     try {
+        $global:LASTEXITCODE = 0
         & $stamp -Icon $iconSrc -Target $Target
-        if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {
+        if ($LASTEXITCODE -ne 0) {
             Write-Host "Icon stamp skipped for $Target"
         }
     }
@@ -626,12 +741,9 @@ function Publish-Installer {
             $candidates += Get-ChildItem -LiteralPath $sea -Filter '*.installer.exe' -File -ErrorAction SilentlyContinue
         }
     }
-    $setup = Join-Path $ObjDir 'browser\installer\windows\instgen\setup.exe'
-    if (Test-Path -LiteralPath $setup) {
-        $candidates += Get-Item -LiteralPath $setup
-    }
-
-    $source = $candidates | Sort-Object Length -Descending | Select-Object -First 1
+    # The newest package wins, so an installer left by an older version is
+    # never published.
+    $source = $candidates | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
     if (-not $source) {
         throw "Installer output missing. Expected obj-skyfox\dist\*.installer.exe after mach package."
     }
@@ -649,9 +761,14 @@ Write-Host "MOZCONFIG: build\mozconfig.skyfox"
 Write-Host "Dist: Dist\Installer.exe"
 Write-Host "User state: $(Join-Path $env:USERPROFILE '.mozbuild')"
 
+if ($SkipBuild) {
+    Write-Step 'Installer'
+    Publish-Installer
+    return
+}
+
 $env:MOZCONFIG = $Mozconfig
 $env:MOZ_OBJDIR = $ObjDir
-$env:MOZBUILD_STATE_PATH = Join-Path $env:USERPROFILE '.mozbuild'
 
 Write-Step 'Environment'
 Ensure-MozillaBuild
@@ -674,7 +791,6 @@ if (-not $Clean) {
 if ($Clean) {
     Write-Step 'Clean'
     Remove-GeneratedTree $ObjDir
-    Remove-GeneratedTree (Join-Path $Root '.gradle')
     Get-ChildItem -LiteralPath (Join-Path $Root 'build') -Filter '__pycache__' -Directory -Recurse -ErrorAction SilentlyContinue |
         ForEach-Object { Remove-GeneratedTree $_.FullName }
 }
@@ -691,38 +807,26 @@ if (Test-NeedsBootstrap) {
     Write-Step 'Bootstrap'
     Invoke-Mach bootstrap --application-choice browser --no-agentic-tools
     Write-BootstrapMarker
+    # Bootstrap may have installed sccache.
+    Set-BuildEnvironment
 }
 
-if (-not $SkipBuild) {
-    Write-Step 'Build'
-    $buildArgs = @('build')
-    if ($VerboseBuild) {
-        $buildArgs += '-v'
-    }
-    if ($Jobs -gt 0) {
-        $buildArgs += @('-j', "$Jobs")
-    }
-    Invoke-Mach @buildArgs
+Write-Step 'Build'
+$buildArgs = @('build', '-j', "$Jobs")
+if ($VerboseBuild) {
+    $buildArgs += '-v'
+}
+Compile-RustcWrapper
+& (Join-Path $env:MOZILLABUILD 'python3\python.exe') (Join-Path $Root 'scripts\Build-SkyFoxChangelog.py')
+if ($LASTEXITCODE -ne 0) {
+    throw "Could not bundle CHANGELOG.md."
+}
+Invoke-Mach @buildArgs
 
-    Write-Step 'Package'
-    Invoke-StampIcon (Join-Path $Root 'other-licenses\7zstub\firefox\7zSD.Win32.sfx')
-    Invoke-Mach package
-    Publish-Installer
-}
-else {
-    Write-Host "SkipBuild: publishing existing $ObjDir" -ForegroundColor Yellow
-}
-
-if ($SkipBuild) {
-    Write-Step 'Installer'
-    Publish-Installer
-}
+Write-Step 'Package'
+Invoke-StampIcon (Join-Path $Root 'other-licenses\7zstub\firefox\7zSD.Win32.sfx')
+Invoke-Mach package
+Publish-Installer
 
 Write-Host ""
-$installerPath = Join-Path $DistRoot 'Installer.exe'
-if (Test-Path -LiteralPath $installerPath) {
-    Write-Host "Installer: $installerPath" -ForegroundColor Green
-}
-else {
-    Write-Host "Installer was not written to $installerPath" -ForegroundColor Yellow
-}
+Write-Host "Installer: $(Join-Path $DistRoot 'Installer.exe')" -ForegroundColor Green

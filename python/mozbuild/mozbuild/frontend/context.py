@@ -1229,6 +1229,9 @@ def ContextDerivedTypedHierarchicalStringList(type, allow_renames=False):
 
 
 def _path_action(action, context, item):
+    # SkyFox removes test files, so their manifests are not resolved.
+    if not context.config.substs.get("ENABLE_TESTS"):
+        return item, None
     return item, action(context, item)
 
 

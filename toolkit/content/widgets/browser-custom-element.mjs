@@ -2047,6 +2047,7 @@ export class MozBrowser extends MozElements.MozElementMixin(XULFrameElement) {
         windowGlobal &&
         (childScope != "roots" || windowGlobal.isProcessRoot)
       ) {
+        // SkyFox: ignore actors that are not available for this window.
         try {
           windowGlobal.getActor(actorName).sendAsyncMessage(messageName, args);
         } catch (e) {

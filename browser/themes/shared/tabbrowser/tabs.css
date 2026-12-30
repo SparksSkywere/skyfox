@@ -1002,8 +1002,9 @@ tab-split-view-wrapper[dragtarget] {
   }
 
   /* The below lines are required for dark, light, and
-    system themes to achieve the gradient border appearance */
-  @media not ((prefers-contrast) or (-moz-native-theme)) {
+    system themes to achieve the gradient border appearance.
+    SkyFox limits it to Nova, which defines the accent token. */
+  @media -moz-pref("browser.nova.enabled") and (not ((prefers-contrast) or (-moz-native-theme))) {
     :root[theme-in-app] &:is([selected]:not([multiselected])) {
       background:
         var(--tab-border-color-accent) border-box border-area,
@@ -3132,8 +3133,9 @@ tab-group {
   color-scheme: var(--tab-selected-color-scheme);
 
   /* The below lines are required for dark, light, and
-      system themes to achieve the gradient border appearance */
-  @media not ((prefers-contrast) or (-moz-native-theme)) {
+      system themes to achieve the gradient border appearance.
+      SkyFox limits it to Nova, which defines the accent token. */
+  @media -moz-pref("browser.nova.enabled") and (not ((prefers-contrast) or (-moz-native-theme))) {
     :root[theme-in-app] & {
       border: 1px solid transparent;
       background:

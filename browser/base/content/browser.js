@@ -1379,6 +1379,7 @@ function loadOneOrMoreURIs(
   } catch (e) {}
 }
 
+// SkyFox: make sure an open, visible tab stays selected.
 function skyfoxSyncSelectedTab() {
   if (!window.gBrowser) {
     return;
@@ -1400,11 +1401,9 @@ addEventListener("TabOpen", skyfoxSyncSelectedTab, true);
 
 function openLocation(event) {
   if (window.location.href == AppConstants.BROWSER_CHROME_URL) {
-    let focusTarget = UrlbarUtils.getURLBarForFocus(window) || gURLBar;
-    if (focusTarget?.select) {
-      focusTarget.select();
-    }
-    focusTarget?.view?.autoOpen?.({ event });
+    let focusTarget = UrlbarUtils.getURLBarForFocus(window);
+    focusTarget.select();
+    focusTarget.view.autoOpen({ event });
     return;
   }
 
@@ -2341,7 +2340,7 @@ var XULBrowserWindow = {
     );
 
     // Don't update URL for document PiP window as it shows its opener url
-    if (!window.browsingContext.isDocumentPiP && gURLBar.controller) {
+    if (!window.browsingContext.isDocumentPiP) {
       // We want to update the popup visibility if we received this notification
       // via simulated locationchange events such as switching between tabs, however
       // if this is a document navigation then PopupNotifications will be updated
@@ -3000,15 +2999,13 @@ var TabsProgressListener = {
     if (aFlags & Ci.nsIWebProgressListener.LOCATION_CHANGE_SAME_DOCUMENT) {
       // Reader mode cares about history.pushState and friends.
       // FIXME: The content process should manage this directly (bug 1445351).
-      try {
-        aBrowser.sendMessageToActor(
-          "Reader:PushState",
-          {
-            isArticle: aBrowser.isArticle,
-          },
-          "AboutReader"
-        );
-      } catch {}
+      aBrowser.sendMessageToActor(
+        "Reader:PushState",
+        {
+          isArticle: aBrowser.isArticle,
+        },
+        "AboutReader"
+      );
       return;
     }
 

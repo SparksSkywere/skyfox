@@ -1,0 +1,119 @@
+# Using SkyFox
+
+## Install and upgrade
+
+Download the installer from the [releases page](https://github.com/SparksSkywere/skyfox/releases) and run it. SkyFox installs to `C:\Program Files\SkyFox` and stores your profile in `%APPDATA%\SkyFox\Profiles`.
+
+The installer is not code-signed. If Windows SmartScreen appears, choose **More info** and then **Run anyway**, after checking that the file came from the official releases page.
+
+SkyFox has no automatic updater. To upgrade, close SkyFox and run the installer for the new release. Bookmarks, history, passwords and settings stay in your profile.
+
+To remove SkyFox, uninstall it from **Settings → Apps** in Windows.
+
+## Classic layout
+
+SkyFox starts with a layout inspired by late-2000s Firefox:
+
+- a separate title bar
+- a Home button and a separate search box beside the address bar
+- the bookmarks toolbar always visible
+- tabs below the toolbars
+- a status bar along the bottom of the window
+
+Press **Alt** to show the File, Edit and View menu bar.
+
+To use the modern layout, open **Settings → Appearance** and clear **Classic layout**.
+
+## Appearance and New Tab
+
+**Settings → Appearance** also has:
+
+- **Installed themes**, to switch between the themes you have installed.
+- **New Tab background**, with None, the Sparks wallpaper, a background that matches your theme, or an image of your own.
+
+New tabs open a blank, lightweight page. A custom wallpaper is copied into your profile.
+
+## Ad blocking and privacy extras
+
+Open **Settings → Privacy and security** and find **SkyFox ads and extras**.
+
+**Strict privacy** and **Standard privacy** switch the tracking protection level and turn the main SkyFox protections back on.
+
+### SkyFox extras
+
+| Setting | What it does |
+| --- | --- |
+| Withhold cookies from trackers seen on several sites | Removes cookies and referrers from requests to third parties that set cookies across several sites. This list is kept only for the current session. |
+| Replace social buttons with a click-to-load prompt | Embedded social widgets load only after you click them. |
+| Warn on dangerous or deceptive sites | Blocks sites whose names match known scam patterns. |
+| Remember video volume on YouTube and X | Keeps the volume you chose when a new video starts or the page reloads. |
+
+### JavaScript protection
+
+| Setting | What it does |
+| --- | --- |
+| Lock down compiled JavaScript code in websites | Keeps compiled website code from being writable while it can run. On by default. |
+| Maximum JavaScript protection | Turns off the JavaScript compiler and WebAssembly. Websites run several times slower. Off by default. |
+
+Both settings apply to sites opened after you change them.
+
+### Advertisements
+
+| Setting | What it does |
+| --- | --- |
+| Block advertisements | The main switch. The other advertisement settings, ad loaders and custom hosts only apply while it is on. |
+| Standard ad-server list | Uses the bundled list of more than 56,000 ad and tracker hosts. |
+| Block in-player video ads | Removes or skips video ads on YouTube and similar sites. |
+| Skip YouTube sponsor segments and cards | Skips sponsor, self-promotion and interaction segments using SponsorBlock. |
+| Show YouTube dislike counts | Shows counts from Return YouTube Dislike. |
+| Allow search-engine AI overviews | Lets pages load Google and Microsoft AI features. They are blocked by default. |
+
+**Ad loaders** turns blocking on or off for each company: Google, Microsoft, Apple, Amazon, Meta, X / Twitter, Twitch, Reddit and general ad networks.
+
+**Custom hosts** blocks extra domains and their subdomains when a page loads content from them. Enter one domain per line, such as `ads.example.com`. Opening a blocked domain directly in the address bar still works.
+
+If a site stops working, try turning off the matching ad loader or **Block advertisements**.
+
+## Tabs and memory
+
+Open **Settings → Tabs and browsing** and find **SkyFox tabs**.
+
+- **Close the window when the last tab is closed.**
+- **Unload inactive tabs when memory is low.**
+- **Unload background tabs left unused for 20 minutes, or sooner when memory use is high.** When SkyFox uses more than 2 GB, tabs idle for 10 minutes can be unloaded too. Pinned tabs, tabs playing sound or picture-in-picture, split views and tabs that are sharing your screen or devices stay loaded.
+- **Free unused JavaScript and page memory from background tabs and closed pages.**
+
+An unloaded tab reloads when you select it.
+
+## Search
+
+Typing `google`, `bing`, `duckduckgo`, `ddg` or `yahoo` on its own in the address bar opens that search engine's homepage.
+
+Search suggestions come from your chosen search engine. You can turn them off in **Settings → Search**.
+
+## Sync
+
+Sign in with a Mozilla account from the account button or **Settings → Account and sync** to sync bookmarks, history, passwords and tabs. SkyFox keeps its privacy and security settings local, so a synced Firefox profile does not weaken them.
+
+## Useful pages
+
+| Page | Purpose |
+| --- | --- |
+| `about:changelog` | The SkyFox changelog. Also under **Help → Changelog**. |
+| `about:processes` | Task Manager. Also **Shift+Esc**. |
+| `about:support` | Troubleshooting information. |
+| `about:config` | Advanced preferences. |
+| `about:addons` | Extensions and themes. |
+
+## Advanced preferences
+
+These can be changed in `about:config`.
+
+| Preference | Default | Meaning |
+| --- | --- | --- |
+| `skyfox.memory.unloadIdleMinutes` | `20` | Minutes before an idle background tab is unloaded. `0` turns this off. |
+| `skyfox.memory.budgetMB` | `2048` | Total memory above which idle tabs are unloaded sooner. `0` turns this off. |
+| `skyfox.ui.classic` | `true` | Use the classic layout. |
+| `skyfox.newtab.background.mode` | `none` | `none`, `builtin`, `theme` or `custom`. |
+| `skyfox.block.custom` | empty | Extra hosts to block. |
+| `skyfox.update.githubRepo` | empty | `owner/name` of a GitHub repository that **Help → About SkyFox** checks for a newer release. |

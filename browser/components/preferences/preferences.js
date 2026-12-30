@@ -248,7 +248,7 @@ const CONFIG_PANES = Object.freeze({
   about: {
     l10nId: "about-firefox-header",
     iconSrc: "chrome://browser/skin/sidebar/firefox.svg",
-    groupIds: ["updates", "support", "newsletter"],
+    groupIds: ["updates", "support"],
     module: "chrome://browser/content/preferences/config/about-firefox.mjs",
     visible: () => srdSectionPrefs.all,
   },
@@ -320,25 +320,12 @@ const CONFIG_PANES = Object.freeze({
     l10nId: "preferences-etp-customize-header",
     groupIds: ["etpCustomize", "etpReset"],
   },
-  advertisement: {
-    l10nId: "preferences-advertisement-header",
-    iconSrc: "chrome://browser/skin/preferences/category-privacy-security.svg",
-    groupIds: ["skyfoxAdvertisement"],
-    module: "chrome://browser/content/preferences/config/advertisement.mjs",
-    visible: () => false,
-  },
-  advanced: {
-    l10nId: "preferences-advanced-header",
-    iconSrc: "chrome://global/skin/icons/settings.svg",
-    groupIds: ["skyfoxAdvanced"],
-    module: "chrome://browser/content/preferences/config/advanced.mjs",
-    visible: () => false,
-  },
   experimental: {
     l10nId: "settings-pane-labs-header",
     iconSrc: "chrome://browser/skin/labs-16.svg",
     groupIds: ["firefoxLabsFeatures"],
     module: "chrome://browser/content/preferences/config/firefoxLabs.mjs",
+    // SkyFox does not ship Firefox Labs.
     visible: () => false,
   },
   history: {
@@ -506,7 +493,6 @@ const CONFIG_PANES = Object.freeze({
       "keyboardShortcuts",
       "media",
       "performance",
-      "recommendations",
     ],
     iconSrc: "chrome://global/skin/icons/cursor-arrow.svg",
     module: "chrome://browser/content/preferences/config/tabs-browsing.mjs",
@@ -1178,6 +1164,23 @@ function appendSearchKeywords(aId, keywords) {
 
 function maybeDisplayPoliciesNotice() {
   if (Services.policies.status == Services.policies.ACTIVE) {
+    // SkyFox bundles these policies itself, so they are not reported.
+    const bundled = [
+      "DisableFirefoxStudies",
+      "DisableTelemetry",
+      "DisablePocket",
+      "DisableSystemAddonUpdate",
+      "DisableFeedbackCommands",
+      "UserMessaging",
+      "FirefoxHome",
+    ];
+    if (
+      Object.keys(Services.policies.getActivePolicies() || {}).every(name =>
+        bundled.includes(name)
+      )
+    ) {
+      return;
+    }
     document
       .getElementById("policies-container-content")
       .removeAttribute("hidden");

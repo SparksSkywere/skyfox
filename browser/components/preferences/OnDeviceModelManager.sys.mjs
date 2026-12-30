@@ -15,8 +15,6 @@ const lazy = XPCOMUtils.declareLazy({
   AIWindow:
     "moz-src:///browser/components/aiwindow/ui/modules/AIWindow.sys.mjs",
   GenAI: "moz-src:///browser/components/genai/GenAI.sys.mjs",
-  GeneratedWidgetsFeature:
-    "moz-src:///browser/components/widgets/GeneratedWidgetsFeature.sys.mjs",
   LinkPreview: "moz-src:///browser/components/genai/LinkPreview.sys.mjs",
   PdfJsGuessAltTextFeature: "resource://pdf.js/PdfJsAIFeature.sys.mjs",
   SmartTabGroupingManager:
@@ -25,6 +23,7 @@ const lazy = XPCOMUtils.declareLazy({
     "chrome://global/content/translations/TranslationsFeature.sys.mjs",
 });
 
+// SkyFox: stands in for on-device AI features that are not shipped.
 const DisabledOnDeviceFeature = {
   isAllowed: false,
   hasDistinctEnabledState: false,

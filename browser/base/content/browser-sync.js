@@ -1415,10 +1415,8 @@ var gSync = {
 
     this._definePrefGetters();
 
-    try {
-      MozXULElement.insertFTLIfNeeded("browser/sync.ftl");
-      MozXULElement.insertFTLIfNeeded("browser/newtab/asrouter.ftl");
-    } catch (e) {}
+    // SkyFox loads browser/sync.ftl from browser.xhtml.
+    MozXULElement.insertFTLIfNeeded("browser/newtab/asrouter.ftl");
 
     if (!this.FXA_ENABLED) {
       this.onFxaDisabled();
@@ -1582,6 +1580,7 @@ var gSync = {
     this._initialized = true;
   },
 
+  // SkyFox: tolerate account menu nodes that are absent.
   _listenFxANode(id, type = "click") {
     PanelMultiView.getViewNode(document, id)?.addEventListener(type, this);
   },

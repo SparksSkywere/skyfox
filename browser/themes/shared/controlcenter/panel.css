@@ -18,12 +18,13 @@
   /* Redesign-specific icon size */
   --trustpanel-etp-indicator-size: 7px;
 
+  /* White cards use the standard border token, like the breach alert card;
+     tinted states override these below. */
+  --trustpanel-card-border-color: var(--border-color);
+  --trustpanel-card-divider-color: var(--border-color);
+
   @media -moz-pref("browser.nova.enabled") {
     --trustpanel-highlight-bg: light-dark(var(--color-violet-10), var(--color-violet-desaturated-70));
-    /* White cards use the standard border token, like the breach alert card;
-       tinted states override these below. */
-    --trustpanel-card-border-color: var(--border-color);
-    --trustpanel-card-divider-color: var(--border-color);
   }
 }
 
