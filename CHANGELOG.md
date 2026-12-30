@@ -1,6 +1,6 @@
 # Changelog
 
-SkyFox is a Windows desktop browser from Skywere Industries. It is a fork of Firefox Nightly **164.0a1** (Gecko 164).
+SkyFox is a desktop browser from Skywere Industries for Windows, macOS and Linux. It is a fork of Firefox Nightly **164.0a1** (Gecko 164).
 
 This file is an original summary of the Firefox and Gecko lineage that SkyFox inherits, followed by SkyFox-specific changes. It is not Mozilla’s official release notes.
 
@@ -212,7 +212,7 @@ Minor point releases (1.0.x, 3.6.x, 52.0.x, 115.0.x, 140.x, 153.x, and so on) ar
 
 ## SkyFox
 
-Skywere Industries. Windows desktop. Proton chrome, not Nova. Speech synthesis stays. On-device speech recognition, llama, ONNX, and Firefox Labs are gone.
+Skywere Industries. Windows, macOS and Linux desktop. Proton chrome, not Nova. Speech synthesis stays. On-device speech recognition, llama, ONNX, and Firefox Labs are gone.
 
 ### 1.2 (30 December 2026)
 
@@ -222,8 +222,11 @@ Skywere Industries. Windows desktop. Proton chrome, not Nova. Speech synthesis s
 - Disable AI Overview is on by default and keeps search engines from loading AI overviews.
 - Ad blocking is grouped into social media, search and shopping, and ad networks, with TikTok, LinkedIn, Pinterest and Snapchat added.
 - Additional protection can disable WebRTC, hide battery status and block game controllers.
+- PDF files stay in the sandboxed viewer. Scripts, XFA forms, GPU drawing, file merging, adding files from disk, signature hardware and opening in another PDF app stay off.
 - Newer certificate-transparency logs, add-on blocklist data and HSTS preload entries.
 - About SkyFox checks the GitHub releases page for a newer SkyFox version.
+- Remaining Firefox logos and mascot artwork use the SkyFox fox.
+- Build scripts produce Windows, macOS and Linux packages.
 
 ### 1.1 (29 December 2026)
 

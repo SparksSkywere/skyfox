@@ -27,6 +27,7 @@ Mozilla telemetry and crash report servers are also blocked outright.
 | Compiled website JavaScript write protection | On |
 | Remote debugging and browser chrome debugging | Off |
 | Web Serial, Web MIDI and speech recognition | Off |
+| PDF sandbox: scripts, XFA forms, GPU drawing, merging, adding files from disk, signature hardware and opening in another PDF app | On |
 
 Trackers cannot reach devices on your local network, and content from another site cannot open an HTTP login prompt.
 

@@ -1,7 +1,8 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Builds SkyFox and writes Dist\Installer.exe.
+    Builds SkyFox on Windows and writes Dist\Installer.exe.
+    Linux and macOS packages are built with Build.sh on those systems.
 
     On any Windows machine this script installs missing pieces of the
     Firefox build environment (MozillaBuild, Visual C++, Rust) into
@@ -29,12 +30,20 @@
 .PARAMETER Jobs
     Parallel build jobs passed to mach. Default is the machine CPU count.
 
+.PARAMETER Push
+    Upload every Windows, Linux and macOS package in Dist to the matching GitHub release.
+
+.PARAMETER All
+    After the Windows build, look for Linux and macOS packages in Dist as well. With -Push, those packages must be present.
+
 .EXAMPLE
     .\Build.ps1
 .EXAMPLE
     .\Build.ps1 -Configuration Debug -Bootstrap
 .EXAMPLE
     .\Build.ps1 -Clean -Icons
+.EXAMPLE
+    .\Build.ps1 -All -Push
 #>
 [CmdletBinding()]
 param(
@@ -46,6 +55,8 @@ param(
     [switch] $Clean,
     [switch] $SkipBuild,
     [switch] $VerboseBuild,
+    [switch] $Push,
+    [switch] $All,
 
     [ValidateRange(1, 1024)]
     [int] $Jobs = [Environment]::ProcessorCount
@@ -76,6 +87,7 @@ $Mozconfig = 'build\mozconfig.skyfox'
 $ObjDir = 'obj-skyfox'
 $DistRoot = 'Dist'
 $IconScript = 'scripts\New-SkyFoxIcons.ps1'
+$GraphicsScript = 'scripts\Replace-SkyFoxGraphics.ps1'
 $MozillaBuildUrl = 'https://ftp.mozilla.org/pub/mozilla/libraries/win32/MozillaBuildSetup-Latest.exe'
 $VsBuildToolsUrl = 'https://aka.ms/vs/17/release/vs_BuildTools.exe'
 $RustupUrl = 'https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe'
@@ -730,6 +742,72 @@ function Invoke-StampIcon {
     }
 }
 
+function Get-SkyFoxVersion {
+    $prefFile = Join-Path $Root 'browser\branding\skyfox\pref\firefox-branding.js'
+    $match = Select-String -LiteralPath $prefFile -Pattern 'skyfox\.update\.version",\s*"([^"]+)"' | Select-Object -First 1
+    if (-not $match) {
+        throw "Could not read skyfox.update.version."
+    }
+    return $match.Matches[0].Groups[1].Value
+}
+
+function Get-DistPackages {
+    $packages = @()
+    $installer = Join-Path $DistRoot 'Installer.exe'
+    if (Test-Path -LiteralPath $installer) {
+        $packages += Get-Item -LiteralPath $installer
+    }
+    if (Test-Path -LiteralPath $DistRoot) {
+        $packages += @(Get-ChildItem -LiteralPath $DistRoot -File -ErrorAction SilentlyContinue | Where-Object {
+            $_.Name -like 'SkyFox-windows-*' -or $_.Name -like 'SkyFox-linux-*' -or $_.Name -like 'SkyFox-macos-*'
+        })
+    }
+    return $packages
+}
+
+function Publish-ReleasePackages {
+    $version = Get-SkyFoxVersion
+    $tag = "v$version"
+    $packages = @(Get-DistPackages)
+    if ($packages.Count -eq 0) {
+        throw "No Dist packages to upload."
+    }
+    $gh = Get-Command gh -ErrorAction SilentlyContinue
+    if (-not $gh) {
+        throw "GitHub CLI is required to push Dist packages."
+    }
+    & gh release view $tag --repo SparksSkywere/skyfox | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw "GitHub release $tag does not exist. Create it before -Push."
+    }
+    $files = @($packages | ForEach-Object { $_.FullName })
+    & gh release upload $tag @files --repo SparksSkywere/skyfox --clobber
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not upload Dist packages to $tag."
+    }
+    Write-Host "Uploaded $($packages.Count) package(s) to $tag"
+}
+
+function Complete-ReleasePackages {
+    if ($All) {
+        $packages = @(Get-DistPackages)
+        $hasLinux = $packages | Where-Object { $_.Name -like 'SkyFox-linux-*' }
+        $hasMac = $packages | Where-Object { $_.Name -like 'SkyFox-macos-*' }
+        if (-not $hasLinux -or -not $hasMac) {
+            Write-Host "Windows package is in Dist. Linux and macOS packages must be built on those systems:"
+            Write-Host "  Linux:  ./Build.sh"
+            Write-Host "  macOS:  ./Build.sh"
+            if ($Push) {
+                throw "Dist is missing Linux or macOS packages required by -All -Push."
+            }
+        }
+    }
+    if ($Push) {
+        Write-Step 'Push'
+        Publish-ReleasePackages
+    }
+}
+
 function Publish-Installer {
     $dest = Join-Path $DistRoot 'Installer.exe'
     $candidates = @()
@@ -750,7 +828,22 @@ function Publish-Installer {
 
     New-Item -ItemType Directory -Force -Path $DistRoot | Out-Null
     Copy-Item -LiteralPath $source.FullName -Destination $dest -Force
+    $archName = Join-Path $DistRoot ("SkyFox-windows-{0}.exe" -f (Get-SkyFoxWindowsArch))
+    Copy-Item -LiteralPath $source.FullName -Destination $archName -Force
     Write-Host "Installer: $dest  (from $($source.Name))"
+    Write-Host "Windows package: $archName"
+}
+
+function Get-SkyFoxWindowsArch {
+    $arch = $env:PROCESSOR_ARCHITEW6432
+    if ([string]::IsNullOrWhiteSpace($arch)) {
+        $arch = $env:PROCESSOR_ARCHITECTURE
+    }
+    switch -Regex ($arch) {
+        'ARM64' { return 'aarch64' }
+        'AMD64|IA64|EM64T' { return 'x86_64' }
+        default { return $arch.ToLowerInvariant() }
+    }
 }
 
 Write-Host ""
@@ -758,12 +851,13 @@ Write-Host "SkyFox build" -ForegroundColor Cyan
 Write-Host "Root: $Root"
 Write-Host "Configuration: $Configuration"
 Write-Host "MOZCONFIG: build\mozconfig.skyfox"
-Write-Host "Dist: Dist\Installer.exe"
+Write-Host "Dist: Dist\Installer.exe and Dist\SkyFox-windows-<arch>.exe"
 Write-Host "User state: $(Join-Path $env:USERPROFILE '.mozbuild')"
 
 if ($SkipBuild) {
     Write-Step 'Installer'
     Publish-Installer
+    Complete-ReleasePackages
     return
 }
 
@@ -801,6 +895,10 @@ if ($Icons) {
         throw "Missing $IconScript"
     }
     & $IconScript
+    if (-not (Test-Path -LiteralPath $GraphicsScript)) {
+        throw "Missing $GraphicsScript"
+    }
+    & $GraphicsScript
 }
 
 if (Test-NeedsBootstrap) {
@@ -827,6 +925,10 @@ Write-Step 'Package'
 Invoke-StampIcon (Join-Path $Root 'other-licenses\7zstub\firefox\7zSD.Win32.sfx')
 Invoke-Mach package
 Publish-Installer
+Complete-ReleasePackages
 
 Write-Host ""
 Write-Host "Installer: $(Join-Path $DistRoot 'Installer.exe')" -ForegroundColor Green
+if ($All) {
+    Write-Host "Other OS packages: ./Build.sh on Linux and macOS, then copy the Dist files back here."
+}

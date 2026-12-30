@@ -392,6 +392,9 @@ export const SkyFoxBlock = {
     } catch (e) {
       Cu.reportError(e);
     }
+    if (Services.appinfo.processType == Ci.nsIXULRuntime.PROCESS_TYPE_DEFAULT) {
+      this.applyProtection();
+    }
     try {
       ChromeUtils.registerWindowActor("SkyFoxPrivacy", {
         child: {
@@ -480,6 +483,7 @@ export const SkyFoxBlock = {
       webrtc: Services.prefs.getBoolPref("skyfox.protect.webrtc", false),
       battery: Services.prefs.getBoolPref("skyfox.protect.battery", true),
       gamepad: Services.prefs.getBoolPref("skyfox.protect.gamepad", false),
+      pdf: Services.prefs.getBoolPref("skyfox.protect.pdf", true),
       heuristics: Services.prefs.getBoolPref(HEURISTIC_PREF, true),
       google: enabled.has("google"),
     };
@@ -502,6 +506,76 @@ export const SkyFoxBlock = {
         "dom.gamepad.enabled",
         !Services.prefs.getBoolPref("skyfox.protect.gamepad", false)
       );
+      this.applyPdfSandbox(
+        Services.prefs.getBoolPref("skyfox.protect.pdf", true)
+      );
+    } catch (e) {
+      Cu.reportError(e);
+    }
+  },
+
+  setLockedBoolPref(pref, value, lock) {
+    try {
+      if (Services.prefs.prefIsLocked(pref)) {
+        Services.prefs.unlockPref(pref);
+      }
+      Services.prefs.setBoolPref(pref, value);
+      if (lock) {
+        Services.prefs.lockPref(pref);
+      }
+    } catch (e) {
+      Cu.reportError(e);
+    }
+  },
+
+  applyPdfSandbox(lockPdf) {
+    // Keep PDFs in the sandboxed viewer. handleOctetStream must stay on,
+    // otherwise those files download and can open in another PDF app.
+    this.setLockedBoolPref("pdfjs.disabled", false, lockPdf);
+    this.setLockedBoolPref("pdfjs.handleOctetStream", true, lockPdf);
+    this.setLockedBoolPref("pdfjs.enableScripting", !lockPdf, lockPdf);
+    this.setLockedBoolPref("pdfjs.enableXfa", !lockPdf, lockPdf);
+    this.setLockedBoolPref("pdfjs.enableHWA", !lockPdf, lockPdf);
+    this.setLockedBoolPref("pdfjs.enableWebGPU", !lockPdf, lockPdf);
+    this.setLockedBoolPref("pdfjs.enableAutoLinking", !lockPdf, lockPdf);
+    this.setLockedBoolPref("pdfjs.enableSplitMerge", !lockPdf, lockPdf);
+    this.setLockedBoolPref("pdfjs.enableMerge", !lockPdf, lockPdf);
+    this.setLockedBoolPref("pdfjs.enableSignatureEditor", !lockPdf, lockPdf);
+    this.setLockedBoolPref("pdfjs.enableUpdatedAddImage", !lockPdf, lockPdf);
+    this.setLockedBoolPref("pdfjs.enablePermissions", false, lockPdf);
+    this.setLockedBoolPref("pdfjs.enableAltText", false, lockPdf);
+    this.setLockedBoolPref("pdfjs.enableAltTextModelDownload", false, lockPdf);
+    this.setLockedBoolPref("pdfjs.enableGuessAltText", false, lockPdf);
+    this.setLockedBoolPref(
+      "pdfjs.enableNewAltTextWhenAddingImage",
+      false,
+      lockPdf
+    );
+    this.setLockedBoolPref("pdfjs.enableSignatureVerification", false, lockPdf);
+    this.setLockedBoolPref(
+      "browser.download.openInSystemViewerContextMenuItem",
+      !lockPdf,
+      lockPdf
+    );
+    this.setLockedBoolPref(
+      "browser.download.alwaysOpenInSystemViewerContextMenuItem",
+      !lockPdf,
+      lockPdf
+    );
+    if (lockPdf) {
+      this.keepPdfInViewer();
+    }
+  },
+
+  keepPdfInViewer() {
+    try {
+      let mime = Cc["@mozilla.org/mime;1"].getService(Ci.nsIMIMEService);
+      let handler = mime.getFromTypeAndExtension("application/pdf", "pdf");
+      handler.alwaysAskBeforeHandling = false;
+      handler.preferredAction = Ci.nsIHandlerInfo.handleInternally;
+      Cc["@mozilla.org/uriloader/handler-service;1"]
+        .getService(Ci.nsIHandlerService)
+        .store(handler);
     } catch (e) {
       Cu.reportError(e);
     }

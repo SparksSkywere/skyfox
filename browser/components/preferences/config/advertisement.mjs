@@ -99,6 +99,7 @@ function applyEasyPrivacy(strict) {
   Services.prefs.setBoolPref("skyfox.privacy.heuristics", true);
   Services.prefs.setBoolPref("skyfox.privacy.widgets", true);
   Services.prefs.setBoolPref("skyfox.protect.dangerous", true);
+  Services.prefs.setBoolPref("skyfox.protect.pdf", true);
   Services.prefs.setBoolPref("skyfox.block.enabled", true);
   Services.prefs.setBoolPref("skyfox.block.searchAi", true);
   for (let box of document.querySelectorAll("#skyfox-ads moz-checkbox")) {
@@ -249,7 +250,10 @@ function renderPrivacyAds() {
   );
   gamepad.description =
     "Stops pages from seeing connected controllers. Browser games that need a controller will not see it.";
-  extraProtect.append(webrtc, battery, gamepad);
+  let pdf = checkbox("Sandbox PDF files in the viewer", "skyfox.protect.pdf");
+  pdf.description =
+    "PDF files stay in SkyFox. Scripts, XFA forms, GPU drawing, file merging, adding files from disk, signature hardware and opening in another PDF app stay off.";
+  extraProtect.append(webrtc, battery, gamepad, pdf);
   root.append(extraProtect);
 
   let ads = titledBox("Advertisements");

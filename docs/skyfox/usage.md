@@ -2,13 +2,31 @@
 
 ## Install and upgrade
 
-Download the installer from the [releases page](https://github.com/SparksSkywere/skyfox/releases) and run it. SkyFox installs to `C:\Program Files\SkyFox` and stores your profile in `%APPDATA%\SkyFox\Profiles`.
+Download the package for your system from the [releases page](https://github.com/SparksSkywere/skyfox/releases).
+
+### Windows
+
+Run `Installer.exe`. SkyFox installs to `C:\Program Files\SkyFox` and stores your profile in `%APPDATA%\SkyFox\Profiles`.
 
 The installer is not code-signed. If Windows SmartScreen appears, choose **More info** and then **Run anyway**, after checking that the file came from the official releases page.
 
-SkyFox does not install updates by itself. **Help → About SkyFox** checks GitHub and says when a newer release is available. To upgrade, close SkyFox and run the installer for that release. Bookmarks, history, passwords and settings stay in your profile.
+To upgrade, close SkyFox and run the installer for that release. To remove SkyFox, uninstall it from **Settings → Apps**.
 
-To remove SkyFox, uninstall it from **Settings → Apps** in Windows.
+### macOS
+
+Open the `.dmg` and copy SkyFox to Applications. The first launch may need Control-click, then Open, because the build is not notarized.
+
+### Linux
+
+Extract the `.tar.xz` archive and run `skyfox` from the extracted folder.
+
+```bash
+tar -xJf SkyFox-linux-x86_64.tar.xz
+cd skyfox
+./skyfox
+```
+
+SkyFox does not install updates by itself. **Help → About SkyFox** checks GitHub and says when a newer release is available. Bookmarks, history, passwords and settings stay in your profile.
 
 ## Classic layout
 
@@ -65,6 +83,7 @@ Both settings apply to sites opened after you change them.
 | Disable WebRTC | Stops websites from opening real-time audio, video and data connections. Browser video calls will not work while this is on. Off by default. |
 | Hide battery status from websites | Websites cannot read the battery level. On by default. |
 | Block game controllers on websites | Stops pages from seeing connected controllers. Off by default. |
+| Sandbox PDF files in the viewer | PDF files stay in SkyFox. Scripts, XFA forms, GPU drawing, file merging, adding files from disk, signature hardware and opening in another PDF app stay off. On by default. |
 
 While WebRTC stays available, SkyFox also keeps pages from seeing the computer's local network address through WebRTC.
 

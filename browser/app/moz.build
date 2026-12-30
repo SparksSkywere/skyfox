@@ -74,6 +74,8 @@ if CONFIG["MOZ_WIDGET_TOOLKIT"] == "cocoa":
     extra_files = [
         (f"{branding}/firefox.icns", "Resources/firefox.icns"),
         (f"{branding}/document.icns", "Resources/document.icns"),
+        # SkyFox: macOS image bookmark files use this icon from Info.plist.
+        (f"{branding}/fileBookmark.icns", "Resources/fileBookmark.icns"),
         (f"{branding}/Assets.car", "Resources/Assets.car"),
     ]
     if CONFIG["MOZ_UPDATER"]:
@@ -161,7 +163,7 @@ if CONFIG["CC_TYPE"] == "clang-cl":
 if CONFIG["OS_ARCH"] == "WINNT":
     RCINCLUDE = "splash.rc"
     # SkyFox: embed the branded icons in the executable.
-    _brand_ico = f'{TOPSRCDIR}/{CONFIG["MOZ_BRANDING_DIRECTORY"]}'
+    _brand_ico = f"{TOPSRCDIR}/{CONFIG['MOZ_BRANDING_DIRECTORY']}"
     DEFINES["FIREFOX_ICO"] = f'"{_brand_ico}/firefox.ico"'
     DEFINES["DOCUMENT_ICO"] = f'"{_brand_ico}/document.ico"'
     DEFINES["NEWWINDOW_ICO"] = f'"{_brand_ico}/newwindow.ico"'

@@ -59,6 +59,7 @@ using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 
 public static class SkyFoxIconUtil
 {
@@ -448,6 +449,37 @@ public static class SkyFoxIconUtil
             return ms.ToArray();
         }
     }
+
+    static void WriteUInt32BE(Stream stream, uint value)
+    {
+        stream.WriteByte((byte)(value >> 24));
+        stream.WriteByte((byte)(value >> 16));
+        stream.WriteByte((byte)(value >> 8));
+        stream.WriteByte((byte)value);
+    }
+
+    public static void SaveIcns(string path, string[] types, Bitmap[] frames)
+    {
+        if (types.Length != frames.Length)
+            throw new ArgumentException("ICNS types and frames must match.");
+        var chunks = new MemoryStream();
+        for (int i = 0; i < types.Length; i++)
+        {
+            byte[] png = EncodePng(frames[i]);
+            byte[] type = Encoding.ASCII.GetBytes(types[i]);
+            chunks.Write(type, 0, 4);
+            WriteUInt32BE(chunks, (uint)(8 + png.Length));
+            chunks.Write(png, 0, png.Length);
+        }
+        using (var fs = File.Create(path))
+        {
+            byte[] magic = Encoding.ASCII.GetBytes("icns");
+            fs.Write(magic, 0, 4);
+            WriteUInt32BE(fs, (uint)(8 + chunks.Length));
+            chunks.Position = 0;
+            chunks.CopyTo(fs);
+        }
+    }
 }
 '@
 
@@ -530,6 +562,24 @@ $distroPath = Join-Path $root 'browser\app\distribution'
 New-Item -ItemType Directory -Force -Path $distroPath | Out-Null
 [SkyFoxIconUtil]::SaveBmp24($watermark, (Join-Path $distroPath 'modern-wizard.bmp'))
 [SkyFoxIconUtil]::SaveBmp24($header, (Join-Path $distroPath 'modern-header.bmp'))
+
+$icns16 = [SkyFoxIconUtil]::Resize($head, 16)
+$icns32 = [SkyFoxIconUtil]::Resize($head, 32)
+$icns64 = [SkyFoxIconUtil]::Resize($master, 64)
+$icns128 = [SkyFoxIconUtil]::Resize($master, 128)
+$icns256 = [SkyFoxIconUtil]::Resize($master, 256)
+$icns512 = [SkyFoxIconUtil]::Resize($master, 512)
+$icns1024 = [SkyFoxIconUtil]::Resize($master, 1024)
+$icnsTypes = [string[]]@('icp4', 'icp5', 'ic11', 'ic12', 'ic07', 'ic13', 'ic08', 'ic14', 'ic09', 'ic10')
+$icnsFrames = [Drawing.Bitmap[]]@($icns16, $icns32, $icns32, $icns64, $icns128, $icns256, $icns256, $icns512, $icns512, $icns1024)
+[SkyFoxIconUtil]::SaveIcns((Join-Path $brandingPath 'firefox.icns'), $icnsTypes, $icnsFrames)
+[SkyFoxIconUtil]::SaveIcns((Join-Path $brandingPath 'document.icns'), $icnsTypes, $icnsFrames)
+[SkyFoxIconUtil]::SaveIcns((Join-Path $brandingPath 'fileBookmark.icns'), $icnsTypes, $icnsFrames)
+$assetsCar = Join-Path $brandingPath 'Assets.car'
+if (-not (Test-Path -LiteralPath $assetsCar)) {
+    [IO.File]::WriteAllBytes($assetsCar, [byte[]](0x62, 0x6F, 0x6D, 0x53, 0x74, 0x6F, 0x72, 0x65))
+}
+$icns16.Dispose(); $icns32.Dispose(); $icns64.Dispose(); $icns128.Dispose(); $icns256.Dispose(); $icns512.Dispose(); $icns1024.Dispose()
 
 $setupIco = Join-Path $brandingPath 'firefox.ico'
 Copy-Item -LiteralPath $setupIco -Destination (Join-Path $root 'other-licenses\7zstub\firefox\setup.ico') -Force

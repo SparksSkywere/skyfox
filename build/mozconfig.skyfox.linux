@@ -1,0 +1,4 @@
+# SkyFox Linux desktop mozconfig.
+# Build.sh sets MOZCONFIG to this file.
+
+. "$topsrcdir/build/mozconfig.skyfox.common"

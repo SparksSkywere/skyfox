@@ -6,8 +6,11 @@ SkyFox is a fork of Firefox. Most of the repository is the Firefox source tree, 
 
 | Path | Contents |
 | --- | --- |
-| `Build.ps1` | Builds SkyFox and produces the installer. |
-| `build/mozconfig.skyfox` | Build configuration. |
+| `Build.ps1` | Builds SkyFox on Windows and produces the installer. |
+| `Build.sh` | Builds SkyFox on Linux or macOS and produces the package. |
+| `build/mozconfig.skyfox` | Windows build configuration. |
+| `build/mozconfig.skyfox.linux` | Linux build configuration. |
+| `build/mozconfig.skyfox.macos` | macOS build configuration. |
 | `browser/branding/skyfox/` | Name, icons, installer artwork and default preferences. |
 | `browser/branding/skyfox/pref/firefox-branding.js` | SkyFox default preferences. |
 | `browser/app/distribution/policies.json` | Locked policies that keep telemetry, studies and recommendations off. |
@@ -26,7 +29,7 @@ SkyFox is a fork of Firefox. Most of the repository is the Firefox source tree, 
 
 | Module | Role |
 | --- | --- |
-| `SkyFoxBlock.sys.mjs` | Blocks ad, tracker and dangerous hosts, and withholds cookies from suspected trackers. |
+| `SkyFoxBlock.sys.mjs` | Blocks ad, tracker and dangerous hosts, withholds cookies from suspected trackers, and keeps PDF files sandboxed in the viewer. |
 | `SkyFoxBlockHosts.sys.mjs` | Generated host list. Edit `scripts/adlists/` or `scripts/Build-SkyFoxBlockHosts.py` instead. |
 | `SkyFoxDangerHosts.sys.mjs` | Patterns for scam and fake-update sites. |
 | `SkyFoxBlockChild.sys.mjs` | Site-specific ad handling. |
@@ -50,8 +53,8 @@ A new module must be listed in `browser/modules/moz.build`.
 ## Making a change
 
 1. Edit the source.
-2. Run `Build.ps1`.
-3. Test with the installer in `Dist\Installer.exe`.
+2. Run `Build.ps1` on Windows, or `./Build.sh` on Linux or macOS.
+3. Test with the package in `Dist`.
 
 Use the packaged build for testing. The unpackaged copy in `obj-skyfox\dist\bin` links to source files that sandboxed content processes cannot read, so some pages and Developer Tools fail there.
 
