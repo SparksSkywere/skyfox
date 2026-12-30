@@ -66,6 +66,6 @@ Always pass `--repo SparksSkywere/skyfox`. The repository is a GitHub fork of Fi
 
 ## Update checks
 
-About SkyFox compares `skyfox.update.version` with the latest GitHub release tag. From 1.2 the check uses `SparksSkywere/skyfox`. A leading `v` on the tag is ignored. The check only reports that a newer release exists. Users install it themselves.
+Settings → About SkyFox and Help → About SkyFox compare `skyfox.update.version` with the latest GitHub release tag when the page opens. From 1.2 the check uses `SparksSkywere/skyfox`. A leading `v` on the tag is ignored. The check only reports that a newer release exists. Users install it themselves.
 
 SkyFox 1.1 leaves `skyfox.update.githubRepo` empty, so that build does not check GitHub until the pref is set to `SparksSkywere/skyfox`.

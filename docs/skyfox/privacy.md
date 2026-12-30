@@ -57,7 +57,7 @@ The ad and tracker list ships inside SkyFox. It is never downloaded or updated i
 | Widevine | When a site needs DRM | Requests to download or update the playback plugin |
 | Add-ons | When you install or update an extension | Requests to the extension's update server |
 | Mozilla account and Sync | Only if you sign in | Your account and synced data |
-| GitHub | When you open About SkyFox | A request for the latest release |
+| GitHub | When you open About SkyFox in Settings or Help | A request for the latest release |
 
 SponsorBlock and Return YouTube Dislike are not contacted in private windows. Both can be turned off in **Settings → Privacy and security**.
 

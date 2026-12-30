@@ -159,7 +159,8 @@ Preferences.addSetting({
 
 Preferences.addSetting({
   id: "updateApp",
-  visible: () => !AppConstants.MOZ_UPDATER || UpdatesHelpers.showUpdatesSettings,
+  visible: () =>
+    !AppConstants.MOZ_UPDATER || UpdatesHelpers.showUpdatesSettings,
 });
 
 if (AppConstants.MOZ_UPDATER && typeof appUpdater === "undefined") {
@@ -204,6 +205,131 @@ Preferences.addSetting(
     },
   })
 );
+
+// SkyFox checks GitHub when Settings About is loaded.
+const SkyFoxUpdates = {
+  checking: false,
+  l10nId: "",
+  l10nArgs: undefined,
+  type: "info",
+  emit: null,
+
+  repo() {
+    let repo = Services.prefs
+      .getCharPref("skyfox.update.githubRepo", "")
+      .trim();
+    return /^[\w-]+\/[\w-][\w.-]*$/.test(repo) ? repo : "";
+  },
+
+  notify() {
+    this.emit?.();
+  },
+
+  async check() {
+    if (this.checking) {
+      return;
+    }
+    let repo = this.repo();
+    if (!repo) {
+      this.l10nId = "skyfox-update-repo-missing";
+      this.l10nArgs = undefined;
+      this.type = "warning";
+      this.notify();
+      return;
+    }
+
+    this.checking = true;
+    this.l10nId = "skyfox-update-checking";
+    this.l10nArgs = undefined;
+    this.type = "info";
+    this.notify();
+    try {
+      let response = await fetch(
+        "https://api.github.com/repos/" + repo + "/releases/latest",
+        {
+          headers: { Accept: "application/vnd.github+json" },
+          credentials: "omit",
+          cache: "no-store",
+          signal: AbortSignal.timeout(15000),
+        }
+      );
+      if (!response.ok) {
+        throw new Error(String(response.status));
+      }
+      let data = await response.json();
+      let tag = String(data.tag_name || "").replace(/^v/, "");
+      let current = Services.prefs
+        .getDefaultBranch("")
+        .getCharPref("skyfox.update.version", "0");
+      if (tag && Services.vc.compare(tag, current) > 0) {
+        this.l10nId = "skyfox-update-available";
+        this.l10nArgs = { version: tag };
+        this.type = "success";
+      } else {
+        this.l10nId = "skyfox-update-current";
+        this.l10nArgs = undefined;
+        this.type = "success";
+      }
+    } catch (err) {
+      this.l10nId = "skyfox-update-failed";
+      this.l10nArgs = undefined;
+      this.type = "error";
+    } finally {
+      this.checking = false;
+      this.notify();
+    }
+  },
+};
+
+Preferences.addSetting({
+  id: "skyfoxUpdateStatus",
+  visible: () => !AppConstants.MOZ_UPDATER && !!SkyFoxUpdates.l10nId,
+  setup(emitChange) {
+    if (AppConstants.MOZ_UPDATER) {
+      return () => {};
+    }
+    SkyFoxUpdates.emit = () => {
+      emitChange();
+      Preferences.getSetting("skyfoxCheckUpdates")?.onChange();
+    };
+    let onShown = event => {
+      if (
+        event.detail?.category === "paneAbout" &&
+        Services.prefs.getBoolPref("skyfox.update.autoCheck", true)
+      ) {
+        SkyFoxUpdates.check();
+      }
+    };
+    window.addEventListener("paneshown", onShown);
+    if (Services.prefs.getBoolPref("skyfox.update.autoCheck", true)) {
+      SkyFoxUpdates.check();
+    }
+    return () => {
+      window.removeEventListener("paneshown", onShown);
+      SkyFoxUpdates.emit = null;
+    };
+  },
+  get() {
+    return SkyFoxUpdates.checking ? "checking" : SkyFoxUpdates.l10nId;
+  },
+  getControlConfig(config) {
+    config.l10nId = SkyFoxUpdates.l10nId;
+    config.l10nArgs = SkyFoxUpdates.l10nArgs;
+    config.controlAttrs = {
+      type: SkyFoxUpdates.type,
+      role: "status",
+    };
+    return config;
+  },
+});
+
+Preferences.addSetting({
+  id: "skyfoxCheckUpdates",
+  visible: () => !AppConstants.MOZ_UPDATER,
+  deps: ["skyfoxUpdateStatus"],
+  disabled: () => SkyFoxUpdates.checking,
+  onUserClick: () => SkyFoxUpdates.check(),
+});
 
 Preferences.addSetting({
   id: "updateAppInfo",
@@ -522,6 +648,15 @@ SettingGroupManager.registerGroups({
           {
             id: "updateAppInfo",
             control: "update-information",
+          },
+          {
+            id: "skyfoxUpdateStatus",
+            control: "moz-message-bar",
+          },
+          {
+            id: "skyfoxCheckUpdates",
+            l10nId: "update-checkForUpdatesButton",
+            control: "moz-box-button",
           },
           {
             id: "showUpdateHistory",

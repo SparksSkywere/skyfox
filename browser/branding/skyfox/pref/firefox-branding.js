@@ -16,7 +16,7 @@ pref("app.update.checkInstallTime.days", 2);
 pref("app.update.badgeWaitTime", 0);
 pref("devtools.selfxss.count", 5);
 
-// owner/name of the GitHub repo whose latest release the About dialog checks.
+// owner/name of the GitHub repo whose latest release About checks.
 // Empty disables the check.
 pref("skyfox.update.githubRepo", "SparksSkywere/skyfox");
 pref("skyfox.update.autoCheck", true);

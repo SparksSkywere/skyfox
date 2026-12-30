@@ -224,7 +224,7 @@ Skywere Industries. Windows, macOS and Linux desktop. Proton chrome, not Nova. S
 - Additional protection can disable WebRTC, hide battery status and block game controllers.
 - PDF files stay in the sandboxed viewer. Scripts, XFA forms, GPU drawing, file merging, adding files from disk, signature hardware and opening in another PDF app stay off.
 - Newer certificate-transparency logs, add-on blocklist data and HSTS preload entries.
-- About SkyFox checks the GitHub releases page for a newer SkyFox version.
+- Settings → About SkyFox and Help → About SkyFox check GitHub for a newer SkyFox version when the page opens.
 - Remaining Firefox logos and mascot artwork use the SkyFox fox.
 - Build scripts produce Windows, macOS and Linux packages.
 

@@ -702,6 +702,23 @@ update-application-heading =
     .label = { -brand-short-name } updates
     .description = Updates improve { -brand-short-name }’s speed, stability, and security.
 
+skyfox-update-checking =
+    .message = Checking GitHub…
+
+skyfox-update-current =
+    .message = { -brand-short-name } is up to date.
+
+# Variables:
+# $version (string) - SkyFox release version from GitHub
+skyfox-update-available =
+    .message = { -brand-short-name } { $version } is on GitHub.
+
+skyfox-update-failed =
+    .message = Could not reach GitHub.
+
+skyfox-update-repo-missing =
+    .message = Set skyfox.update.githubRepo to owner/name to check GitHub releases.
+
 update-application-suppress-prompts-heading =
     .label = Notifications
 

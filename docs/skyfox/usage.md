@@ -26,7 +26,7 @@ cd skyfox
 ./skyfox
 ```
 
-SkyFox does not install updates by itself. **Help → About SkyFox** checks GitHub and says when a newer release is available. Bookmarks, history, passwords and settings stay in your profile.
+SkyFox does not install updates by itself. **Settings → About SkyFox** and **Help → About SkyFox** check GitHub when the page opens and say when a newer release is available. Bookmarks, history, passwords and settings stay in your profile.
 
 ## Classic layout
 
@@ -155,4 +155,4 @@ These can be changed in `about:config`.
 | `skyfox.ui.classic` | `true` | Use the classic layout. |
 | `skyfox.newtab.background.mode` | `none` | `none`, `builtin`, `theme` or `custom`. |
 | `skyfox.block.custom` | empty | Extra hosts to block. |
-| `skyfox.update.githubRepo` | `SparksSkywere/skyfox` | `owner/name` of the GitHub repository that **Help → About SkyFox** checks for a newer release. Empty turns the check off. |
+| `skyfox.update.githubRepo` | `SparksSkywere/skyfox` | `owner/name` of the GitHub repository that About SkyFox checks for a newer release. Empty turns the check off. |
