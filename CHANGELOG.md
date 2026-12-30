@@ -227,7 +227,8 @@ Skywere Industries. Windows, macOS and Linux desktop. Proton chrome, not Nova. S
 - Settings → About SkyFox and Help → About SkyFox check GitHub for a newer SkyFox version when the page opens.
 - Remaining Firefox logos and mascot artwork use the SkyFox fox.
 - Build scripts produce Windows, macOS and Linux packages.
-- Import can read Firefox and LibreWolf profiles, including bookmarks, history, cookies, saved passwords and form history, alongside Opera GX and the other listed browsers.
+- Import can read Firefox and LibreWolf profiles, including bookmarks, history, cookies, saved passwords and form history, alongside Opera GX and the other listed browsers. Opera GX is offered on Linux, and a failed Firefox import no longer hides the other browsers. Saved passwords decrypt from the other profile's key database.
+- Signed-out YouTube home keeps the page's own empty-feed message instead of hiding it.
 - The homepage shows pinned shortcuts and still uses the New Tab background.
 - Browser language packs can be installed on this build.
 - YouTube dislike counts sit beside the dislike button.

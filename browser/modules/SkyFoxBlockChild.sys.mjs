@@ -20,7 +20,6 @@ const HIDE_SELECTORS = [
   "ytd-banner-promo-renderer",
   "ytd-statement-banner-renderer",
   "ytd-primetime-promo-renderer",
-  "ytd-feed-nudge-renderer",
   "ytd-video-masthead-ad-v3-renderer",
   "ytd-search-pyv-renderer",
   "ytm-promoted-sparkles-web-renderer",
@@ -625,6 +624,7 @@ export class SkyFoxBlockChild extends JSWindowActorChild {
   #videoId = "";
   #segments = [];
   #dislikes = null;
+  #dislikeTries = 0;
   #lastSlow = 0;
   #videoAds = false;
 
@@ -774,6 +774,7 @@ export class SkyFoxBlockChild extends JSWindowActorChild {
     this.#videoId = id;
     this.#segments = [];
     this.#dislikes = null;
+    this.#dislikeTries = 0;
     if (!id) {
       return;
     }
@@ -826,8 +827,16 @@ export class SkyFoxBlockChild extends JSWindowActorChild {
         "#top-level-buttons-computed button[aria-label*='islike' i]"
       );
     if (!btn) {
+      if (this.#dislikeTries < 20) {
+        this.#dislikeTries += 1;
+        this.contentWindow?.setTimeout(
+          () => this.#applyDislikes(this.document),
+          250
+        );
+      }
       return;
     }
+    this.#dislikeTries = 0;
     this.#styleDislikes(this.contentWindow);
     let host =
       btn.closest("dislike-button-view-model") || btn.parentElement || btn;

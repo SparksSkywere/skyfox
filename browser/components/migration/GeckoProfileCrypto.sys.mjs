@@ -4,10 +4,17 @@
 
 // SkyFox: decrypt saved logins from another Gecko profile's key database.
 
+import { ctypes } from "moz-src:///toolkit/components/ctypes/ctypes.sys.mjs";
+
 const CKM_DES3_CBC = 0x00000133;
 const CKM_AES_CBC = 0x00001082;
 const DES3_OID = "2a864886f70d0307";
 const AES256_OID = "60864801650304012a";
+const CKM_AES_KEY_GEN = 0x00001080;
+const CKM_AES_GCM = 0x00001087;
+const CKM_AES_KEY_WRAP_KWP = 0x0000210b;
+const CKA_ENCRYPT = 0x00000104;
+const CKA_DECRYPT = 0x00000101;
 
 const SECItem = new ctypes.StructType("SECItem", [
   { type: ctypes.int },
@@ -122,10 +129,89 @@ function declare(lib) {
       ctypes.voidptr_t,
       ctypes.bool
     ),
+    keyGen: lib.declare(
+      "PK11_KeyGen",
+      ctypes.default_abi,
+      ctypes.voidptr_t,
+      ctypes.voidptr_t,
+      ctypes.unsigned_long,
+      SECItem.ptr,
+      ctypes.int,
+      ctypes.voidptr_t
+    ),
+    wrapKey: lib.declare(
+      "PK11_WrapSymKey",
+      ctypes.default_abi,
+      ctypes.int,
+      ctypes.unsigned_long,
+      SECItem.ptr,
+      ctypes.voidptr_t,
+      ctypes.voidptr_t,
+      SECItem.ptr
+    ),
+    unwrapKey: lib.declare(
+      "PK11_UnwrapSymKey",
+      ctypes.default_abi,
+      ctypes.voidptr_t,
+      ctypes.voidptr_t,
+      ctypes.unsigned_long,
+      SECItem.ptr,
+      SECItem.ptr,
+      ctypes.unsigned_long,
+      ctypes.unsigned_long,
+      ctypes.int
+    ),
   };
 }
 
-const CKA_DECRYPT = 0x00000101;
+function loginKeyBytes(api, slot, key) {
+  // Token secret keys are sensitive, so wrap and unwrap before reading the bytes.
+  let wrapping = api.keyGen(slot, CKM_AES_KEY_GEN, null, 16, null);
+  if (wrapping.isNull()) {
+    throw new Error("Login store key is unreadable");
+  }
+  let session = null;
+  try {
+    let wrappedBuf = ctypes.unsigned_char.array(40)();
+    let wrapped = new SECItem();
+    wrapped.type = 0;
+    wrapped.data = wrappedBuf;
+    wrapped.len = 40;
+    if (api.wrapKey(CKM_AES_KEY_WRAP_KWP, null, wrapping, key, wrapped.address()) != 0) {
+      throw new Error("Login store key is unreadable");
+    }
+    session = api.unwrapKey(
+      wrapping,
+      CKM_AES_KEY_WRAP_KWP,
+      null,
+      wrapped.address(),
+      CKM_AES_GCM,
+      CKA_ENCRYPT | CKA_DECRYPT,
+      32
+    );
+    if (session.isNull() || api.extractKey(session) != 0) {
+      throw new Error("Login store key is unreadable");
+    }
+    let data = api.keyData(session);
+    if (data.isNull() || data.contents.len != 32 || data.contents.data.isNull()) {
+      throw new Error("Login store key is unreadable");
+    }
+    let view = ctypes.cast(
+      data.contents.data,
+      ctypes.unsigned_char.array(32).ptr
+    ).contents;
+    let raw = new Uint8Array(32);
+    for (let i = 0; i < 32; i++) {
+      raw[i] = view[i];
+    }
+    return raw;
+  } finally {
+    if (session && !session.isNull()) {
+      api.freeKey(session);
+    }
+    api.freeKey(wrapping);
+  }
+}
 
 function bytesFromBase64(text) {
   let bin = atob(text);
@@ -306,17 +392,7 @@ export async function openProfileKeys(profilePath) {
         throw new Error("Login store key missing");
       }
       try {
-        if (api.extractKey(key) != 0) {
-          throw new Error("Login store key is unreadable");
-        }
-        let data = api.keyData(key);
-        if (data.isNull() || data.contents.len != 32) {
-          throw new Error("Login store key is unreadable");
-        }
-        let raw = new Uint8Array(32);
-        for (let i = 0; i < 32; i++) {
-          raw[i] = data.contents.data[i];
-        }
+        let raw = loginKeyBytes(api, slot, key);
         let parts = token.split(".");
         let header = parts[0];
         let iv = bytesFromBase64Url(parts[2]);

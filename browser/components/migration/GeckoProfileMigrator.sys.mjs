@@ -200,9 +200,10 @@ async function readHistory(conn) {
     `SELECT p.url, p.title, v.visit_date
      FROM moz_historyvisits v
      JOIN moz_places p ON p.id = v.place_id
-     WHERE p.url LIKE 'http%'
+     WHERE p.url LIKE :prefix
      ORDER BY v.visit_date DESC
-     LIMIT ${HISTORY_LIMIT}`
+     LIMIT ${HISTORY_LIMIT}`,
+    { prefix: "http%" }
   );
   let pages = new Map();
   for (let row of rows) {
@@ -536,8 +537,8 @@ async function readRustLogins(profilePath, keys) {
         origin: row.getResultByName("origin"),
         formActionOrigin: row.getResultByName("formActionOrigin"),
         httpRealm: row.getResultByName("httpRealm"),
-        username: secret.username || "",
-        password: secret.password || "",
+        username: secret.u || secret.username || "",
+        password: secret.p || secret.password || "",
         usernameElement: row.getResultByName("usernameField") || "",
         passwordElement: row.getResultByName("passwordField") || "",
         timeCreated: row.getResultByName("timeCreated"),

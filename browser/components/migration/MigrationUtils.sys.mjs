@@ -148,7 +148,7 @@ const MIGRATOR_MODULES = Object.freeze({
   OperaGXProfileMigrator: {
     moduleURI:
       "moz-src:///browser/components/migration/ChromeProfileMigrator.sys.mjs",
-    platforms: ["macosx", "win"],
+    platforms: ["linux", "macosx", "win"],
   },
 
   InternalTestingProfileMigrator: {
@@ -399,16 +399,20 @@ class MigrationUtils {
         MIGRATOR_MODULES
       )) {
         if (platforms.includes(AppConstants.platform)) {
-          let { [symbol]: migratorClass } =
-            ChromeUtils.importESModule(moduleURI);
-          if (gMigrators.has(migratorClass.key)) {
-            console.error(
-              "A pre-existing migrator exists with key " +
-                `${migratorClass.key}. Not registering.`
-            );
-            continue;
+          try {
+            let { [symbol]: migratorClass } =
+              ChromeUtils.importESModule(moduleURI);
+            if (gMigrators.has(migratorClass.key)) {
+              console.error(
+                "A pre-existing migrator exists with key " +
+                  `${migratorClass.key}. Not registering.`
+              );
+              continue;
+            }
+            gMigrators.set(migratorClass.key, new migratorClass());
+          } catch (ex) {
+            console.error(ex);
           }
-          gMigrators.set(migratorClass.key, new migratorClass());
         }
       }
     }
