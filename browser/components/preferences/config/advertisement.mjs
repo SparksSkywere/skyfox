@@ -137,10 +137,16 @@ function vendorBox(id, label, selected) {
 }
 
 function groupBox(group, selected) {
-  let field = titledBox(group.label);
   let ids = group.vendors.map(v => v[0]);
+  let masterLabel = "Block " + group.label.toLowerCase();
+  if (group.vendors.length == 1) {
+    return vendorBox(ids[0], masterLabel, selected);
+  }
+
+  let field = document.createElement("moz-fieldset");
+  field.ariaLabel = group.label;
   let master = document.createElement("moz-checkbox");
-  master.label = "Block " + group.label.toLowerCase();
+  master.label = masterLabel;
   master.dataset.group = "1";
   master.checked = ids.every(id => selected.has(id));
   master.addEventListener("change", () => {

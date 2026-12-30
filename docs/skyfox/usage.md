@@ -79,7 +79,7 @@ While WebRTC stays available, SkyFox also keeps pages from seeing the computer's
 | Show YouTube dislike counts | Shows counts from Return YouTube Dislike. |
 | Disable AI Overview | Keeps Google, Bing, DuckDuckGo and Yahoo from loading AI overviews and AI Mode. On by default. Google searches open the plain web results. |
 
-Ad blocking is grouped as **Social media ads**, **Search, shopping and device ads**, and **Ad networks and trackers**. Each group can be turned off together, or one site at a time. Social media covers Meta, X / Twitter, Reddit, TikTok, LinkedIn, Pinterest, Snapchat and Twitch.
+**Block social media ads**, **Block search, shopping and device ads**, and **Block ad networks and trackers** turn each group off together. The sites under a group can also be turned off one at a time. Social media covers Meta, X / Twitter, Reddit, TikTok, LinkedIn, Pinterest, Snapchat and Twitch.
 
 **Custom hosts** blocks extra domains and their subdomains when a page loads content from them. Enter one domain per line, such as `ads.example.com`. Opening a blocked domain directly in the address bar still works.
 
